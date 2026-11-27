@@ -5,7 +5,9 @@
 
 ```
 옷 사진 → 배경 제거(u2net) → FashionCLIP(옷 1벌 = 512 벡터) → 작은 분류기들(4분류는 MLP, 소매·색은 Linear, 직접 학습)
-옷장(벡터들) → 후보 조합 → 궁합 모델(직접 학습) + 취향·트렌드(예정) → 코디 상위 5개 + 근거
+옷장(벡터들) → 후보 조합 → 궁합 모델(직접 학습) + 취향 + 색 조합 + 트렌드 → 코디 상위 5개 + 근거
+
+트렌드: `uv run python -m ml.trend`가 네이버 데이터랩(검색어트렌드·쇼핑인사이트)에서 색·옷 종류의 최근 28일 관심 증가를 모아 `data/processed/trend.json`(`TREND_FILE`)에 쓴다. 하루 한 번 실행 (데이터랩 하루 호출 제한, 실행당 9번). 키는 `ml/.env`의 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET` (`.env.example` 참고). 파일이 없거나 14일보다 오래되면 트렌드 0. 키 없이 확인: `uv run python -m ml.trend --fake`.
 ```
 
 ## 1. 바로 실행하기 (API 서버)

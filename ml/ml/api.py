@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ml.garment import PROBE, STYLES, GarmentClassifier, style_scores
 from ml.vocab import to_front, to_internal
 from ml.recommend import Recommender, recommend
+from ml.trend import load_trend
 from ml.settings import API_KEY
 
 MAX_BYTES = 10 * 1024 * 1024  # 업로드 최대 10MB
@@ -230,7 +231,7 @@ class RecommendedOutfit(BaseModel):
     template: str
     roles: dict[str, str]  # 레이어드일 때 {옷 id: 이너|겉}
     score: float
-    score_parts: dict[str, float]  # compat(궁합) / taste(스타일 맞춤, 스타일을 안 주면 0) / color(색 조합, 0.5 = 중립) / trend(트렌드, 아직 0)
+    score_parts: dict[str, float]  # compat(궁합) / taste(스타일 맞춤, 스타일을 안 주면 0) / color(색 조합, 0.5 = 중립) / trend(트렌드, 0.5 = 변화 없음, 트렌드 파일이 없으면 0)
     reasons: list[str]  # 실제로 적용한 규칙·점수만
 
 
@@ -259,7 +260,7 @@ def recommend_outfits(req: RecommendRequest, rec: Recommender = Depends(get_reco
                 if it.embedding is None and it.styles:
                     styles[it.id] = {"scores": {s: float(s in it.styles) for s in STYLES}, "tags": list(it.styles)}
         outfits = recommend(items, emb, lambda os: rec.compat(os, emb), k=req.k, include_id=req.include_id, allow_layering=req.allow_layering,
-                            styles=styles, style_weights=weights)
+                            styles=styles, style_weights=weights, trend=load_trend())
     log_event(event="recommend", ms=round((time.perf_counter() - start) * 1000), closet=len(items), returned=len(outfits),
               top_score=outfits[0]["score"] if outfits else None, layering=req.allow_layering, style=req.style)
     return RecommendResponse(outfits=outfits, model_version=rec.version)
