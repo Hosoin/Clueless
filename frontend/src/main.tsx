@@ -14,6 +14,10 @@ import '@fontsource/bodoni-moda/400-italic.css'
 import '@fontsource/noto-sans-kr/300.css'
 import './styles/proto.css'
 import './styles/luxe.css'
+import './styles/dark.css' // 다크 모드 색 (<html data-theme="dark">일 때만, theme.ts)
+import { applyTheme, loadTheme } from './theme'
+// 첫 화면을 그리기 전에 저장해 둔 색 모드를 적용한다 (밝은 화면이 잠깐 보였다 어두워지지 않게)
+applyTheme(loadTheme())
 import App from './App'
 
 // HashRouter: Capacitor로 앱에 넣었을 때도 화면 이동이 깨지지 않게 주소에 #을 쓴다

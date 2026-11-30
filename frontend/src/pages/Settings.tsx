@@ -1,5 +1,6 @@
 // 설정 (담당: C)
 // 2026-11-30: 설정 화면을 '계정'(로그인 계정·로그아웃·회원 탈퇴)만 남기고 알림·추천·커뮤니티 블록은 주석으로 숨겼다.
+// 같은 날 '화면'(다크 모드 스위치, theme.ts)을 계정 위에 더했다.
 // 다시 쓰려면 '숨김' 표시가 있는 주석을 풀고, 아래 import의 주석 처리한 항목도 되살린다 (noUnusedLocals 때문에 안 쓰는 import·상태는 같이 주석 처리함)
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -8,6 +9,7 @@ import { errorText } from '../api/error'
 import { Back } from '../components/Icons'
 // import { StyleGrid } from '../components/StyleGrid' // 숨김: 좋아하는 스타일 창에서 쓴다
 import { toLogin } from '../nav'
+import { loadTheme, setTheme } from '../theme'
 import { S, clearMe, /* euro, setClosetComparison, setDefaultScope, setPreferenceMode, setPreferenceStyles, setRecentDays, */ useApp } from '../store'
 import { /* closeAll, openSheet, */ toast } from '../ui'
 
@@ -37,6 +39,9 @@ export default function Settings() {
   useApp()
   const nav = useNavigate()
   const [loggingOut, setLoggingOut] = useState(false) // 로그아웃 요청 중인지 (버튼 연타 막기)
+  // 다크 모드 스위치가 켜져 있는지. 실제 값은 theme.ts가 기기에 저장하고, 이 화면은 스위치 모양만 맞춘다
+  const [dark, setDark] = useState(() => loadTheme() === 'dark')
+  const toggleDark = () => { const on = !dark; setTheme(on ? 'dark' : 'light'); setDark(on); toast(`다크 모드를 ${on ? '켰어요' : '껐어요'}`) }
   // 숨김: 알림 스위치 상태 (알림 블록을 되살릴 때 푼다)
   // const [noti, setNoti] = useState(true), [cnoti, setCnoti] = useState(true)
   // 추천 방식(취향대로·유행대로) 바꾸기: 아래 줄을 숨겨 둔 동안 쓰지 않는다. 다시 쓸 때 이 줄과 import의 setPreferenceMode를 되살린다
@@ -69,6 +74,12 @@ export default function Settings() {
           <div className="setrow"><div><p>내 옷장과 비교해 보기</p><p className="sub2">다른 사람 글에 내 옷장의 비슷한 옷을 표시해요</p></div><Switch label="내 옷장과 비교해 보기" on={S.cmpOn} set={setClosetComparison} /></div>
         </div>
         */}
+        {/* 화면: 다크 모드. 색만 바꾸고 화면 구조는 그대로다 (styles/dark.css). 로그인하지 않아도 바꿀 수 있다.
+            스위치 모양은 숨긴 알림 블록과 같은 sw2를 쓴다 */}
+        <div className="sec"><h3>화면</h3>
+          <div className="setrow"><div><p>다크 모드</p><p className="sub2">화면을 어두운 색으로 바꿔요</p></div>
+            <button className="sw2" role="switch" aria-checked={dark} aria-label="다크 모드" onClick={toggleDark} /></div>
+        </div>
         <div className="sec"><h3>계정</h3>
           {S.loggedIn ? (
             <><div className="setrow"><p>로그인 계정</p><p style={{ fontSize: 13, color: 'var(--soft)' }}>Google</p></div>
