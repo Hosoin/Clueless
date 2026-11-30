@@ -303,6 +303,18 @@
               }
             ],
             "title": "Embedding"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
           }
         },
         "type": "object",
@@ -407,6 +419,153 @@
         ],
         "title": "ColorShare"
       },
+      "DailyTemperature": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "minTemperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 50.0,
+                "minimum": -40.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mintemperature"
+          },
+          "maxTemperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 50.0,
+                "minimum": -40.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtemperature"
+          }
+        },
+        "type": "object",
+        "title": "DailyTemperature"
+      },
+      "ForecastHour": {
+        "properties": {
+          "forecastAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecastat"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 50.0,
+                "minimum": -40.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "precipitationProbability": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precipitationprobability"
+          },
+          "precipitationType": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 7.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precipitationtype"
+          },
+          "sky": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sky"
+          },
+          "windSpeed": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 60.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windspeed"
+          }
+        },
+        "type": "object",
+        "title": "ForecastHour",
+        "description": "백엔드 /api/weather 응답의 forecasts 한 칸 (모르는 필드는 무시)."
+      },
+      "ForecastIn": {
+        "properties": {
+          "forecasts": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastHour"
+            },
+            "type": "array",
+            "title": "Forecasts",
+            "default": []
+          },
+          "dailyTemperatures": {
+            "items": {
+              "$ref": "#/components/schemas/DailyTemperature"
+            },
+            "type": "array",
+            "title": "Dailytemperatures",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "ForecastIn",
+        "description": "백엔드 GET /api/weather?nx=&ny= 응답을 그대로 (nx·ny·baseDate 등 다른 필드는 무시)."
+      },
       "GarmentAnalysis": {
         "properties": {
           "category": {
@@ -488,8 +647,26 @@
             "type": "boolean",
             "title": "Needs Review"
           },
+          "crop_blob": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crop Blob"
+          },
           "crop_png_base64": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Crop Png Base64"
           },
           "embedding": {
@@ -528,7 +705,6 @@
           "mask_ratio",
           "retake",
           "needs_review",
-          "crop_png_base64",
           "embedding",
           "model_version",
           "model_versions"
@@ -547,6 +723,28 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Location": {
+        "properties": {
+          "lat": {
+            "type": "number",
+            "maximum": 39.5,
+            "minimum": 32.0,
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "maximum": 132.0,
+            "minimum": 124.0,
+            "title": "Lon"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "Location"
       },
       "Print": {
         "properties": {
@@ -649,6 +847,36 @@
               }
             ],
             "title": "Style Weights"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Location"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeatherIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForecastIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -665,6 +893,18 @@
             },
             "type": "array",
             "title": "Outfits"
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weather"
           },
           "model_version": {
             "type": "string",
@@ -869,6 +1109,72 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WeatherIn": {
+        "properties": {
+          "temp": {
+            "type": "number",
+            "maximum": 50.0,
+            "minimum": -40.0,
+            "title": "Temp"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 50.0,
+                "minimum": -40.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 50.0,
+                "minimum": -40.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "wind": {
+            "type": "number",
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Wind",
+            "default": 0
+          },
+          "pop": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Pop",
+            "default": 0
+          },
+          "rain": {
+            "type": "boolean",
+            "title": "Rain",
+            "default": false
+          },
+          "snow": {
+            "type": "boolean",
+            "title": "Snow",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "temp"
+        ],
+        "title": "WeatherIn",
+        "description": "날씨를 직접 줄 때 (백엔드가 이미 받았거나, 시험·비교용). location보다 우선."
       }
     }
   }
