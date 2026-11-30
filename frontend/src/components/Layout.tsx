@@ -6,7 +6,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router'
 import { fetchMe } from '../api/auth'
 import { errorText } from '../api/error'
 import { regionLabel } from '../api/region'
-import { locateFromWeather } from '../locate'
+import { locateNow } from '../locate'
 import { S, acceptServerSession, emit, rollDay, setLoginBack, useApp } from '../store'
 import { closeAll, toast } from '../ui'
 import { Overlays } from './Overlays'
@@ -134,7 +134,7 @@ export function Layout() {
           <span className="d">{todayLabel()}</span><p className="logo">Clueless</p>
           {S.region
             ? <span className="w" aria-label={`${regionLabel(S.region)} 날씨, 최저 ${S.weather.low}도 최고 ${S.weather.high}도, ${S.weather.sky}`}>{S.weather.low}°/{S.weather.high}°<SkyLabel sky={S.weather.sky} /></span>
-            : <button className="w wloc" onClick={() => { void locateFromWeather() }}>위치 켜기</button>}
+            : <button className="w wloc" onClick={() => { void locateNow() }}>위치 켜기</button>}
         </div>
       )}
       <Outlet />
