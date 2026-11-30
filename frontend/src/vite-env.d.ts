@@ -13,6 +13,8 @@ interface ImportMetaEnv {
   readonly VITE_KAKAO_JS_KEY?: string
   /** 'true'면 키가 있어도 위치 권한만 묻고 이름은 가짜 지역(서울특별시 마포구)을 쓴다 (src/api/client.ts의 MOCK) */
   readonly VITE_MOCK_REGION?: string
+  /** 'true'면 날씨 API(GET /api/weather)를 부르지 않고 가짜 날씨를 쓴다 (src/api/weather.ts) */
+  readonly VITE_MOCK_WEATHER?: string
 }
 
 interface ImportMeta {

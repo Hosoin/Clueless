@@ -54,8 +54,8 @@ frontend/
 │  │  ├─ auth.ts          로그인 확인(fetchMe), 내 정보 저장(updateProfile), 로그아웃(logout), Google 로그인 주소(GOOGLE_LOGIN_URL)
 │  │  ├─ items.ts         옷 요청: 사진 분석(analyzeItemPhoto), 확정 저장(createItem), 옷장 목록·상세·삭제·수정(getItems, getItem, deleteItem, updateItem)
 │  │  ├─ error.ts         요청 실패 에러(ApiError)
-│  │  ├─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름
-│  │  └─ weather.ts       지역 날씨 불러오기(fetchWeather). BE API 전까지 가짜 날씨
+│  │  ├─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름, 날씨용 기상청 격자(toGrid)
+│  │  └─ weather.ts       날씨 불러오기(fetchWeather): 기상청 격자로 GET /api/weather, 응답을 { now, low, high, sky }로
 │  ├─ data/
 │  │  ├─ types.ts         앱 전체 데이터 모양 (Item, Look, Outfit, Post …)
 │  │  ├─ dates.ts         날짜 계산 (YYYY-MM-DD 날짜 키 만들기, 두 날짜의 차이, 화면 문구)
@@ -115,7 +115,7 @@ data/seed.ts ──(앱이 켜질 때 한 번 복사)──▶ store.ts 의 S �
 6. 화면 이동은 컴포넌트 안에서는 `useNavigate()`, 창 안의 버튼처럼 컴포넌트 밖에서는 `nav.ts`의 `go`를 씁니다.
 
 - 저장은 메모리뿐입니다. 새로고침하면 `seed.ts`의 처음 상태로 돌아갑니다. (`localStorage`도 쓰지 않습니다)
-- **로그인과 옷장(목록·상세·삭제·이름·메모 수정)·옷 등록(분석·확정 저장)을 뺀 모든 데이터는 아직 `seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082) 두 서비스입니다. `closet-service`에는 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인. API 명세: [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)). 프론트는 옷장 화면에 목록·상세·삭제와 이름·메모 수정을, 옷 등록 화면에 분석·확정 저장을 연결했고, 추천 제외 변경은 아직 연결하지 않았으며, 추천 API는 아직 없습니다. 로그인과 옷장·옷 등록만 `closet-service`와 연결되어 있습니다. (아래 [로그인](#로그인-백엔드-연결))
+- **로그인과 옷장(목록·상세·삭제·이름·메모 수정)·옷 등록(분석·확정 저장)·날씨(위쪽 날씨 칸)를 뺀 모든 데이터는 아직 `seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082) 두 서비스입니다. `closet-service`에는 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인. API 명세: [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)). 프론트는 옷장 화면에 목록·상세·삭제와 이름·메모 수정을, 옷 등록 화면에 분석·확정 저장을 연결했고, 추천 제외 변경은 아직 연결하지 않았으며, 추천 API는 아직 없습니다. 로그인과 옷장·옷 등록만 `closet-service`와 연결되어 있습니다. (아래 [로그인](#로그인-백엔드-연결))
 - API가 열리면 서비스별로 `seed.ts`가 하던 일을 `src/api/`의 요청 함수가 대신합니다. 그때까지는 같은 함수가 가짜 데이터를 돌려주는 방식으로 넘어갑니다. 자세한 방법은 [`docs/API_CONVENTION.md`](docs/API_CONVENTION.md)를 참고하세요.
 - 화면 구성에만 쓰는 보기 상태(`kView`, `cTab` 등)도 `S`에 있어서, 탭을 옮겨 다녀도 유지됩니다.
 - 날짜는 `YYYY-MM-DD` 문자열로 저장하고 "며칠 전" 같은 문구는 그릴 때 계산합니다 (`data/dates.ts`). 홈에서 고른 옷은 옷 id(`S.pick`)로 기억합니다.
