@@ -9,6 +9,12 @@
   --danger:#A12A2A; /* 삭제처럼 되돌릴 수 없는 일에만 쓰는 빨강 (proto.css의 .danger 글씨색과 같은 값) */
 }
 body{background:var(--frame)}
+/* 모바일(폭 500px 이하)은 폰 틀 없이 화면 전체를 쓰니 뒤 바탕도 앱 색(아이보리)이어야 한다. proto.css에 이 규칙이 있었는데
+   바로 위 body{background:var(--frame)}가 뒤에 로드되어 덮어써서, 모바일에서도 검은 바탕(--frame)이 남았다.
+   그래서 하단 탭·위쪽 줄처럼 스크롤 칸이 아닌 곳을 잡고 끌어 문서가 늘어나면(iOS 고무줄 효과) 바깥의 검은 바탕이 드러났다 */
+@media (max-width:500px){body{background:var(--ivory)}}
+/* 문서 자체는 끌어도 늘어나지 않게 한다. 스크롤은 화면(.screen, 이미 overscroll-behavior:contain) 안에서만 일어난다 */
+html,body{overscroll-behavior:none}
 .phone{background:var(--ivory);box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 10px #0c0c0c,0 0 0 11px #2a2a2a}
 
 /* 위: 날짜 · 가운데 워드마크 · 날씨
