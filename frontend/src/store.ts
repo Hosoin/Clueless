@@ -29,6 +29,9 @@ const bootWearState = initialWearState()
 /** 처음 상태의 내 정보와 추천 취향. 앱을 켤 때와 로그아웃할 때(clearMe) 같은 값으로 시작하려고 함수로 둔다 */
 const newMe = () => ({ ...ME, photo: null as string | null }) // photo: 프로필 사진 (없으면 닉네임 첫 글자)
 const newPref = () => ({ mode: 'trend' as 'trend' | 'taste', styles: [] as string[] })
+/** 처음 상태의 오늘 날씨. 지역을 모를 때와 로그아웃 뒤에 쓴다 (날씨 API 전까지의 가짜 값, 예전 고정 날씨와 같음).
+ *  now: 지금 기온, low·high: 오늘 최저·최고 기온(°C), sky: 하늘 상태 */
+const newWeather = () => ({ now: 9, low: 4, high: 12, sky: '맑음' })
 /** 처음 상태의 팔로우·좋아요·저장한 글. 위와 같은 이유로 함수로 둔다 (로그아웃하면 clearMe가 이 값으로 되돌린다) */
 const newFollowing = () => new Set(['mina.closet', 'hyun.wear'])
 const newLiked = () => new Set<number>()
@@ -50,7 +53,8 @@ export const S = {
   pref: newPref(), // 추천 방식(유행·취향)과 좋아하는 스타일
   loggedIn: false, // 로그인했는지 (Google은 서버 세션, 카카오·Apple은 가짜)
   onboarded: false, // 첫 설정을 마쳤는지
-  region: null as null | { sido: string; sigungu: string }, // 내 지역 (첫 설정에서 위치로 불러온 시/도·시/군/구, api/region.ts). 안 불러왔으면 null. 위도·경도는 두지 않는다
+  region: null as null | { sido: string; sigungu: string }, // 내 지역 (위치로 불러온 시/도·시/군/구, api/region.ts·locate.tsx). 안 불러왔으면 null. 위도·경도는 두지 않는다. 나중에 BE로 보낼 값
+  weather: newWeather(), // 오늘 날씨 (S.region 지역의 날씨, api/weather.ts). 지역을 모르면 처음 값. 위쪽 날씨 칸과 홈 겹쳐 입기 문구가 읽는다
   RECENT: 3, // 이 날수 안에 입은 옷은 추천에서 뺌
   defScope: '전체 공개', // 새 글의 기본 공개 범위 (설정)
   cmpOn: true, // 커뮤니티 글에 내 옷장 비교 표시
@@ -162,10 +166,8 @@ export const NAME: Record<RowKey, string> = { t: '상의', m: '덧입기', j: '�
 const isCoat = (it: Item) => (it.sub ? it.sub === '코트' || it.sub === '패딩' : /코트|패딩/.test(it.name))
 /** 옷이 들어갈 줄. 아우터는 코트·패딩이면 코트 줄(o), 아니면(재킷·점퍼) 재킷 줄(j). 원피스는 상의 줄(t) */
 export const rowKey = (it: Item): RowKey => (it.cat === '하의' ? 'b' : it.cat === '덧입기' ? 'm' : it.cat === '아우터' ? (isCoat(it) ? 'o' : 'j') : 't')
-/** 오늘 날씨. 날씨 API를 붙이기 전까지 고정값. 위쪽 날씨(Layout.tsx)와 홈 겹쳐 입기 문구가 같이 읽는다 (코드 리뷰 35번).
- *  now: 지금 기온, low·high: 오늘 최저·최고 기온(°C), sky: 하늘 */
-export const WEATHER = { now: 9, low: 4, high: 12, sky: '맑음' }
-export const TEMP = WEATHER.now // 겹쳐 입기 겹 수를 정하는 기온(°C) = 지금 기온
+/** 겹쳐 입기 겹 수를 정하는 기온(°C) = 지금 기온 (S.weather.now). 위쪽 날씨(Layout.tsx)와 같은 값을 읽는다 (코드 리뷰 35번) */
+export const temp = () => S.weather.now
 export const layersFor = (t: number) => (t >= 15 ? 1 : t >= 5 ? 2 : 3) // 기온별로 상의 위에 겹쳐 입기 좋은 겹 수
 
 /** 코디의 옷 id를 줄 순서(상의·덧입기·재킷·코트·하의)로. 빈 칸은 null·undefined 그대로 */
@@ -272,7 +274,7 @@ export function clearMe() {
   S.items = freshWear.items; S.outfits = seedOutfits(); S.saved = seedSaved(); S.history = freshWear.history; S.plans = newPlans()
   S.me = newMe(); S.pref = newPref()
   S.loggedIn = false; S.onboarded = false; S.ob = null; S.loginBack = '/'
-  S.region = null // 다음 사람에게 앞 사람의 지역이 남지 않게
+  S.region = null; S.weather = newWeather() // 다음 사람에게 앞 사람의 지역과 그 날씨가 남지 않게
   S.RECENT = 3; S.defScope = '전체 공개'; S.cmpOn = true
   S.followingSet = newFollowing(); S.liked = newLiked(); S.savedPosts = newSavedPosts()
   S.posts = initialPosts()
@@ -349,8 +351,10 @@ export function setDefaultScope(scope: string) { S.defScope = scope; emit() }
 export function setClosetComparison(enabled: boolean) { S.cmpOn = enabled; emit() }
 export function setPreferenceMode(mode: 'taste' | 'trend') { S.pref.mode = mode; emit() }
 export function setPreferenceStyles(styles: string[]) { S.pref.styles = [...styles]; emit() }
-/** 내 지역을 넣는다 (첫 설정의 '내 지역' 단계). null이면 지운다 */
+/** 내 지역을 넣는다 (locate.tsx의 applyRegion이 부름). null이면 지운다. 날씨는 setWeather로 따로 넣는다 */
 export function setRegion(region: { sido: string; sigungu: string } | null) { S.region = region && { ...region }; emit() }
+/** 오늘 날씨를 넣는다 (locate.tsx가 지역 날씨를 받으면 부름) */
+export function setWeather(weather: { now: number; low: number; high: number; sky: string }) { S.weather = { ...weather }; emit() }
 export function beginLoginSetup() {
   S.loggedIn = true
   if (!S.onboarded) S.ob = { step: 'mode', mode: S.pref.mode, styles: [...S.pref.styles], nick: S.me.nick }

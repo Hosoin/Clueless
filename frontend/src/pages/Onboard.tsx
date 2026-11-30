@@ -3,14 +3,15 @@
 //   다시 보이게 하려면 아래 steps와 step을 예전 줄로 되돌리고 'mode' 화면 주석을 푼다
 // - 내 지역: '내 위치 불러오기'를 누르면 앱의 권한 안내 창 → 브라우저 위치 권한 창 → 시/군/구 이름(api/region.ts) 순서로 진행한다.
 //   실제 위치 동의는 두 번째인 브라우저·폰 권한 창에서 받는다. 첫 번째 앱 안내 창의 '허용'은 이유를 읽고 넘어가는 버튼일 뿐이다.
-//   불러온 지역은 바로 S.region에 넣는다. 거절하거나 불러오지 못해도 '건너뛰기'로 넘어갈 수 있다 (꼭 필요한 값이 아니라서)
+//   불러온 지역은 바로 S.region에 넣고 그 지역 날씨도 불러온다 (locate.tsx의 applyRegion). 거절하거나 불러오지 못해도 '건너뛰기'로 넘어갈 수 있다 (꼭 필요한 값이 아니라서)
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router'
 import { RegionError, fetchRegion, regionLabel } from '../api/region'
 import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
 // 추천 방식 단계를 숨긴 동안 쓰지 않음: import { MODES } from '../data/seed'
-import { S, finishOnboarding, setRegion, updateOnboarding, useApp } from '../store'
+import { applyRegion } from '../locate'
+import { S, finishOnboarding, updateOnboarding, useApp } from '../store'
 import { askPermission } from '../ui'
 
 /** 첫 설정 화면. 진행 상태는 S.ob에 두고, 마지막 단계에서 S.me·S.pref에 넣은 뒤 로그인 전에 보던 화면(S.loginBack)으로 */
@@ -36,7 +37,7 @@ export default function Onboard() {
   const findRegion = () => askPermission('location', async () => {
     setRegionErr(''); setLocating(true)
     try {
-      setRegion(await fetchRegion())
+      applyRegion(await fetchRegion()) // S.region에 넣고 그 지역 날씨도 불러온다 (위쪽 날씨 칸)
     } catch (e) {
       setRegionErr(e instanceof RegionError ? e.message : '지역을 불러오지 못했어요. 다시 해 주세요')
     } finally {

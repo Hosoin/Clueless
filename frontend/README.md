@@ -47,12 +47,14 @@ frontend/
 │  ├─ store.ts            앱 상태 S, 구독(useApp, emit), 상태를 바꾸는 함수, 추천·기록·삭제 규칙
 │  ├─ ui.tsx              toast, 아래 창(sheet), 가운데 창(modal)을 여닫는 함수, 권한 묻기, showIn (그리는 건 components/Overlays.tsx)
 │  ├─ nav.ts              컴포넌트 밖에서 화면 이동 (go, toLogin, openPost)
+│  ├─ locate.tsx          위치 권한 묻기와 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기', 첫 설정)
 │  ├─ sheets.tsx          여러 화면에서 여는 창을 여는 함수 (writeSheet)
 │  ├─ api/                백엔드(closet-service) 요청 함수
 │  │  ├─ client.ts        공통 요청(closetFetch): 세션 쿠키 같이 보내기, CSRF 토큰 붙이기
 │  │  ├─ auth.ts          로그인 확인(fetchMe), 로그아웃(logout), Google 로그인 주소(GOOGLE_LOGIN_URL)
 │  │  ├─ error.ts         요청 실패 에러(ApiError)
-│  │  └─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름
+│  │  ├─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름
+│  │  └─ weather.ts       지역 날씨 불러오기(fetchWeather). BE API 전까지 가짜 날씨
 │  ├─ data/
 │  │  ├─ types.ts         앱 전체 데이터 모양 (Item, Look, Outfit, Post …)
 │  │  ├─ dates.ts         날짜 계산 (YYYY-MM-DD 날짜 키 만들기, 두 날짜의 차이, 화면 문구)

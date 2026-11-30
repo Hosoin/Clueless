@@ -5,7 +5,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { fetchMe } from '../api/auth'
 import { errorText } from '../api/error'
-import { S, WEATHER, acceptServerSession, emit, rollDay, setLoginBack, useApp } from '../store'
+import { regionLabel } from '../api/region'
+import { locateFromWeather } from '../locate'
+import { S, acceptServerSession, emit, rollDay, setLoginBack, useApp } from '../store'
 import { closeAll, toast } from '../ui'
 import { Overlays } from './Overlays'
 import { setNav } from '../nav'
@@ -118,7 +120,16 @@ export function Layout() {
     <div className={`phone ${loginOn ? 'login-on' : ''}`} id="app" ref={phone}
       onScroll={(e) => { if (e.currentTarget.scrollTop) e.currentTarget.scrollTop = 0 }}
       >{/* 폰 틀(#app)은 절대 움직이지 않게 */}
-      {!loginOn && <div className="top"><span className="d">{todayLabel()}</span><p className="logo">Clueless</p><span className="w">{WEATHER.low}°/{WEATHER.high}°, {WEATHER.sky}</span></div>}
+      {/* 위쪽 날씨 칸: 지역(S.region)을 알면 그 시/군/구의 오늘 날씨(S.weather)를 지금 모양 그대로 보여 주고(지역 이름은 화면 읽기용으로만),
+          모르면(권한 거절·아직 안 불러옴) '위치 켜기'를 보여 준다. 누르면 위치 권한을 다시 묻는다 (locate.tsx) */}
+      {!loginOn && (
+        <div className="top">
+          <span className="d">{todayLabel()}</span><p className="logo">Clueless</p>
+          {S.region
+            ? <span className="w" aria-label={`${regionLabel(S.region)} 날씨, 최저 ${S.weather.low}도 최고 ${S.weather.high}도, ${S.weather.sky}`}>{S.weather.low}°/{S.weather.high}°, {S.weather.sky}</span>
+            : <button className="w wloc" onClick={() => { void locateFromWeather() }}>위치 켜기</button>}
+        </div>
+      )}
       <Outlet />
       {!loginOn && (
         <nav id="nav" ref={navRef} className={navHide ? 'hide' : ''}>
