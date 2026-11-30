@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- 홈 화면에 설치(PWA): 앱 이름·아이콘·전체 화면 설정은 public/manifest.webmanifest -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#FBFAF8" />
+    <!-- iPhone은 manifest 아이콘 대신 이 아이콘을 쓰고, 아래 meta로 Safari 주소창 없이 연다 -->
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Clueless" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Clueless</title>
   </head>
   <body>

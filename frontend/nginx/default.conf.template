@@ -19,6 +19,14 @@ server {
         add_header Cache-Control "no-cache";
     }
 
+    # 홈 화면 설치(PWA) 설정 파일. nginx 기본 형식표에 .webmanifest가 없을 수 있어 형식을 직접 정하고,
+    # 앱 이름·아이콘을 바꾸면 바로 반영되도록 캐시하지 않는다.
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+    }
+
     # 빌드한 JS·CSS는 파일 이름에 해시가 붙어 내용이 바뀌면 이름도 바뀐다. 오래 캐시해도 된다.
     location /assets/ {
         add_header Cache-Control "public, max-age=31536000, immutable";
