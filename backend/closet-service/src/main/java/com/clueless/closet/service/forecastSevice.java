@@ -59,7 +59,9 @@ public class forecastSevice {
         }
 
         BaseTime baseTime = latestBaseTime();
-        String cacheKey = nx + ":" + ny + ":" + baseTime.date().format(BASE_DATE_FORMAT) + ":" + baseTime.time();
+        LocalDate today = LocalDate.now(KOREA_ZONE);
+        String cacheKey = nx + ":" + ny + ":" + baseTime.date().format(BASE_DATE_FORMAT) + ":"
+                + baseTime.time() + ":" + today.format(BASE_DATE_FORMAT);
         Instant now = Instant.now();
         cache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
         CachedForecast cached = cache.get(cacheKey);
@@ -70,12 +72,12 @@ public class forecastSevice {
             cache.remove(cacheKey, cached);
         }
 
-        ForecastResponse response = requestForecast(nx, ny, baseTime);
+        ForecastResponse response = requestForecast(nx, ny, baseTime, today);
         cache.put(cacheKey, new CachedForecast(response, Instant.now().plus(CACHE_TTL)));
         return response;
     }
 
-    private ForecastResponse requestForecast(int nx, int ny, BaseTime baseTime) {
+    private ForecastResponse requestForecast(int nx, int ny, BaseTime baseTime, LocalDate today) {
         TreeMap<LocalDateTime, ForecastValues> grouped = new TreeMap<>();
         TreeMap<LocalDate, DailyTemperatureValues> dailyTemperatures = new TreeMap<>();
         int totalCount = -1;
@@ -119,7 +121,7 @@ public class forecastSevice {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Weather provider returned incomplete forecast data");
             }
             if (page * ROWS_PER_PAGE >= totalCount) {
-                return toResponse(nx, ny, baseTime, grouped, dailyTemperatures);
+                return toResponse(nx, ny, baseTime, grouped, dailyTemperatures, today);
             }
         }
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Weather forecast response exceeds the page limit");
@@ -203,27 +205,64 @@ public class forecastSevice {
 
     private static ForecastResponse toResponse(int nx, int ny, BaseTime baseTime,
             TreeMap<LocalDateTime, ForecastValues> grouped,
-            TreeMap<LocalDate, DailyTemperatureValues> dailyTemperatureValues) {
-        List<Forecast> forecasts = new ArrayList<>(grouped.size());
-        grouped.forEach((time, values) -> forecasts.add(new Forecast(
-                time.atZone(KOREA_ZONE).format(FORECAST_TIME_FORMAT),
-                values.temperature,
-                values.precipitationProbability,
-                values.precipitationType,
-                values.sky,
-                values.humidity,
-                values.windSpeed)));
-        List<DailyTemperature> dailyTemperatures = new ArrayList<>(dailyTemperatureValues.size());
-        dailyTemperatureValues.forEach((date, values) -> {
+            TreeMap<LocalDate, DailyTemperatureValues> dailyTemperatureValues, LocalDate today) {
+        List<Forecast> forecasts = grouped.isEmpty()
+                ? List.of()
+                : List.of(toForecast(grouped.firstEntry().getKey(), grouped.firstEntry().getValue()));
+        List<DailyTemperature> dailyTemperatures = new ArrayList<>(1);
+        DailyTemperatureValues values = dailyTemperatureValues.get(today);
+        if (values != null) {
             boolean partial = values.minTemperature == null || values.maxTemperature == null;
             Double minTemperature = values.minTemperature != null
                     ? values.minTemperature : values.hourlyMinTemperature;
             Double maxTemperature = values.maxTemperature != null
                     ? values.maxTemperature : values.hourlyMaxTemperature;
-            dailyTemperatures.add(new DailyTemperature(date.toString(), minTemperature, maxTemperature, partial));
-        });
+            dailyTemperatures.add(new DailyTemperature(today.toString(), minTemperature, maxTemperature, partial));
+        }
         return new ForecastResponse(nx, ny, baseTime.date().format(BASE_DATE_FORMAT), baseTime.time(),
                 KOREA_ZONE.getId(), forecasts, dailyTemperatures);
+    }
+
+    private static Forecast toForecast(LocalDateTime time, ForecastValues values) {
+        return new Forecast(
+                time.atZone(KOREA_ZONE).format(FORECAST_TIME_FORMAT),
+                values.temperature,
+                values.precipitationProbability,
+                values.precipitationType,
+                precipitationTypeDescription(values.precipitationType),
+                values.sky,
+                skyDescription(values.sky),
+                values.humidity,
+                values.windSpeed);
+    }
+
+    private static String skyDescription(Integer sky) {
+        if (sky == null) {
+            return null;
+        }
+        return switch (sky) {
+            case 1 -> "맑음";
+            case 3 -> "구름 많음";
+            case 4 -> "흐림";
+            default -> null;
+        };
+    }
+
+    private static String precipitationTypeDescription(Integer precipitationType) {
+        if (precipitationType == null) {
+            return null;
+        }
+        return switch (precipitationType) {
+            case 0 -> "없음";
+            case 1 -> "비";
+            case 2 -> "비/눈";
+            case 3 -> "눈";
+            case 4 -> "소나기";
+            case 5 -> "빗방울";
+            case 6 -> "빗방울/눈날림";
+            case 7 -> "눈날림";
+            default -> null;
+        };
     }
 
     private static BaseTime latestBaseTime() {
@@ -274,7 +313,8 @@ public class forecastSevice {
             List<Forecast> forecasts, List<DailyTemperature> dailyTemperatures) { }
 
     public record Forecast(String forecastAt, Double temperature, Integer precipitationProbability,
-            Integer precipitationType, Integer sky, Integer humidity, Double windSpeed) { }
+            Integer precipitationType, String precipitationTypeDescription, Integer sky, String skyDescription,
+            Integer humidity, Double windSpeed) { }
 
     public record DailyTemperature(String date, Double minTemperature, Double maxTemperature, boolean partial) { }
 }

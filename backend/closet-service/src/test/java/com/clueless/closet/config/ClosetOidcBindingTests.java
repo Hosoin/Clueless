@@ -344,7 +344,8 @@ class ClosetOidcBindingTests {
     @Test
     void weatherForecastCanBeReadWithoutLogin() throws Exception {
         when(forecasts.getForecast(97, 74)).thenReturn(new ForecastResponse(97, 74, "20261130", "1400",
-                "Asia/Seoul", List.of(new Forecast("2026-11-30T15:00:00+09:00", 18.0, 0, 0, 1, 70, 5.8)),
+                "Asia/Seoul", List.of(new Forecast("2026-11-30T15:00:00+09:00", 18.0, 0, 0,
+                        "없음", 1, "맑음", 70, 5.8)),
                 List.of(new DailyTemperature("2026-11-30", 8.0, 18.0, true))));
 
         mvc.perform(get("/api/weather").param("nx", "97").param("ny", "74"))
@@ -356,6 +357,8 @@ class ClosetOidcBindingTests {
                 .andExpect(content().string(containsString("\"maxTemperature\":18.0")))
                 .andExpect(content().string(containsString("\"partial\":true")))
                 .andExpect(content().string(containsString("\"temperature\":18.0")))
+                .andExpect(content().string(containsString("\"skyDescription\":\"맑음\"")))
+                .andExpect(content().string(containsString("\"precipitationTypeDescription\":\"없음\"")))
                 .andExpect(content().string(containsString("\"forecastAt\":\"2026-11-30T15:00:00+09:00\"")));
     }
 
