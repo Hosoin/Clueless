@@ -1,10 +1,10 @@
 // 홈: 오늘의 코디를 돌려 맞추고, 아래로 내리면 트렌드 (담당: A)
 // - 제목 아래 스타일 칩(추천·미니멀·캐주얼…)으로 원하는 스타일을 고르면 추천 이유 문구가 그 스타일로 바뀐다
 // - Figma v4 2-1: 옷 줄을 위에서부터 아우터 → 덧입기 → 상의 → 하의 순서의 카드 줄로 보여 준다. 줄마다 좌우 화살표·밀기로 바꾸고, 사진을 누르면 고르기
-// - 줄 아래 [다음 추천 코디], 맨 아래 [이 코디로 입을래요][아바타로 보기] (11/26 화면과 같은 버튼, 11/27 피드백). 겹쳐 입기는 카드 위 작은 글자 버튼
+// - 하단 탭 바로 위에 [추천 코디로 맞추기(다음 추천 코디)][착용][아바타] 줄을 고정해 둔다(11/30 시안). 옷 줄이 몇 개든 위치가 같고 스크롤해도 늘 보인다. 겹쳐 입기는 카드 위 작은 글자 버튼
 // - [아바타로 보기]를 누르면 같은 화면이 'My Avatar' 보기로 바뀐다 (S.view = 'avatar'). 제목 옆 '닫기'로 돌아옴
 import { useEffect, useRef } from 'react'
-import { Arrow, SpinIc, TabIcon } from '../components/Icons'
+import { Arrow, CheckIc, SpinIc, TabIcon } from '../components/Icons'
 import { Ph, PhPair } from '../components/Ph'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
@@ -117,17 +117,6 @@ export default function Home() {
               {next && <button className="link layerlink" disabled={S.spinning} onClick={() => { const first = L[next][0]; if (first) selectItem(next, first.id) }}>+ 겹쳐 입기</button>}
             </div>
             {order.map((k) => piece(k))}
-            {/* 줄 바로 아래: 다음 추천 코디 (예전 큰 '겹쳐 입기' 자리) */}
-            <button className="btn full spinbtn" id="h-spin" disabled={S.spinning} onClick={() => spinTo(same ? firstFresh(S.oi + 1) : S.oi)}>
-              <SpinIc /><span>{S.spinning ? '맞추는 중' : same ? '다음 추천 코디' : '추천 코디로 맞추기'}</span>
-            </button>
-            {/* 맨 아래: 11/26 화면과 같은 두 버튼 */}
-            <div className="hdock2">
-              <div className="row2">
-                {wearBtn}
-                <button className="btn avbtn" disabled={S.spinning} onClick={() => setView('avatar')}><TabIcon name="my" />아바타로 보기</button>
-              </div>
-            </div>
           </div>
         ) : (
           <>
@@ -161,6 +150,20 @@ export default function Home() {
         <div className="toggles"><button className="tg" aria-pressed={S.fresh} disabled={S.spinning} onClick={() => setFresh(!S.fresh)}>최근 입은 옷 빼고 추천</button></div>
       </div>
       <Trend />
+      {/* 하단 고정 버튼 줄(11/30 시안): .screen(스크롤 칸)의 마지막 자식이라 sticky로 하단 탭 바로 위에 붙는다.
+          옷 줄이 3개든 5개든 위치가 같다. 돌아가는 중(S.spinning)에는 세 버튼을 모두 막는다(코드 리뷰 11/27 1번 이유와 같음).
+          '착용'은 예전 '이 코디로 입을래요'(chooseToday)와 같은 동작이다 */}
+      <div className="hdock3">
+        <button className="btn spinbtn" id="h-spin" disabled={S.spinning} onClick={() => spinTo(same ? firstFresh(S.oi + 1) : S.oi)}>
+          <SpinIc /><span>{S.spinning ? '맞추는 중' : same ? '다음 추천 코디' : '추천 코디로 맞추기'}</span>
+        </button>
+        <button className="btn dockbtn" aria-label={isChosen ? '오늘 코디로 정했어요' : '이 코디로 입을래요'} disabled={isChosen || S.spinning} onClick={() => chooseToday(c)}>
+          <CheckIc /><span>{isChosen ? '착용 완료' : '착용'}</span>
+        </button>
+        <button className="btn dockbtn" aria-label="아바타로 보기" disabled={S.spinning} onClick={() => setView('avatar')}>
+          <TabIcon name="my" /><span>아바타</span>
+        </button>
+      </div>
       </>}
     </section>
   )

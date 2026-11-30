@@ -125,9 +125,20 @@ h1 i{font-style:italic}
 #s-home .why p b{font-weight:500}
 .hdock2{flex-shrink:0;padding:4px 0 0;display:flex;flex-direction:column;gap:8px}
 .hdock2 .row2 .btn{min-height:46px;font-size:13px}
-/* 줄 바로 아래 '다음 추천 코디': 카드 폭 가득, 먹색.
-   proto.css의 '#h-fold .spinbtn{margin-top:10px}'(id라 우선순위가 높음)을 이겨야 위아래 간격이 카드 간격(gap)과 같아진다 */
-#h-fold .lookcard>.spinbtn{margin:0;min-height:52px;display:flex;align-items:center;justify-content:center;gap:6px}
+/* 하단 고정 버튼 줄(11/30 시안): [추천 코디로 맞추기(넓게)][착용][아바타]를 하단 탭 바로 위에 붙인다.
+   .screen의 마지막 자식 + sticky라 스크롤해도 늘 보이고, 옷 줄 수와 상관없이 위치가 같다.
+   하단 탭(nav)은 화면 위에 겹쳐 있어서(position:absolute) 탭 높이(--navh, Layout이 잼)만큼 비워야 가려지지 않는다.
+   sticky 기준선은 스크롤 칸의 안쪽 여백을 뺀 곳이라, 아래 여백을 --navh로 주면 bottom:0이 곧 탭 바로 위가 된다
+   (bottom에도 --navh를 주면 탭 높이가 두 번 빠져 버튼이 탭 위로 떠 버린다). 맨 끝에서 줄이 떠오르지도 않는다 (기본 .screen 여백은 --navh + 24px) */
+#s-home{padding-bottom:var(--navh)}
+.hdock3{position:sticky;bottom:0;z-index:4;display:flex;gap:8px;margin-top:16px;padding:10px 24px;background:var(--ivory);border-top:1px solid var(--line);transition:bottom .28s ease}
+/* 아래로 내려 탭이 숨으면(nav.hide) 버튼 줄도 탭 자리까지 내려온다(위 여백만큼 음수). 탭이 없으니 아래 안전 영역(노치)만큼 띄운다 */
+#app:has(nav.hide) .hdock3{bottom:calc(var(--navh) * -1);padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
+@media (prefers-reduced-motion:reduce){.hdock3{transition:none}}
+.hdock3 .spinbtn{flex:1;min-width:0;margin:0;height:56px;min-height:56px;font-size:15px}
+.hdock3 .dockbtn{flex:none;width:68px;height:56px;min-height:56px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;background:var(--paper);border-color:var(--line);color:var(--ink)}
+.hdock3 .dockbtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.hdock3 .dockbtn:disabled{opacity:.4}
 /* 카드 위 '+ 겹쳐 입기': 작은 글자 버튼 */
 .lc-head .layerlink{min-height:32px;padding:0;font-size:12px;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 /* 아바타 칸: 예전에는 첫 화면 높이에 맞춰 늘렸지만, 카드 줄로 바뀌며 화면 높이를 고정하지 않아서 높이를 직접 준다 */
