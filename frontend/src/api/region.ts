@@ -16,6 +16,17 @@ export type Region = { sido: string; sigungu: string }
 /** 화면에 보여 줄 지역 이름. 시/군/구가 없으면 시/도만 ('세종특별자치시') */
 export const regionLabel = (r: Region) => (r.sigungu ? `${r.sido} ${r.sigungu}` : r.sido)
 
+/** 시/도의 영어 이름 (홈 제목 옆 'in Seoul'). 카카오가 주는 이름은 '강원도'·'강원특별자치도'처럼 바뀐 적이 있어서
+ *  전체 이름이 아니라 앞 글자로 찾는다. '충청북도'·'충청남도'처럼 앞 두 글자가 같은 곳은 세 글자까지 본다 */
+const SIDO_EN: [string, string][] = [
+  ['서울', 'Seoul'], ['부산', 'Busan'], ['대구', 'Daegu'], ['인천', 'Incheon'], ['광주', 'Gwangju'], ['대전', 'Daejeon'],
+  ['울산', 'Ulsan'], ['세종', 'Sejong'], ['경기', 'Gyeonggi'], ['강원', 'Gangwon'], ['충청북', 'Chungbuk'], ['충청남', 'Chungnam'],
+  ['전라북', 'Jeonbuk'], ['전북', 'Jeonbuk'], ['전라남', 'Jeonnam'], ['경상북', 'Gyeongbuk'], ['경상남', 'Gyeongnam'], ['제주', 'Jeju'],
+]
+
+/** 지역의 시/도 영어 이름. 목록에 없는 이름이면 null (화면은 문구를 숨긴다) */
+export const sidoEnglish = (r: Region) => SIDO_EN.find(([ko]) => r.sido.startsWith(ko))?.[1] ?? null
+
 /**
  * 지역을 불러오지 못한 이유. 화면은 kind로 안내를 고르지 않고 message를 그대로 보여 준다.
  * - denied: 사용자가 브라우저·폰의 위치 권한을 거절함 → 설정에서 켜야 다시 물을 수 있다
