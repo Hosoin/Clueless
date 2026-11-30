@@ -229,8 +229,8 @@ h1 i{font-style:italic}
 .one-h4 .need{font-size:12px;font-weight:700;color:var(--danger)}
 .scan .sw.none{border-style:dashed}
 
-/* 옷 크게 보기 · 별명 (Ph.tsx lightbox, editAlias) */
-.lb h3 + .sub{margin:2px 0 10px}             /* 별명 아래 원래 이름 */
+/* 옷 크게 보기 · 이름 바꾸기 (lightbox.tsx lightbox, editName) */
+.lb h3 + .sub{margin:2px 0 10px}             /* 제목 아래 안내 문구 */
 .alias-edit{margin-left:10px;min-height:0;padding:0}
 .alias-field{margin-top:16px}
 .lb .ph.big{cursor:default}                  /* 크게 보기 사진은 누르는 곳이 아니라 보여 주기만 함 */

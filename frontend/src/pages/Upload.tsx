@@ -53,13 +53,13 @@ type Status = 'resizing' | 'waiting' | 'analyzing' | 'done' | 'retake' | 'failed
  * - hex: "사진에서 색 뽑기"를 했을 때만 있는 실제 색. 서버가 주는 hex는 지금 쓰지 않는다 (확정 저장을 연결할 때 정함)
  * - file: 서버로 보낼 사진 (1024×1024px JPEG, 남는 곳은 흰 여백). 예시 사진은 앱 안 이미지라 보낼 파일이 없어서 null
  * - draftId: 서버가 DRAFT로 저장한 옷의 id. 확정 저장(confirm)에 쓸 값이라 받아만 둔다. 예시 사진과 가짜 데이터는 서버 id가 아니다
- * - alias: 확인 창에서 붙인 별명 (선택, 12자까지). 비어 있으면 별명 없이 원래 이름으로 넣는다.
- *   옷장에 넣을 때 Item.alias가 된다. 서버 옷 API에는 아직 별명 칸이 없어서 앱 안에만 남는다 (11/27)
+ * - isNamed: 사용자가 확인 창의 이름 칸에 직접 쓴 이름인지. true면 종류·세부 종류·색을 바꿔도 이름을 비우지 않는다 (resetName).
+ *   이름은 분석이 정한 것이든 직접 쓴 것이든 똑같이 name 하나다 (별명은 따로 없다)
  */
 type Tile = {
   id: number; img: string | null; file: Blob | null; status: Status; error: string | null; failKind: AnalyzeFailKind | null; draftId: string | null
   name: string | null; cat: Category | null; sub: string | null; color: string | null; material: string | null; hex: string | null
-  alias: string
+  isNamed: boolean
 }
 
 // 가짜 분석 결과. 예시 사진(아래 DEMO_IDS)과 같은 순서. Figma 3. 옷 등록의 예시(1/6 면, 3/6 울, 6/6 데님)와 값을 맞췄다
@@ -93,8 +93,16 @@ let batchSeq = 0
 /** 예시 사진의 가짜 분석이 걸리는 시간(밀리초). 실제 분석처럼 '확인 중'이 잠깐 보이게 */
 const DEMO_ANALYZE_MS = 650
 
+/** 종류·세부 종류·색이 바뀌면 이름을 비워서, 옷장에 넣을 때 "색 세부 종류"로 새로 만든다 (분석이 정한 이름과 실제 값이 어긋나지 않게).
+ *  사용자가 직접 쓴 이름(isNamed)은 지우지 않는다 */
+function resetName(b: Tile) { if (!b.isNamed) b.name = null }
+
+/** 확인 창의 이름 칸에 보여 줄 이름: 정해진 이름, 없으면 옷장에 넣을 때 만들 "색 세부 종류" */
+const nameOf = (b: Tile) => b.name || [b.color, b.sub || b.cat].filter(Boolean).join(' ')
+
 /** 분석이 끝난 사진에 AI 값을 채운다. 예시 사진의 가짜 결과와 서버 결과 모두 여기로 넣는다 */
 function fill(b: Tile, p: Pred) {
+  b.isNamed = false
   b.name = p.name; b.cat = p.cat; b.sub = p.sub; b.color = p.color; b.material = p.material; b.hex = null
   b.status = 'done'; b.error = null; b.failKind = null
 }
@@ -255,7 +263,7 @@ async function startBatch(files: FileList | Blob[] | null) {
   const tiles: Tile[] = list.map((f, i) => ({
     id: ++S.uid, img: f ? null : photo(DEMO_IDS[i % DEMO_IDS.length]) || null, file: null,
     status: f ? 'resizing' : 'waiting', error: null, failKind: null, draftId: null, // 예시 사진은 줄일 것이 없어서 바로 차례를 기다린다
-    name: null, cat: null, sub: null, color: null, material: null, hex: null, alias: '',
+    name: null, cat: null, sub: null, color: null, material: null, hex: null, isNamed: false,
   }))
   batch = tiles; cur = 0; autoOpened = false
   emit()
@@ -282,7 +290,7 @@ function putInCloset() {
   const take = batch.filter(isSet)
   // 홈의 선택은 ID 기반이므로 새 옷을 맨 앞에 넣어도 기존 선택이 유지된다
   addItems(take.map((b) => ({
-    id: b.id, name: b.name || `${b.color} ${b.sub || b.cat}`, alias: b.alias.trim() || null, cat: b.cat!, sub: b.sub, color: b.color!, hex: b.hex, material: b.material,
+    id: b.id, name: b.name || `${b.color} ${b.sub || b.cat}`, cat: b.cat!, sub: b.sub, color: b.color!, hex: b.hex, material: b.material,
     rec: 0, tags: [], lastWorn: null, img: b.img || undefined, isNew: true, added: Date.now(),
   })))
   batch = batch.filter((b) => !isSet(b))
@@ -505,7 +513,7 @@ function openColorTable(b: Tile) {
       <div className="row2 mt18">
         <button className="btn" onClick={closeModal}>취소</button>
         <button className="btn solid" onClick={() => {
-          if (colorPick && (colorPick !== b.color || b.hex)) { b.color = colorPick; b.hex = null; b.name = null; toast(`색을 ${colorPick}${euro(colorPick)} 바꿨어요`) }
+          if (colorPick && (colorPick !== b.color || b.hex)) { b.color = colorPick; b.hex = null; resetName(b); toast(`색을 ${colorPick}${euro(colorPick)} 바꿨어요`) }
           closeModal(); emit()
         }}>이 색으로 할게요</button>
       </div>
@@ -567,12 +575,12 @@ function Confirm() {
         <>
           <h4>종류</h4>
           {/* 종류를 바꾸면 세부 종류는 그 종류에 맞지 않으므로 비운다 (예: 상의 → 하의면 '셔츠'가 남으면 안 됨) */}
-          <div className="opts">{CATS.filter((c) => !HIDDEN_CATS.includes(c)).map((c) => <button key={c} className={`opt ${b.cat === c ? 'on' : ''}`} onClick={() => { if (b.cat !== c) { b.sub = null; b.name = null } b.cat = c; emit() }}>{c}</button>)}</div>
+          <div className="opts">{CATS.filter((c) => !HIDDEN_CATS.includes(c)).map((c) => <button key={c} className={`opt ${b.cat === c ? 'on' : ''}`} onClick={() => { if (b.cat !== c) { b.sub = null; resetName(b) } b.cat = c; emit() }}>{c}</button>)}</div>
           {/* 세부 종류: 고른 종류에 맞는 것만 보여 줌 (SUBS). 같은 상의라도 셔츠·니트·티셔츠는 코디가 달라서 따로 고른다 */}
           {b.cat && (
             <>
               <h4>세부 종류</h4>
-              <div className="opts">{SUBS[b.cat].map((x) => <button key={x} className={`opt ${b.sub === x ? 'on' : ''}`} onClick={() => { if (b.sub !== x) b.name = null; b.sub = x; emit() }}>{x}</button>)}</div>
+              <div className="opts">{SUBS[b.cat].map((x) => <button key={x} className={`opt ${b.sub === x ? 'on' : ''}`} onClick={() => { if (b.sub !== x) resetName(b); b.sub = x; emit() }}>{x}</button>)}</div>
             </>
           )}
           {/* Figma v4 3-9: 뽑은(또는 고른) 색과 이름만 보여 주고, 다른 색은 '색 바꾸기'로 18색 표 창을 열어 고른다 (11/27).
@@ -584,11 +592,14 @@ function Confirm() {
             <p>{b.hex ? <>사진에서 뽑은 색이에요<br />가장 가까운 이름은 <b>{b.color}</b></> : b.color ? <>고른 색이에요<br /><b>{b.color}</b></> : <>사진에서 색을 알아보지 못했어요<br />'색 바꾸기'로 골라 주세요</>}</p>
           </div>
           <button className="btn full mt8" onClick={() => openColorTable(b)}>색 바꾸기</button>
-          <button className="link scanlink" disabled={scanning} onClick={() => { scanning = true; emit(); scanColor(b, () => { scanning = false; b.name = null; emit() }) }}>{scanning ? '색을 뽑는 중이에요' : '사진에서 색 다시 뽑기'}</button>
-          {/* 별명 (11/27): 옷 등록 때부터 붙일 수 있게. 옷 크게 보기의 '별명 붙이기'와 같은 규칙(12자까지, 비우면 원래 이름).
-              입력할 때마다 다시 그리지 않도록 tile에 바로 넣기만 한다 (옷장에 넣을 때 읽음) */}
-          <label className="field2 alias-field"><span>별명 (선택)</span>
-            <input key={b.id} defaultValue={b.alias} maxLength={12} placeholder={`예: 최애 ${b.sub || b.cat || '옷'}`} onChange={(e) => { b.alias = e.target.value }} /></label>
+          <button className="link scanlink" disabled={scanning} onClick={() => { scanning = true; emit(); scanColor(b, () => { scanning = false; resetName(b); emit() }) }}>{scanning ? '색을 뽑는 중이에요' : '사진에서 색 다시 뽑기'}</button>
+          {/* 이름: 분석이 정한 이름이 채워져 있고, 직접 바꿔도 된다 (50자까지, 서버가 받는 길이). 비우면 옷장에 넣을 때 "색 세부 종류"로 만든다.
+              입력할 때마다 다시 그리지 않도록 tile에 바로 넣기만 한다 (옷장에 넣을 때 읽음).
+              종류·세부 종류·색을 바꾸면 분석이 정한 이름은 새로 만들어지므로 칸도 새로 그리도록 key에 그 값들을 넣는다.
+              이름 자체는 key에 넣지 않는다 (넣으면 타자를 칠 때마다 칸이 새로 그려져 입력이 끊긴다) */}
+          <label className="field2 alias-field"><span>이름</span>
+            <input key={`${b.id}|${b.cat}|${b.sub}|${b.color}`} defaultValue={nameOf(b)} maxLength={50}
+              onChange={(e) => { const v = e.target.value.trim(); b.name = v || null; b.isNamed = !!v }} /></label>
           {/* 재질 칸: 화면에서 잠시 숨김 (2026-11-26). 다시 보이게 하려면 아래 주석을 풀고, 위 import의 MATERIALS도 되살린다.
               AI가 고른 재질 값(b.material)은 그대로 옷에 저장된다
           <h4>재질</h4>

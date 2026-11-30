@@ -1,4 +1,4 @@
-// 옷 크게 보기 창과 그 안에서 여는 창(별명 붙이기, 옷 삭제 확인).
+// 옷 크게 보기 창과 그 안에서 여는 창(이름 바꾸기, 옷 삭제 확인).
 // lightbox는 앱 안의 옷(Item, 가짜 데이터)용이고, openClosetItem은 옷장 화면의 서버 옷(상세 API로 불러옴)용이다.
 // 창을 여는 함수만 있는 파일이다. 옷 사진 칸 컴포넌트(Ph.tsx)와 한 파일에 있으면 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다 (코드 리뷰 29번)
 import * as itemsApi from '../api/items'
@@ -7,7 +7,7 @@ import { ApiError, errorText } from '../api/error'
 import { COLORS } from '../data/seed'
 import type { Item } from '../data/types'
 import { toLogin } from '../nav'
-import { deleteItem, displayName, emit, hexOf, iga, setAlias, setExcluded, worn } from '../store'
+import { deleteItem, emit, hexOf, iga, setExcluded, setName, worn } from '../store'
 import { O, closeAll, openModal, toast } from '../ui'
 
 /** 사진 크게 보기 */
@@ -20,11 +20,9 @@ export function lightbox(it: Item) {
         <span className="chip" style={{ background: hexOf(it) }} />
         <p className="lbl">{it.img ? '' : '사진 자리'}</p>
       </div>
-      <h3>{displayName(it)}</h3>
-      {/* 별명이 있으면 제목은 별명, 그 아래에 원래 이름을 작게 보여 줌 (어떤 옷인지 헷갈리지 않게) */}
-      {it.alias && <p className="sub">{it.name}</p>}
+      <h3>{it.name}</h3>
       <dl>
-        <dt>별명</dt><dd>{it.alias || '없음'}<button className="link alias-edit" onClick={() => editAlias(it)}>{it.alias ? '바꾸기' : '붙이기'}</button></dd>
+        <dt>이름</dt><dd>{it.name}<button className="link alias-edit" onClick={() => editName(it)}>바꾸기</button></dd>
         <dt>종류</dt><dd>{it.cat}</dd>
         <dt>색</dt><dd>{it.color}{it.hex ? ' (사진에서 뽑은 색)' : ''}</dd>
         <dt>마지막</dt><dd>{worn(it)}</dd>
@@ -44,24 +42,22 @@ export function lightbox(it: Item) {
 }
 
 /**
- * 별명 붙이기 창: 옷장에서 이 옷을 별명으로 보여 준다. 12자까지.
- * 비우고 저장하면 별명을 지워 원래 이름으로 돌아간다. 취소·저장 뒤에는 크게 보기로 돌아간다.
+ * 이름 바꾸기 창. 50자까지(서버가 받는 이름 길이). 이름은 비울 수 없어서, 비우고 저장하면 바꾸지 않고 알려 준다.
+ * 취소·저장 뒤에는 크게 보기로 돌아간다.
  * 입력하는 동안에는 화면을 다시 그릴 필요가 없어서 draft 변수에만 담아 두고, 저장할 때 한 번 반영한다.
  */
-function editAlias(it: Item) {
-  let draft = it.alias || ''
+function editName(it: Item) {
+  let draft = it.name
   openModal(() => (
     <>
-      <h3>별명 붙이기</h3>
-      <p className="sub">옷장에서 이 이름으로 보여요. 비우면 원래 이름으로 돌아가요</p>
-      <label className="field2 alias-field"><span>별명</span>
-        <input defaultValue={draft} maxLength={12} placeholder={`예: 최애 ${it.sub || it.cat}`} autoFocus onChange={(e) => { draft = e.target.value }} /></label>
+      <h3>이름 바꾸기</h3>
+      <label className="field2 alias-field"><span>이름</span>
+        <input defaultValue={draft} maxLength={50} autoFocus onChange={(e) => { draft = e.target.value }} /></label>
       <div className="row2">
         <button className="btn" onClick={() => lightbox(it)}>취소</button>
         <button className="btn solid" onClick={() => {
-          const v = draft.trim()
-          setAlias(it, v)
-          toast(v ? '별명을 저장했어요' : '원래 이름으로 돌아왔어요'); lightbox(it)
+          if (!setName(it, draft)) return toast('이름을 입력해 주세요')
+          toast('이름을 바꿨어요'); lightbox(it)
         }}>저장</button>
       </div>
     </>

@@ -30,7 +30,7 @@
 
 | 바뀐 것 | 지금 | 위치 |
 | --- | --- | --- |
-| 상태를 바꾸는 곳 | 화면에서 `S`를 직접 고치던 곳(60곳 남짓)을 `store.ts`의 함수로 옮김 (`toggleLike`, `toggleFollow`, `deleteSaved`, `deletePlan`, `savePlan`, `saveHistory`, `setExcluded`, `setAlias`, `addComment`, `deletePost`, `setClosetTab` 등) | `store.ts` |
+| 상태를 바꾸는 곳 | 화면에서 `S`를 직접 고치던 곳(60곳 남짓)을 `store.ts`의 함수로 옮김 (`toggleLike`, `toggleFollow`, `deleteSaved`, `deletePlan`, `savePlan`, `saveHistory`, `setExcluded`, `setName`, `addComment`, `deletePost`, `setClosetTab` 등) | `store.ts` |
 | 홈에서 고른 옷 | 목록 안의 순서(`S.pos`) 대신 옷 id(`S.pick`)로 기억함. 목록 순서가 바뀌어도 고른 옷이 그대로이고, 목록에서 사라진 선택만 `reconcilePicks`가 고침 | `store.ts`의 `current`, `reconcilePicks` |
 | 날짜 | `Item.lastWorn`, `Hist.date`를 `YYYY-MM-DD`로 저장하고 "며칠 전"은 그릴 때 계산함 (`daysSince`, `dayLabel`). 자정이 지나면 `rollDay`가 오늘 날짜만 바꾸고 다시 그림 | `data/dates.ts`, `store.ts` |
 | 계산할 수 있는 값 | 되돌리기용 `prevWorn`을 없앰. `lastWorn`은 입은 기록에서 다시 계산함 (`recalcWorn`) | `store.ts` |
