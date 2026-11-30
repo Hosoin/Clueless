@@ -1,10 +1,12 @@
 // 홈: 오늘의 코디를 돌려 맞추고, 아래로 내리면 트렌드 (담당: A)
 // - 제목 아래 스타일 칩(추천·미니멀·캐주얼…)으로 원하는 스타일을 고르면 추천 이유 문구가 그 스타일로 바뀐다
 // - Figma v4 2-1: 옷 줄을 위에서부터 아우터 → 덧입기 → 상의 → 하의 순서의 카드 줄로 보여 준다. 줄마다 좌우 화살표·밀기로 바꾸고, 사진을 누르면 고르기
-// - 하단 탭 바로 위에 [추천 코디로 맞추기(다음 추천 코디)][착용][아바타] 줄을 고정해 둔다(11/30 시안). 옷 줄이 몇 개든 위치가 같고 스크롤해도 늘 보인다. 겹쳐 입기는 카드 위 작은 글자 버튼
+// - 하단 탭 바로 위에 [스타일 추천][다음 추천 코디] 줄을 고정해 둔다(11/30 시안). 옷 줄이 몇 개든 위치가 같고 스크롤해도 늘 보인다.
+//   [스타일 추천]을 누르면 위로 스타일 목록(추천·미니멀·캐주얼…)이 펼쳐지고, 기본 선택은 '추천'. 제목 아래 STYLE 칩 줄은 이 목록으로 옮겼다
+// - 카드 바로 아래에 [이 코디로 입을래요][아바타로 보기] (11/26 화면과 같은 버튼). 겹쳐 입기는 카드 위 작은 글자 버튼
 // - [아바타로 보기]를 누르면 같은 화면이 'My Avatar' 보기로 바뀐다 (S.view = 'avatar'). 제목 옆 '닫기'로 돌아옴
-import { useEffect, useRef } from 'react'
-import { Arrow, CheckIc, SpinIc, TabIcon } from '../components/Icons'
+import { useEffect, useRef, useState } from 'react'
+import { Arrow, ChevUp, SpinIc, StyleIc, TabIcon } from '../components/Icons'
 import { Ph, PhPair } from '../components/Ph'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
@@ -32,6 +34,57 @@ const rowsOf = (c: Combo): [RowKey, string][] => [
  *  지금은 프로토타입이라 추천 이유 문구만 바뀌고, 스타일에 맞춘 실제 추천은 백엔드 연동 때 붙인다 */
 let pickedStyle: string | null = null
 
+/* ---------- 제목 옆 위치 ('in Seoul') ----------
+   누르면 기기 위치(브라우저 geolocation)로 가까운 도시를 찾아 바꾼다. 날씨는 아직 가짜 데이터(store.ts WEATHER)라
+   도시를 바꿔도 날씨는 그대로이고, 날씨 API를 붙일 때 이 도시를 넘겨 쓴다.
+   - 좌표를 도시 이름으로 바꾸는 외부 API는 쓰지 않는다(API 규칙, 좌표가 밖으로 나가지 않게). 아래 주요 도시 중 가장 가까운 곳으로 정한다.
+   - 위치 권한은 기기에서 한 번만 묻는다: 물어봤다는 표시를 localStorage에 남겨, 허용 안 함이나 닫기 뒤에는 다시 묻지 않고 안내만 한다.
+     이미 허용한 뒤에는 브라우저가 묻지 않으므로 누를 때마다 조용히 위치를 새로 읽는다. 저장소를 못 쓰는 환경은 이 탭이 열려 있는 동안만 기억한다 */
+const CITIES: [string, number, number][] = [
+  ['Seoul', 37.57, 126.98], ['Incheon', 37.46, 126.71], ['Suwon', 37.26, 127.03], ['Chuncheon', 37.88, 127.73], ['Daejeon', 36.35, 127.38],
+  ['Daegu', 35.87, 128.6], ['Ulsan', 35.54, 129.31], ['Busan', 35.18, 129.08], ['Gwangju', 35.16, 126.85], ['Jeonju', 35.82, 127.15], ['Jeju', 33.5, 126.53],
+]
+const PLACE_KEY = 'clueless.place', LOC_ASKED_KEY = 'clueless.locAsked'
+const lsGet = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* 저장소를 못 쓰면 이 탭에서만 기억 */ } }
+/** 지금 보여 주는 도시 이름. 저장된 값이 목록에 없으면 Seoul */
+let place = CITIES.find(([n]) => n === lsGet(PLACE_KEY))?.[0] ?? 'Seoul'
+let locAsked = lsGet(LOC_ASKED_KEY) === '1', locating = false // locating: 위치를 읽는 중(연타 막기)
+
+/** 좌표에서 가장 가까운 주요 도시. 150km 안에 없으면(해외 등) null. 위도 1도 ≈ 111km, 경도 1도 ≈ 89km(위도 37° 기준)로 어림한다 */
+function nearestCity(lat: number, lon: number): string | null {
+  let best: string | null = null, bestKm = Infinity
+  for (const [n, la, lo] of CITIES) {
+    const km = Math.hypot((lat - la) * 111, (lon - lo) * 89)
+    if (km < bestKm) { best = n; bestKm = km }
+  }
+  return bestKm <= 150 ? best : null
+}
+
+/** 'in Seoul'을 눌렀을 때: 권한 상태를 보고 묻거나 안내하고, 위치를 읽어 도시를 바꾼다 */
+async function locatePlace() {
+  if (locating) return
+  if (!('geolocation' in navigator)) return toast('이 기기에서는 위치를 쓸 수 없어요')
+  // 브라우저가 알려 주는 권한 상태: granted(이미 허용) / prompt(아직 안 정함) / denied(막아 둠). 지원하지 않으면 prompt로 보고 아래 표시로 한 번만 묻는다
+  const state = await navigator.permissions?.query({ name: 'geolocation' }).then((r) => r.state).catch(() => 'prompt') ?? 'prompt'
+  if (state === 'denied') return toast('위치 권한이 꺼져 있어요. 기기 설정에서 허용해 주세요')
+  if (state === 'prompt') {
+    if (locAsked) return toast('위치 권한을 허용하지 않아서 지금 도시로 보여 드려요. 기기 설정에서 허용할 수 있어요')
+    locAsked = true; lsSet(LOC_ASKED_KEY, '1') // 묻기 직전에 남긴다: 창을 그냥 닫아도 다음에 다시 묻지 않게
+  }
+  locating = true
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      locating = false
+      const city = nearestCity(pos.coords.latitude, pos.coords.longitude)
+      if (!city) return toast('아직 한국 주요 도시만 지원해요')
+      place = city; lsSet(PLACE_KEY, city); emit(); toast(`위치를 바꿨어요 · ${city}`)
+    },
+    (err) => { locating = false; toast(err.code === err.PERMISSION_DENIED ? '위치 권한을 허용하지 않았어요' : '위치를 찾지 못했어요. 잠시 뒤 다시 눌러 주세요') },
+    { timeout: 10_000, maximumAge: 10 * 60_000 }, // 10초 안에 못 찾으면 실패, 10분 안에 읽은 위치는 다시 쓴다
+  )
+}
+
 /** 스타일을 골랐을 때 추천 이유 문구. 예: '미니멀 · 무채색과 깔끔한 선으로 맞춰 봤어요' */
 const styleReason = (name: string) => {
   const desc = STYLES.find(([n]) => n === name)?.[1] ?? name
@@ -48,6 +101,13 @@ export default function Home() {
   const scrRef = useRef<HTMLElement>(null)
   // 돌리는 중에 다른 탭으로 가면 타이머를 멈추고 바로 추천 코디에 맞춰 둔다 (나간 뒤에도 emit()이 계속 불리지 않게)
   useEffect(() => () => finishSpin(), []) // finishSpin은 돌릴 때마다 바뀌므로 나가는 시점의 것을 부름
+  // 스타일 목록(위로 펼쳐지는 창)이 열려 있는지. 열려 있는 동안 Esc로 닫는다. 화면을 나가면 컴포넌트와 함께 사라져 닫힌 채로 돌아온다
+  const [styleOpen, setStyleOpen] = useState(false)
+  useEffect(() => {
+    if (!styleOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setStyleOpen(false) }
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
+  }, [styleOpen])
   // 선택한 옷은 줄 순서가 아니라 고유 ID로 유지한다.
   const L = lists()
   // same: 지금 줄이 마지막으로 맞춘 추천 코디 그대로인지. 뺀 옷이 든 코디도 맞춘 그대로면 같은 코디로 본다 (store.ts showsOutfit)
@@ -90,25 +150,19 @@ export default function Home() {
     <section className="screen on" id="s-home" ref={scrRef}>
       <div id="h-fold" className="pad">
         <div className="hhead">
-          <div className="h1row">
+          <div className={`h1row ${isAvatar ? '' : 'hloc-row'}`}>
             {isAvatar ? <h1>My <i>Avatar</i></h1> : <h1>Today’s <i>Look</i></h1>}
             {/* 아바타 보기에서는 '닫기'로 사진 보기로 돌아간다 */}
             {isAvatar && <button className="link" onClick={() => setView('rows')}>닫기</button>}
+            {/* 위치: 작고 누운 얇은 글씨 + 밑줄(밑줄이 있어야 눌러서 바꿀 수 있다는 걸 알아차린다). 누르면 위치 권한을 한 번 묻고 도시를 바꾼다 */}
+            {!isAvatar && <button className="hloc" aria-label={`현재 위치 ${place}, 눌러서 내 위치로 바꾸기`} onClick={locatePlace}>in {place}</button>}
             {/* 추천 방식 표시('요즘 유행대로'): 화면에서 잠시 숨김 (11/27). 설정의 추천 방식 줄과 함께 숨겼다
             {!isAvatar && <span className="hmode">{S.pref.mode === 'taste' ? '내 취향대로' : '요즘 유행대로'}</span>} */}
           </div>
-          {isAvatar ? <p className="avsub">홈에서 고른 코디를 입혀 봤어요. 여기서 바꾸면 홈 코디도 같이 바뀌어요</p> : <>
-            <p className="hstyle-k">STYLE · 트렌드 기반 원하는 스타일로 추천받기</p>
-            {/* 스타일 칩: 첫 칸 '추천'은 스타일을 고르지 않은 기본 추천 */}
-            <div className="scroller hstyle">
-              {[null, ...STYLES.map(([n]) => n)].map((st) => (
-                <button key={st ?? '추천'} className={`pill ${pickedStyle === st ? 'on' : ''}`} aria-pressed={pickedStyle === st}
-                  onClick={() => { pickedStyle = st; emit() }}>{st ?? '추천'}</button>
-              ))}
-            </div>
-          </>}
+          {isAvatar && <p className="avsub">홈에서 고른 코디를 입혀 봤어요. 여기서 바꾸면 홈 코디도 같이 바뀌어요</p>}
         </div>
         {!isAvatar ? (
+          <>
           <div className={`lookcard ${S.spinning ? 'spinning' : ''}`}>
             <div className="lc-head">
               <span className="lc-badge">{S.spinning ? '맞추는 중' : same ? `추천 코디 ${S.oi + 1} / ${S.outfits.length}` : '직접 맞춘 코디'}</span>
@@ -118,6 +172,14 @@ export default function Home() {
             </div>
             {order.map((k) => piece(k))}
           </div>
+          {/* 카드 바로 아래: 11/26 화면과 같은 두 버튼. 맞추기·스타일 버튼은 하단 고정 줄로 옮겼다 */}
+          <div className="hdock2">
+            <div className="row2">
+              {wearBtn}
+              <button className="btn avbtn" disabled={S.spinning} onClick={() => setView('avatar')}><TabIcon name="my" />아바타로 보기</button>
+            </div>
+          </div>
+          </>
         ) : (
           <>
             <Avatar c={c} />
@@ -151,17 +213,28 @@ export default function Home() {
       </div>
       <Trend />
       {/* 하단 고정 버튼 줄(11/30 시안): .screen(스크롤 칸)의 마지막 자식이라 sticky로 하단 탭 바로 위에 붙는다.
-          옷 줄이 3개든 5개든 위치가 같다. 돌아가는 중(S.spinning)에는 세 버튼을 모두 막는다(코드 리뷰 11/27 1번 이유와 같음).
-          '착용'은 예전 '이 코디로 입을래요'(chooseToday)와 같은 동작이다 */}
+          옷 줄이 3개든 5개든 위치가 같다. 돌아가는 중(S.spinning)에는 버튼을 막는다(코드 리뷰 11/27 1번 이유와 같음).
+          [스타일 추천]: 누르면 위로 스타일 목록이 펼쳐진다. 기본 선택은 '추천'(pickedStyle === null).
+          스타일을 고르면 목록이 닫히고 추천 이유 문구만 바뀐다(예전 칩과 같은 동작, pickedStyle 설명 참고).
+          [다음 추천 코디]: 예전 맞추기 버튼과 같은 동작(추천 코디 그대로면 다음 코디, 직접 바꿨으면 지금 추천 코디로 되돌려 맞춤) */}
       <div className="hdock3">
-        <button className="btn spinbtn" id="h-spin" disabled={S.spinning} onClick={() => spinTo(same ? firstFresh(S.oi + 1) : S.oi)}>
+        {styleOpen && <>
+          {/* 목록 밖(위쪽 화면)을 누르면 닫히는 막. 목록과 버튼 줄은 이 막 위에 있다 */}
+          <div className="styleup-scrim" onClick={() => setStyleOpen(false)} />
+          <div className="styleup" role="listbox" aria-label="스타일 추천">
+            <p className="hstyle-k">STYLE · 트렌드 기반 원하는 스타일로 추천받기</p>
+            {[[null, '기본 · 오래 안 입은 옷과 유행 기반'], ...STYLES.map(([n, d]) => [n, d] as const)].map(([st, desc], i) => (
+              <button key={st ?? '추천'} role="option" aria-selected={pickedStyle === st} className={`su-row ${pickedStyle === st ? 'on' : ''}`} style={{ animationDelay: `${i * 28}ms` }}
+                onClick={() => { pickedStyle = st; emit(); setStyleOpen(false) }}><b>{st ?? '추천'}</b><span>{desc}</span></button>
+            ))}
+          </div>
+        </>}
+        <button className={`btn stylebtn ${styleOpen ? 'open' : ''}`} id="h-style" aria-haspopup="listbox" aria-expanded={styleOpen} aria-label={`스타일 추천, 지금 ${pickedStyle ?? '추천'}`} disabled={S.spinning} onClick={() => setStyleOpen(!styleOpen)}>
+          {/* 버튼 글자는 지금 고른 스타일 이름('추천', '미니멀' …) */}
+          <StyleIc /><span>{pickedStyle ?? '추천'}</span><ChevUp />
+        </button>
+        <button className="btn spinbtn" id="h-spin" disabled={S.spinning} onClick={() => { setStyleOpen(false); spinTo(same ? firstFresh(S.oi + 1) : S.oi) }}>
           <SpinIc /><span>{S.spinning ? '맞추는 중' : same ? '다음 추천 코디' : '추천 코디로 맞추기'}</span>
-        </button>
-        <button className="btn dockbtn" aria-label={isChosen ? '오늘 코디로 정했어요' : '이 코디로 입을래요'} disabled={isChosen || S.spinning} onClick={() => chooseToday(c)}>
-          <CheckIc /><span>{isChosen ? '착용 완료' : '착용'}</span>
-        </button>
-        <button className="btn dockbtn" aria-label="아바타로 보기" disabled={S.spinning} onClick={() => setView('avatar')}>
-          <TabIcon name="my" /><span>아바타</span>
         </button>
       </div>
       </>}
