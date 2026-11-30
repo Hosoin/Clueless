@@ -83,7 +83,7 @@ frontend/
 │  │  └─ WriteSheet.tsx   코디 올리기·글 수정 창의 내용(`Write`). 여는 함수는 sheets.tsx의 `writeSheet`
 │  ├─ styles/             proto.css(기본) 위에 luxe.css(확정 디자인)를 덮어씀
 │  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 탭 무늬 이미지
-├─ public/                빌드에 그대로 복사되는 파일 (avatar.js, 아이콘, 아바타 원본 이미지)
+├─ public/                빌드에 그대로 복사되는 파일 (avatar.js, 아이콘, 아바타 원본 이미지, 홈 화면 설치용 manifest.webmanifest·icons/)
 ├─ docs/                  LIBRARIES.md(사용 라이브러리), API_CONVENTION.md(백엔드 통신 규칙 초안), STATE_MANAGEMENT.md(상태관리 구조와 단계)
 ├─ nginx/                 Docker 이미지의 nginx 설정 템플릿 (정적 파일 서빙, /api 전달)
 ├─ Dockerfile             웹 배포용 이미지 (아래 Docker로 띄우기)
@@ -387,6 +387,18 @@ Google 로그인 세션 쿠키는 `https://api-closet-service.p-e.kr`에만 생�
 | BE | Caddy가 위 경로대로 나눠 보내게 설정, 백엔드 Docker 네트워크 이름 알려 주기, `FRONTEND_LOGIN_SUCCESS_URL=https://api-closet-service.p-e.kr/#`로 바꾸고 재시작 |
 
 - 로그인 쿠키가 BE 주소에만 생기므로, 다른 주소의 화면에서 BE를 직접 부르는 방식(CORS·쿠키 설정 변경)은 쓰지 않습니다. 브라우저가 다른 사이트 쿠키를 막는 경우가 많아 믿기 어렵습니다.
+
+## 홈 화면에 설치하기 (PWA)
+
+배포한 사이트를 폰 홈 화면에 아이콘으로 설치하면, 주소창 없이 앱처럼 전체 화면으로 열립니다. 스토어 앱(Capacitor)과 달리 화면이 진짜 브라우저 안에서 열리므로 Google 로그인이 그대로 됩니다.
+
+- **설치 주소는 `https://api-closet-service.p-e.kr/`입니다.** 설치는 https에서만 되고, 로그인도 이 주소에서만 되기 때문입니다. (`http://20.41.112.42`에서는 설치 버튼이 뜨지 않습니다)
+- 안드로이드(Chrome): 메뉴(⋮) → **홈 화면에 추가** 또는 **앱 설치**
+- iPhone(Safari): 공유 버튼 → **홈 화면에 추가**
+- 설정 파일: `public/manifest.webmanifest`(앱 이름, 시작 주소, 배경·상단 색), `public/icons/`(아이콘 192·512px, iPhone용 180px). `index.html`이 둘을 연결합니다.
+- 아이콘 원본은 워드마크 시안(1024px SVG)이고, PNG는 그 SVG를 크기별로 바꾼 것입니다. 아이콘을 바꾸면 세 PNG를 같은 이름·크기로 다시 만듭니다. 안드로이드는 아이콘을 동그라미 등으로 잘라 쓰므로(maskable) 글자는 가운데 80% 안에 둡니다.
+- 서비스 워커(오프라인 캐시)는 넣지 않았습니다. 화면이 늘 서버의 최신 파일을 받고, 로그인·`/api` 응답이 캐시에 남는 문제를 피하려고 뺐습니다. 그래서 인터넷이 끊기면 열리지 않습니다.
+- 설치한 뒤 새로 배포하면 앱을 껐다 켜면 반영됩니다(`index.html`·manifest는 캐시하지 않음). 아이콘·이름 변경은 기기에 따라 다시 설치해야 바뀔 수 있습니다.
 
 ## 폰에서 보기
 
