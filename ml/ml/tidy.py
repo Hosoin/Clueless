@@ -1,0 +1,183 @@
+"""옷 사진 정리 (AI 이미지 편집): 크롭 → 옷걸이에 걸린 깔끔한 상품 사진. 옷장 화면 표시용 (추천에는 원본 크롭 벡터를 그대로 쓴다).
+
+흐름: 분류값으로 영어 옷 설명을 만들고 → 프롬프트(버전 관리) → Azure OpenAI 이미지 편집 → 품질 검사(원본 크롭과 FashionCLIP 유사도)
+- 입력은 배경을 지운 크롭만 (원본 사진·사람·얼굴이 서비스 밖으로 나가지 않게)
+- 설정: AOAI_ENDPOINT, AOAI_KEY, AOAI_DEPLOYMENT (ml/.env 또는 환경 변수, 값은 출력하지 않음)
+- 요금: gpt-image-2.5 1장 약 $0.023 (입력 이미지 약 1,500 + 출력 약 340 토큰, 11/26 실측)
+
+프롬프트 시험 (직접 찍은 사진만, 중고거래·웹 사진 금지):
+  uv run python -m ml.tidy 사진.jpg --category 상의 --sub 니트 --color 블랙 --sleeve 긴팔 [--version v1 v2]
+  → out/tidy/<사진이름>_<버전>.webp + 유사도·토큰·요금 출력
+"""
+
+import argparse
+import base64
+import io
+import json
+import os
+import urllib.request
+import uuid
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from ml.settings import load_env
+
+load_env("AOAI_")
+
+PROMPT_VERSION = "v2"
+SIZE = "1024x1024"  # 옷장 격자가 정사각이라 정사각으로 (크롭도 정사각)
+QUALITY = "medium"
+MIN_SIMILARITY = 0.80  # shortcut: 원본 크롭과 결과(배경 제거 후)의 FashionCLIP 코사인 유사도 기준. 직접 찍은 사진으로 다시 맞춘다
+PRICE_PER_M = {"text": 5.0, "image_in": 8.0, "image_out": 30.0}  # gpt-image-2.5-sunburst Global 단가 ($/1M 토큰)
+
+COLOR_EN = {"화이트": "white", "아이보리": "ivory", "베이지": "beige", "카멜": "camel", "브라운": "brown", "블랙": "black", "차콜": "charcoal",
+            "그레이": "grey", "네이비": "navy", "데님": "denim blue", "스카이": "sky blue", "카키": "khaki", "그린": "green", "버건디": "burgundy",
+            "레드": "red", "핑크": "pink", "옐로": "yellow", "퍼플": "purple"}
+SUB_EN = {"티셔츠": "T-shirt", "셔츠": "shirt", "블라우스": "blouse", "니트": "knit sweater", "맨투맨": "sweatshirt", "후드": "hoodie",
+          "뷔스티에": "bustier top", "조끼": "vest", "카디건": "knit cardigan", "데님": "denim jeans", "슬랙스": "slacks",
+          "와이드 팬츠": "wide-leg trousers", "스커트": "skirt", "카고 팬츠": "cargo pants", "트레이닝 팬츠": "track pants", "레깅스": "leggings",
+          "반바지": "shorts", "재킷": "jacket", "코트": "coat", "패딩": "padded puffer jacket", "점퍼": "zip-up jumper",
+          "원피스": "dress", "셔츠 원피스": "shirt dress", "니트 원피스": "knit dress"}
+CAT_EN = {"상의": "top", "덧입기": "layering top", "하의": "bottoms", "아우터": "outerwear", "원피스": "dress"}
+SLEEVE_EN = {"민소매": "sleeveless", "반팔": "short-sleeve", "7부": "three-quarter-sleeve", "긴팔": "long-sleeve"}
+PRINT_EN = {"스트라이프": "striped", "체크": "checked", "도트": "polka-dot", "플라워": "floral", "프린트": "printed"}
+BOTTOMS = {"하의"}
+
+
+def describe(category: str, subcategory: str | None = None, color: str | None = None, sleeve: str | None = None,
+             print_name: str | None = None) -> str:
+    """분류값(앱 이름) → 영어 옷 설명. 예: ("상의", "니트", "블랙", "긴팔", "무지") → "black long-sleeve knit sweater".
+    하의에는 소매를 붙이지 않는다. 모르는 값은 뺀다."""
+    words = [COLOR_EN.get(color or ""), PRINT_EN.get(print_name or ""),
+             None if category in BOTTOMS else SLEEVE_EN.get(sleeve or ""), SUB_EN.get(subcategory or "") or CAT_EN.get(category, "garment")]
+    return " ".join(w for w in words if w)
+
+
+def _hanger(category: str, subcategory: str | None) -> str:
+    if category in BOTTOMS:
+        return ("hanging from a clip trouser hanger with two clips on the waistband, legs straight down" if subcategory != "스커트"
+                else "hanging from a clip skirt hanger with two clips on the waistband")
+    return "hanging alone on a natural light-wood hanger, front facing and perfectly straight"
+
+
+PROMPT_V1 = """Edit the provided photo. Use the exact garment from the input image — do not replace it with a different garment.
+Show this exact {desc} hanging alone on a natural light-wood hanger, front facing and perfectly straight, suspended from a thin horizontal wardrobe rail near the top of the frame.
+Background: plain warm beige wall, soft diffused natural daylight from the left, gentle soft shadow behind the garment. Minimal, clean e-commerce product photo, centered, portrait, garment fills about 70% of the frame.
+Preserve exactly: color and shade, silhouette, proportions, length, sleeve length, neckline, collar, buttons, zippers, pockets, seams, knit/rib texture, print, logo and label positions. Smooth only heavy wrinkles.
+Remove: floor, bed, hands, people, phone screenshot UI, black borders, other clothes and objects.
+Do not add: people, mannequins, text, watermarks, new logos, accessories, extra garments.
+Garment fidelity is more important than styling."""
+
+# v2: 11/26 시험에서 나온 문제 반영 — 작게 찍힌 옷의 로고·줄무늬를 지어냄, 잘린 프린트를 어색하게 옮김, 하의도 상의용 옷걸이,
+#     정사각 옷장 격자, 입력이 배경 지운 크롭(흰 배경)
+PROMPT_V2 = """Edit the provided image. It shows one garment cut out on a white background. Keep this exact garment — do not redesign it or replace it with a different garment.
+Show this {desc} {hanger}, suspended from a thin horizontal wardrobe rail near the top of the frame.
+Background: plain warm beige wall, soft diffused natural daylight from the left, gentle soft shadow behind the garment. Clean e-commerce product photo, square image, garment centered and filling about 70% of the frame. Every closet photo uses this same wall, rail, light and framing.
+Preserve exactly: color and shade, silhouette, proportions, length, sleeve length, neckline, collar, buttons, zippers, pockets, seams, knit or rib texture, and every print, logo and label in its original position and size.
+Only show details that are clearly visible in the input. If a logo, stripe or print is too small or blurry to read, keep it as a plain area of the same color — never invent brand logos, letters, numbers or extra stripes.
+If a print or text is cut off at the edge of the input, keep only the visible part and let it end cleanly; do not complete missing letters.
+Smooth only heavy wrinkles and remove fluff or lint; keep the natural fabric texture.
+Do not add: people, mannequins, hands, text, watermarks, new logos, accessories, tags or extra garments.
+Garment fidelity is more important than styling."""
+
+PROMPTS = {"v1": PROMPT_V1, "v2": PROMPT_V2}
+
+
+def build_prompt(category: str, subcategory: str | None = None, color: str | None = None, sleeve: str | None = None,
+                 print_name: str | None = None, version: str = PROMPT_VERSION) -> tuple[str, str]:
+    """(프롬프트, 옷 설명)."""
+    desc = describe(category, subcategory, color, sleeve, print_name)
+    return PROMPTS[version].format(desc=desc, hanger=_hanger(category, subcategory)), desc
+
+
+def enabled() -> bool:
+    return all(os.environ.get(k) for k in ("AOAI_ENDPOINT", "AOAI_KEY", "AOAI_DEPLOYMENT"))
+
+
+class TidyError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def generate(image_png: bytes, prompt: str, size: str = SIZE, quality: str = QUALITY) -> tuple[bytes, dict]:
+    """Azure OpenAI 이미지 편집 → (결과 PNG, usage). 429는 그대로 (백엔드가 나중에 다시), 그 밖 실패는 502."""
+    if not enabled():
+        raise TidyError(503, "이미지 정리 설정(AOAI_*)이 없습니다")
+    boundary = uuid.uuid4().hex
+    fields = {"model": os.environ["AOAI_DEPLOYMENT"], "prompt": prompt, "size": size, "quality": quality, "n": "1"}
+    body = io.BytesIO()
+    for k, v in fields.items():
+        body.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    body.write(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="crop.png"\r\nContent-Type: image/png\r\n\r\n'.encode())
+    body.write(image_png + f"\r\n--{boundary}--\r\n".encode())
+    url = os.environ["AOAI_ENDPOINT"].rstrip("/") + "/openai/v1/images/edits"
+    req = urllib.request.Request(url, data=body.getvalue(), method="POST",
+                                 headers={"api-key": os.environ["AOAI_KEY"], "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            res = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise TidyError(429 if e.code == 429 else 502, f"이미지 생성 실패 ({e.code})") from e
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise TidyError(502, "이미지 생성 서비스에 연결하지 못했습니다") from e
+    return base64.b64decode(res["data"][0]["b64_json"]), res.get("usage", {})
+
+
+def cost_usd(usage: dict) -> float:
+    d = usage.get("input_tokens_details", {})
+    return round((d.get("text_tokens", 0) * PRICE_PER_M["text"] + d.get("image_tokens", 0) * PRICE_PER_M["image_in"]
+                  + usage.get("output_tokens", 0) * PRICE_PER_M["image_out"]) / 1e6, 5)
+
+
+def similarity(clf, crop: Image.Image, out: Image.Image) -> float:
+    """원본 크롭과 결과의 FashionCLIP 코사인 유사도. 결과는 배경(벽·옷걸이)을 지운 뒤 비교한다."""
+    from ml.background import crop_with_fallback
+
+    out = out.convert("RGB")
+    _, out_crop = crop_with_fallback(np.array(out), clf.remover.mask(out))
+    a, b = clf.embed(crop.convert("RGB")), clf.embed(out_crop)
+    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
+
+
+def to_png(image: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    image.convert("RGB").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def to_webp(png: bytes) -> bytes:
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(png)).convert("RGB").save(buf, format="WEBP", quality=90)
+    return buf.getvalue()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="프롬프트 시험: 직접 찍은 옷 사진 1장 → 버전별 정리본·유사도·요금")
+    ap.add_argument("image", type=Path)
+    ap.add_argument("--category", required=True)
+    ap.add_argument("--sub")
+    ap.add_argument("--color")
+    ap.add_argument("--sleeve")
+    ap.add_argument("--print", dest="print_name")
+    ap.add_argument("--version", nargs="+", default=[PROMPT_VERSION], choices=list(PROMPTS))
+    a = ap.parse_args()
+    from ml.garment import GarmentClassifier
+
+    clf = GarmentClassifier()
+    _, crop, _ = clf.analyze(Image.open(a.image))  # 서비스와 같은 크롭을 입력으로
+    out_dir = Path("out/tidy")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for v in a.version:
+        prompt, desc = build_prompt(a.category, a.sub, a.color, a.sleeve, a.print_name, v)
+        png, usage = generate(to_png(crop), prompt)
+        dst = out_dir / f"{a.image.stem}_{v}.webp"
+        dst.write_bytes(to_webp(png))
+        sim = similarity(clf, crop, Image.open(io.BytesIO(png)))
+        print(f"{v}: {dst} | 설명 \"{desc}\" | 유사도 {sim:.3f} ({'통과' if sim >= MIN_SIMILARITY else '실패'}) | ${cost_usd(usage):.4f}")
+
+
+if __name__ == "__main__":
+    main()
