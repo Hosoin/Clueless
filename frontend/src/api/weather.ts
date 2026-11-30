@@ -7,7 +7,7 @@
 import { mock } from './client'
 import type { Region } from './region'
 
-/** 날씨. now: 지금 기온, low·high: 오늘 최저·최고 기온(°C, 정수), sky: 하늘 상태(맑음·구름많음·흐림 등 화면에 그대로 보여 줄 말) */
+/** 날씨. now: 지금 기온, low·high: 오늘 최저·최고 기온(°C, 정수), sky: 하늘 상태(맑음·구름많음·흐림 등 화면에 보여 줄 말. 위쪽 날씨 칸은 맑음과 비를 그림으로 바꿔 보여 준다, Layout.tsx의 SkyLabel) */
 export type Weather = { now: number; low: number; high: number; sky: string }
 
 /** 가짜 날씨의 기준값 (예전 store.ts의 고정 날씨와 같은 값) */
