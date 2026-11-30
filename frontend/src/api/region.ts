@@ -1,0 +1,126 @@
+// 지금 있는 지역(시/도 + 시/군/구) 불러오기. 첫 설정(Onboard.tsx)의 '내 지역' 단계에서 부른다.
+//  1. 브라우저 위치 권한(navigator.geolocation)으로 위도·경도를 받는다. https 또는 localhost에서만 동작한다
+//  2. 카카오 지도 JavaScript SDK의 좌표 → 행정구역 변환(Geocoder.coord2RegionCode)으로 '서울특별시 마포구' 같은 이름을 얻는다
+//  3. 위도·경도는 이 함수 밖으로 내보내지 않는다. 화면과 상태(S.region)에는 시/군/구 이름만 남긴다 (정확한 위치는 저장하지 않음)
+// 카카오 키는 JavaScript 키(VITE_KAKAO_JS_KEY)를 쓴다. 브라우저에 보이도록 만든 키이고, 카카오 콘솔에 등록한 사이트 주소에서만 동작해서
+// 공개 저장소·빌드 결과에 보여도 다른 사이트에서는 쓸 수 없다. REST API 키는 어디서나 쓸 수 있어 프론트에 넣지 않는다.
+// SDK는 npm 라이브러리가 아니라 버튼을 눌렀을 때 <script>로 한 번만 불러온다 (첫 화면을 무겁게 하지 않으려고)
+// 위치 동의: 실제 동의는 1번의 브라우저·폰 위치 권한 창에서 받는다. 앱이 먼저 띄우는 안내 창(ui.tsx의 askPermission('location'))은
+// 왜 필요한지 알리는 창일 뿐 권한을 주지 않는다. 그래서 가짜 데이터 상태(VITE_MOCK_REGION=true)이거나 키가 없어도 1번은 그대로 해서
+// 실제 권한 창과 거절했을 때의 흐름을 볼 수 있게 하고, 2번(지역 이름)만 MOCK_REGION으로 바꾼다
+import { MOCK, mock } from './client'
+
+/** 불러온 지역. sido: 시/도(예: 서울특별시), sigungu: 시/군/구(예: 마포구). 세종처럼 시/군/구가 없는 곳은 sigungu가 빈 문자열 */
+export type Region = { sido: string; sigungu: string }
+
+/** 화면에 보여 줄 지역 이름. 시/군/구가 없으면 시/도만 ('세종특별자치시') */
+export const regionLabel = (r: Region) => (r.sigungu ? `${r.sido} ${r.sigungu}` : r.sido)
+
+/**
+ * 지역을 불러오지 못한 이유. 화면은 kind로 안내를 고르지 않고 message를 그대로 보여 준다.
+ * - denied: 사용자가 브라우저·폰의 위치 권한을 거절함 → 설정에서 켜야 다시 물을 수 있다
+ * - insecure: https가 아닌 주소(예: http://192.168.x.x)라 브라우저가 위치를 주지 않음
+ * - unavailable: 기기가 위치를 알아내지 못함 (GPS·와이파이 꺼짐 등)
+ * - timeout: 위치를 10초 안에 받지 못함
+ * - lookup: 카카오 SDK를 불러오지 못했거나, 좌표를 지역 이름으로 바꾸지 못함 (등록 안 된 사이트 주소, 국외 좌표 등)
+ */
+export class RegionError extends Error {
+  kind: 'denied' | 'insecure' | 'unavailable' | 'timeout' | 'lookup'
+  constructor(kind: RegionError['kind'], message: string) {
+    super(message)
+    this.kind = kind
+  }
+}
+
+/** 카카오 JavaScript 키. 비어 있으면 가짜 데이터로 동작한다 */
+const KAKAO_JS_KEY: string = import.meta.env.VITE_KAKAO_JS_KEY ?? ''
+
+/** 가짜 데이터 상태에서 돌려줄 지역 */
+const MOCK_REGION: Region = { sido: '서울특별시', sigungu: '마포구' }
+
+/** 위치·SDK를 기다리는 시간(밀리초). 넘으면 timeout·lookup으로 알린다 */
+const WAIT_MS = 10_000
+
+/* 카카오 지도 SDK 중 이 파일이 쓰는 부분의 타입. SDK가 타입 파일을 주지 않아 쓰는 것만 적는다 */
+type KakaoRegionRow = { region_type: 'H' | 'B'; region_1depth_name: string; region_2depth_name: string }
+type KakaoMaps = {
+  load: (done: () => void) => void
+  services: {
+    Status: { OK: string }
+    Geocoder: new () => { coord2RegionCode: (lng: number, lat: number, done: (rows: KakaoRegionRow[], status: string) => void) => void }
+  }
+}
+declare global { interface Window { kakao?: { maps: KakaoMaps } } }
+
+/** SDK를 불러오는 중이거나 불러온 결과. 여러 번 눌러도 <script>를 한 번만 넣으려고 둔다. 실패하면 비워서 다음에 다시 시도한다 */
+let sdk: Promise<KakaoMaps> | null = null
+
+/** 카카오 지도 SDK(services 라이브러리 포함)를 불러온다. autoload=false로 넣고 kakao.maps.load로 준비가 끝난 뒤 쓴다 */
+function loadKakao(): Promise<KakaoMaps> {
+  if (sdk) return sdk
+  sdk = new Promise<KakaoMaps>((ok, fail) => {
+    const lookupFail = () => fail(new RegionError('lookup', '지역 이름을 불러오지 못했어요. 잠시 후 다시 해 주세요'))
+    const timer = setTimeout(lookupFail, WAIT_MS)
+    const ready = () => {
+      const maps = window.kakao?.maps
+      if (!maps) { clearTimeout(timer); return lookupFail() }
+      maps.load(() => { clearTimeout(timer); ok(maps) })
+    }
+    if (window.kakao?.maps) return ready()
+    const s = document.createElement('script')
+    s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(KAKAO_JS_KEY)}&libraries=services&autoload=false`
+    s.async = true
+    s.onload = ready
+    s.onerror = () => { clearTimeout(timer); s.remove(); lookupFail() }
+    document.head.appendChild(s)
+  })
+  sdk.catch(() => { sdk = null }) // 실패한 결과를 남겨 두면 다시 눌러도 계속 실패하므로 비운다
+  return sdk
+}
+
+/** 브라우저에서 지금 위치(위도·경도)를 받는다. 이 요청이 브라우저·폰 자체의 위치 권한 창을 띄운다 */
+function currentPosition(): Promise<{ lat: number; lng: number }> {
+  return new Promise((ok, fail) => {
+    // http(로컬 주소 제외)에서는 브라우저가 권한 창 없이 바로 거절하므로, 이유를 알 수 있게 먼저 막는다
+    if (!window.isSecureContext || !navigator.geolocation) {
+      return fail(new RegionError('insecure', '이 주소에서는 위치를 쓸 수 없어요. https 주소로 열어 주세요'))
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      (e) => {
+        if (e.code === e.PERMISSION_DENIED) fail(new RegionError('denied', '위치 권한이 꺼져 있어요. 브라우저나 폰 설정에서 위치 권한을 켜 주세요'))
+        else if (e.code === e.TIMEOUT) fail(new RegionError('timeout', '위치를 확인하는 데 오래 걸려요. 다시 해 주세요'))
+        else fail(new RegionError('unavailable', '지금 위치를 알 수 없어요. 위치 서비스가 켜져 있는지 확인해 주세요'))
+      },
+      // 시/군/구만 쓰므로 정밀한 GPS는 필요 없다 (배터리·시간 절약). 10분 안에 받은 위치가 있으면 그대로 쓴다
+      { enableHighAccuracy: false, timeout: WAIT_MS, maximumAge: 10 * 60 * 1000 },
+    )
+  })
+}
+
+/** 좌표를 시/도·시/군/구로 바꾼다. 행정동(H) 결과를 먼저 쓰고, 없으면 법정동(B) 결과를 쓴다 (시/군/구는 둘이 같다) */
+function toRegion(maps: KakaoMaps, lat: number, lng: number): Promise<Region> {
+  return new Promise((ok, fail) => {
+    new maps.services.Geocoder().coord2RegionCode(lng, lat, (rows, status) => {
+      const row = status === maps.services.Status.OK ? rows.find((r) => r.region_type === 'H') ?? rows[0] : undefined
+      if (!row?.region_1depth_name) return fail(new RegionError('lookup', '이 위치의 지역 이름을 찾지 못했어요'))
+      ok({ sido: row.region_1depth_name, sigungu: row.region_2depth_name ?? '' })
+    })
+  })
+}
+
+/**
+ * 지금 있는 지역을 불러온다. 앱의 권한 안내 창(ui.tsx의 askPermission('location'))에서 '허용'을 누른 뒤에 부른다.
+ *   그 '허용'은 다음으로 넘어가겠다는 뜻일 뿐 권한을 주지 않는다 (앱이 그린 창이라서)
+ * - 이 함수가 브라우저·폰의 위치 권한 창을 띄운다. 여기서 허용해야 실제로 동의한 것이다
+ * - 결과: Region (시/도, 시/군/구). 위도·경도는 돌려주지 않는다
+ * - 실패하면 RegionError를 던진다. 화면에는 message를 그대로 보여 준다 (권한 거절은 denied)
+ * - 가짜 데이터 상태이거나 카카오 키가 없어도 위치 권한은 실제로 묻고, 허용하면 지역 이름만 MOCK_REGION을 돌려준다.
+ *   권한을 건너뛰면 로컬에서 동의 흐름(허용·거절)을 확인할 수 없어서다
+ */
+export async function fetchRegion(): Promise<Region> {
+  // 위치를 먼저 받는다. SDK를 먼저 불러오면 사용자가 위치를 거절해도 쓸데없이 SDK를 받게 된다
+  const { lat, lng } = await currentPosition()
+  if (MOCK.region || !KAKAO_JS_KEY) return mock(MOCK_REGION, 300)
+  return toRegion(await loadKakao(), lat, lng)
+}

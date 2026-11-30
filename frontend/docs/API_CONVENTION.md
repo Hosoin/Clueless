@@ -51,6 +51,7 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 | 커뮤니티 글 (`Post`), 댓글 (`Comment`) | `Post`, `Comment` | 서비스 없음 | 담당 미정 | 가짜 데이터 |
 | 로그인, 내 정보 | (`S.me`, `S.loggedIn`) | `closet-service` | Google 로그인·내 정보·로그아웃은 구현됨 ([4장](#4-로그인과-인증-세션-쿠키)). 카카오·Apple은 BE에 없음 | Google 버튼만 실제 로그인, 그 밖은 가짜 로그인 |
 | 유행 (`Trend`) | `Trend` | 미정 | 담당 미정 | 가짜 데이터 |
+| 내 지역 (`S.region`, 첫 설정) | (`S.region`) | 카카오 지도 (BE 아님) | 연결됨: 브라우저 위치 → 카카오 지도 JavaScript SDK로 시/도·시/군/구 이름 (`api/region.ts`의 `fetchRegion`). 서버에 저장하지 않음. 실제 동의는 브라우저·폰의 위치 권한 창에서 받고, 앱의 안내 창('허용')은 이유를 알리는 창일 뿐 | `VITE_KAKAO_JS_KEY`가 비었거나 `VITE_MOCK_REGION=true`면 위치 권한은 실제로 묻고 이름만 가짜 지역(서울특별시 마포구) |
 
 이 표는 API가 연결될 때마다 `API 연결`과 `지금 데이터` 칸을 고칩니다.
 
@@ -68,6 +69,8 @@ API 주소는 코드에 직접 적지 않고 Vite 환경 변수로 받습니다.
 | `VITE_RECOMMENDATION_API_URL` | `http://localhost:8082` | (예정, 아직 코드가 읽지 않음) `recommendation-service` 주소. 끝에 `/`를 붙이지 않습니다 |
 | `VITE_MOCK_CLOSET` | `true` | (예정, 아직 코드가 읽지 않음) `true`면 `closet-service` 대신 `seed.ts`의 가짜 데이터를 씁니다 |
 | `VITE_MOCK_RECOMMENDATION` | `true` | (예정, 아직 코드가 읽지 않음) `true`면 `recommendation-service` 대신 가짜 데이터를 씁니다 |
+| `VITE_KAKAO_JS_KEY` | 비움 | 카카오 지도 **JavaScript 키**. 첫 설정의 '내 지역'에서 위치를 시/군/구 이름으로 바꿀 때 씁니다. 카카오 콘솔(플랫폼 → Web)에 등록한 사이트 주소에서만 동작해서 빌드 결과에 보여도 됩니다. REST API 키는 넣지 않습니다. 비우면 위치 권한은 실제로 묻고 이름만 가짜 지역 (`src/api/region.ts`) |
+| `VITE_MOCK_REGION` | 비움 | `true`면 키가 있어도 위치 권한만 실제로 묻고 이름은 가짜 지역을 씁니다 (`src/api/client.ts`의 `MOCK.region`) |
 
 - 포트(8081, 8082)는 BE 문서의 `application.yml` 값입니다. 개발·배포 서버 주소는 BE 확인 필요입니다.
 - **지금 `.env.example`에는 `VITE_RECOMMENDATION_API_URL`과 `VITE_MOCK_*`가 주석으로만 들어 있습니다.** 코드가 아직 읽지 않는 값이라서, API를 연결할 때 주석을 풀고 `src/vite-env.d.ts`에도 타입을 추가합니다. 서비스 API가 열리면 그 서비스의 `MOCK` 값만 `false`로 바꿉니다. 서비스가 하나씩 열리는 일정에 맞추려고 서비스별로 나눴습니다.
