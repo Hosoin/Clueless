@@ -165,7 +165,7 @@ def trend_scores(outfits: list[Outfit], trend: dict | None) -> tuple[np.ndarray,
 # shortcut: 흔히 쓰는 "기온별 옷차림" 표를 옮긴 초안. 두께·소재를 모르니 종류로만 정한다. 팀 의견·좋아요 기록으로 조정한다
 WARM_RANGE: dict[str, tuple[float, float] | tuple[tuple[float, float], tuple[float, float]]] = {
     "티셔츠": ((20, 40), (12, 24)), "셔츠": ((20, 40), (12, 24)), "블라우스": ((20, 40), (12, 24)),
-    "니트": (-15, 19), "맨투맨": (5, 21), "후드": (5, 21),
+    "니트": ((14, 25), (-15, 19)), "맨투맨": (5, 21), "후드": (5, 21),  # 반팔 니트는 긴팔보다 덜 덥지만 여름(25°C↑)엔 덥다
     "뷔스티에": (15, 40), "조끼": (10, 22), "카디건": (12, 22),
     "데님": (-10, 27), "슬랙스": (-10, 28), "와이드 팬츠": (-5, 30), "스커트": (8, 40), "카고 팬츠": (-10, 28),
     "트레이닝 팬츠": (-10, 26), "레깅스": (-10, 22), "반바지": (22, 40),
@@ -176,6 +176,8 @@ WARM_MARGIN = 6.0  # 범위를 이만큼(°C) 벗어나면 그 옷 점수 0 → 
 COLD_NEED_OUTER = 10.0  # 체감온도가 이보다 낮으면 겉옷(재킷·코트·패딩·점퍼)이 있어야 한다
 WARM_OUTERS = {"재킷", "코트", "패딩", "점퍼"}
 BIG_SWING = 10.0  # 일교차가 이 이상이면 겉옷 근거
+SWING_LAYER_BONUS = 0.15  # 일교차가 큰데 겉옷이 필수는 아닌 날(체감 10°C 이상), 벗기 쉬운 겉옷(카디건·재킷 등)이 없는 코디 감점
+LONG_BY_DEFAULT = {"니트"}  # 소매를 모르면 긴팔로 본다 (니트는 대부분 긴팔. 다른 종류는 넘겨짚지 않음)
 HOT_FEELS = 25.0  # 체감온도가 이 이상이면 기온 범위를 조금이라도 벗어난 상의·원피스(긴팔 티·셔츠, 후드 등)가 든 코디도 뺀다
 LIGHT_COLORS = {"화이트", "아이보리", "베이지"}  # 비 오는 날 하의·원피스에서 피하는 색
 RAIN_LIGHT_PENALTY = 0.2
@@ -197,6 +199,8 @@ def warm_fit(it: Item, feels: float) -> float | None:
         return None
     if isinstance(r[0], tuple):
         sleeve = "민소매" if it.get("subcategory") == "민소매" else it.get("sleeve")
+        if sleeve is None and front_sub(it) in LONG_BY_DEFAULT:
+            sleeve = "긴팔"
         if sleeve is None:
             return None
         r = r[0] if sleeve in {"민소매", "반팔"} else r[1]
@@ -207,7 +211,8 @@ def warm_fit(it: Item, feels: float) -> float | None:
 
 def weather_scores(outfits: list[Outfit], weather: dict | None) -> tuple[np.ndarray, list[list[str]], np.ndarray]:
     """코디마다 날씨 점수(0~1), 근거, 후보로 남길지(ok). 날씨가 없으면 점수 0, 근거 없음, 모두 ok (예전과 같음).
-    점수 = 종류를 아는 옷들의 warm_fit 평균 (다 모르면 0.5). 추운 날 겉옷이 없으면 −0.4, 비 오는 날 밝은 하의·원피스는 −0.2.
+    점수 = 종류를 아는 옷들의 warm_fit 평균 (다 모르면 0.5). 추운 날 겉옷이 없으면 −0.4, 비 오는 날 밝은 하의·원피스는 −0.2,
+    일교차가 크고 겉옷이 필수가 아닌 날 벗기 쉬운 겉옷이 없으면 −0.15.
     ok: 맞춤 0인 옷이 있거나 추운 날 겉옷이 없으면 False. 더운 날(HOT_FEELS 이상)은 범위를 벗어난 상의·원피스가 있어도 False
     (그래서 여름 옷이 적으면 추천이 k개보다 적을 수 있다). 소매를 모르는 옷은 넘겨짚지 않는다."""
     n = len(outfits)
@@ -229,8 +234,14 @@ def weather_scores(outfits: list[Outfit], weather: dict | None) -> tuple[np.ndar
             ok[i] = False
         if feels >= HOT_FEELS and any(it["category"] in {"상의", "원피스"} and (warm_fit(it, feels) or 1) < 1 for it in o["items"]):
             hot_off[i] = True
+        layers = [it for it in o["items"] if it["category"] == "아우터"]  # 카디건·조끼(덧입기)도 내부에서는 아우터
         if outers and swing >= BIG_SWING and weather["min"] < COLD_NEED_OUTER + 7:
             why.append(f"일교차가 {swing:.0f}°C로 커서 겉옷을 넣었어요.")
+        elif swing >= BIG_SWING and feels >= COLD_NEED_OUTER and weather["min"] < COLD_NEED_OUTER + 7:
+            if layers:  # 낮엔 벗고 아침·저녁엔 걸치기
+                why.append(f"일교차가 {swing:.0f}°C로 커서 벗기 쉬운 겉옷을 넣었어요.")
+            else:
+                s -= SWING_LAYER_BONUS
         elif outers and feels < COLD_NEED_OUTER:
             why.append(f"체감 {feels:.0f}°C라 따뜻한 겉옷을 넣었어요.")
         lower = [color_dist(it) for it in o["items"] if it["category"] in {"하의", "원피스"}]
