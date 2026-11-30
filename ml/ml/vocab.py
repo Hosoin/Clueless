@@ -61,6 +61,26 @@ def nearest_front_color(rgb: list[int] | tuple[int, int, int]) -> str:
     return min(_FRONT_LAB, key=lambda n: float(np.linalg.norm(p - _FRONT_LAB[n])))
 
 
+SWATCH_MAX_DIST = 30.0  # Lab 거리. 대표색과 이보다 가까운 실제 픽셀 색이 있으면 그 색을 견본으로
+
+
+def swatch_hex(color: str, colors: list[dict]) -> str | None:
+    """대표색 이름(프론트) → 화면 색 견본 "#RRGGBB". 사진 픽셀 색(colors) 중 대표색과 가장 가까운 실제 색,
+    없거나 멀면 앱 팔레트 색. 대표색(색 모델)과 픽셀 색 이름이 자주 달라서(블랙 vs 차콜) 이름 일치로는 고르지 않는다."""
+    if color not in _FRONT_LAB:
+        return None
+    target, best = _FRONT_LAB[color], None
+    for c in colors or []:
+        rgb = c.get("rgb")
+        if isinstance(rgb, (list, tuple)) and len(rgb) == 3:
+            d = float(np.linalg.norm(_lab(rgb) - target))
+            if d < SWATCH_MAX_DIST and (best is None or d < best[0]):
+                best = (d, rgb)
+    if best is None:
+        return FRONT_COLORS[color].upper()
+    return "#" + "".join(f"{int(x):02X}" for x in best[1])
+
+
 def to_front(result: dict) -> dict:
     """analyze 결과(내부 이름) → 프론트 이름. 세부 종류가 가디건·조끼면 종류는 '덧입기'."""
     r = dict(result)
@@ -92,6 +112,7 @@ def to_front(result: dict) -> dict:
             if n not in {x["name"] for x in cands}:
                 cands.append({**c, "name": n})
         r["color_name"] = {**cn, "name": COLOR_TO_FRONT.get(cn["name"], cn["name"]), "candidates": cands}
+        r["color_name"]["hex"] = swatch_hex(r["color_name"]["name"], r["colors"])
     if r.get("print"):
         r["print"] = {**r["print"], "name": PRINT_TO_FRONT.get(r["print"]["name"], "프린트")}
     return r
