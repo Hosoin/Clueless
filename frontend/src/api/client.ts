@@ -16,6 +16,7 @@ export const CLOSET_URL: string = import.meta.env.VITE_CLOSET_API_URL ?? ''
 export const MOCK = {
   closet: import.meta.env.VITE_MOCK_CLOSET === 'true',
   region: import.meta.env.VITE_MOCK_REGION === 'true',
+  weather: import.meta.env.VITE_MOCK_WEATHER === 'true', // 날씨(api/weather.ts). 기상청 키가 없는 로컬 백엔드에서 화면을 볼 때 켠다
 }
 
 /** 가짜 데이터도 바로 주지 않고 잠깐(ms) 기다렸다 준다. 서버 없이도 '확인 중' 같은 기다리는 화면을 볼 수 있게 */

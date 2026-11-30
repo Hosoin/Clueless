@@ -51,8 +51,8 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 | 커뮤니티 글 (`Post`), 댓글 (`Comment`) | `Post`, `Comment` | 서비스 없음 | 담당 미정 | 가짜 데이터 |
 | 로그인, 내 정보 | (`S.me`, `S.loggedIn`) | `closet-service` | Google 로그인·내 정보·로그아웃은 구현됨 ([4장](#4-로그인과-인증-세션-쿠키)). 카카오·Apple은 BE에 없음 | Google 버튼만 실제 로그인, 그 밖은 가짜 로그인 |
 | 유행 (`Trend`) | `Trend` | 미정 | 담당 미정 | 가짜 데이터 |
-| 내 지역 (`S.region`: 첫 설정, 홈에 들어올 때, 위쪽 날씨 칸의 '위치 켜기') | (`S.region`) | 카카오 지도 (BE 아님) | 연결됨: 브라우저 위치 → 카카오 지도 JavaScript SDK로 시/도·시/군/구 이름 (`api/region.ts`의 `fetchRegion`, 흐름은 `locate.tsx`). 아직 서버에 저장하지 않음(나중에 BE로 보낼 값, 날씨 요청에 씀). 실제 동의는 브라우저·폰의 위치 권한 창에서 받고, 앱의 안내 창('허용')은 이유를 알리는 창일 뿐 | `VITE_KAKAO_JS_KEY`가 비었거나 `VITE_MOCK_REGION=true`면 위치 권한은 실제로 묻고 이름만 가짜 지역(서울특별시 마포구) |
-| 오늘 날씨 (`S.weather`: 위쪽 날씨 칸, 홈 겹쳐 입기 문구) | (`S.weather`) | 미정 (BE 예정) | 자리만 만듦: `api/weather.ts`의 `fetchWeather(지역)`. 지역(`S.region`)이 정해지면 부름. BE 명세 전이라 fetch 코드 없음 (BE 확인 필요 27번) | 늘 가짜 날씨 (지역마다 조금씩 다른 값). 지역을 모르면 처음 값(4°/12°, 맑음)이고 날씨 칸에는 '위치 켜기' |
+| 내 지역 (`S.region`: 첫 설정, 홈에 들어올 때, 위쪽 날씨 칸의 '위치 켜기') | (`S.region`) | 카카오 지도 (BE 아님) | 연결됨: 브라우저 위치 → 카카오 지도 JavaScript SDK로 시/도·시/군/구 이름 (`api/region.ts`의 `fetchRegion`, 흐름은 `locate.tsx`). 아직 서버에 저장하지 않음. 같은 위치 좌표를 기상청 격자(nx, ny, `toGrid`)로도 바꿔 날씨 요청에 씀(격자는 `S`에 저장하지 않음). 실제 동의는 브라우저·폰의 위치 권한 창에서 받고, 앱의 안내 창('허용')은 이유를 알리는 창일 뿐 | `VITE_KAKAO_JS_KEY`가 비었거나 `VITE_MOCK_REGION=true`면 위치 권한은 실제로 묻고 이름만 가짜 지역(서울특별시 마포구, 격자도 마포구 59·127) |
+| 오늘 날씨 (`S.weather`: 위쪽 날씨 칸, 홈 겹쳐 입기 문구) | (`S.weather`) | `closet-service` (`GET /api/weather?nx&ny`, 기상청 단기예보, #86) | 연결됨: `api/weather.ts`의 `fetchWeather(격자)`. 지역을 정할 때(`locate.tsx`의 `applyRegion`) 부름. 로그인 없이 부를 수 있음. 응답의 첫 시간별 예보 기온 → `now`, 오늘 최저·최고(`dailyTemperatures[0]`) → `low`·`high`(없으면 `now`), 비·눈이면 강수 형태, 아니면 하늘 상태 → `sky`. 실패하면 날씨를 그대로 두고 알리지 않음 | `VITE_MOCK_WEATHER=true`면 가짜 날씨(9°, 4°/12°, 맑음). 지역을 모르면 처음 값이고 날씨 칸에는 '위치 켜기' |
 
 이 표는 API가 연결될 때마다 `API 연결`과 `지금 데이터` 칸을 고칩니다.
 
@@ -114,6 +114,7 @@ API 주소는 코드에 직접 적지 않고 Vite 환경 변수로 받습니다.
 | `VITE_MOCK_RECOMMENDATION` | `true` | (예정, 아직 코드가 읽지 않음) `true`면 `recommendation-service` 대신 가짜 데이터를 씁니다 |
 | `VITE_KAKAO_JS_KEY` | 비움 | 카카오 지도 **JavaScript 키**. 첫 설정의 '내 지역'에서 위치를 시/군/구 이름으로 바꿀 때 씁니다. 카카오 콘솔(플랫폼 → Web)에 등록한 사이트 주소에서만 동작해서 빌드 결과에 보여도 됩니다. REST API 키는 넣지 않습니다. 비우면 위치 권한은 실제로 묻고 이름만 가짜 지역 (`src/api/region.ts`) |
 | `VITE_MOCK_REGION` | 비움 | `true`면 키가 있어도 위치 권한만 실제로 묻고 이름은 가짜 지역을 씁니다 (`src/api/client.ts`의 `MOCK.region`) |
+| `VITE_MOCK_WEATHER` | 비움 | `true`면 날씨 API를 부르지 않고 가짜 날씨를 씁니다. 기상청 키(`KMA_SERVICE_KEY`)가 없는 로컬 백엔드용. 배포 백엔드로 실제 날씨를 보려면 비우고 `.env.local`에 `API_PROXY_TARGET=https://api-closet-service.p-e.kr`을 적습니다 (`src/api/client.ts`의 `MOCK.weather`) |
 
 - 포트(8081, 8082)는 BE 문서의 `application.yml` 값입니다. 개발·배포 서버 주소는 BE 확인 필요입니다.
 - **지금 `.env.example`에는 `VITE_RECOMMENDATION_API_URL`과 `VITE_MOCK_*`가 주석으로만 들어 있습니다.** 코드가 아직 읽지 않는 값이라서, API를 연결할 때 주석을 풀고 `src/vite-env.d.ts`에도 타입을 추가합니다. 서비스 API가 열리면 그 서비스의 `MOCK` 값만 `false`로 바꿉니다. 서비스가 하나씩 열리는 일정에 맞추려고 서비스별로 나눴습니다.
@@ -486,7 +487,7 @@ BE에 정해 달라고 할 항목입니다. 정해지면 "정해진 내용" 칸�
 | 24 | `/api/auth/me` 응답에 첫 설정 완료 여부를 넣을 수 있는지 (지금은 `id`, `userName`, `nickName`, `email`만 있음) | `onboarded` 같은 값을 추가 | `onboarded`는 추가하지 않고 `preferredStyles`가 생김(#68). 프론트는 이 값이 비었으면 첫 설정 전으로 봄. 첫 설정 결과는 `PATCH /api/auth/me`로 저장 |
 | 25 | CSRF 정책: 토큰 헤더를 어떻게 읽는지(CORS에서 응답 헤더 노출 필요), 값을 바꾸는 모든 요청에 필요한지 | `/me`가 준 토큰을 모든 POST·PUT·DELETE에 보냄 | `/me` 응답 헤더 `X-CSRF-TOKEN` 값을 같은 이름의 요청 헤더로, 모든 POST·PATCH·DELETE(로그아웃 포함)에 보냄. 없거나 틀리면 403. 로컬 CORS는 `http://localhost:5173`에 이 헤더를 노출 |
 | 26 | 로그인하지 않은 사용자(`로그인 없이 둘러보기`)가 부를 수 있는 API 범위. 지금은 `/test` 외 모두 401 | 게스트는 가짜 데이터로 처리 | |
-| 27 | 지역 날씨 API와 지역을 보내는 모양. 시/도·시/군/구 이름(`서울특별시`, `마포구`)으로 보낼지 행정구역 코드로 보낼지, 지역을 회원 정보로 저장할지 | 이름으로 보내고 `{ now, low, high, sky }`(°C 정수, 하늘 상태 한국어)로 받음. 프론트는 `api/weather.ts`의 `fetchWeather` 안만 바꿈 | |
+| 27 | 지역 날씨 API와 지역을 보내는 모양. 시/도·시/군/구 이름(`서울특별시`, `마포구`)으로 보낼지 행정구역 코드로 보낼지, 지역을 회원 정보로 저장할지 | 이름으로 보내고 `{ now, low, high, sky }`(°C 정수, 하늘 상태 한국어)로 받음. 프론트는 `api/weather.ts`의 `fetchWeather` 안만 바꿈 | `GET /api/weather?nx={nx}&ny={ny}`로 정해짐(#86). 이름이 아니라 **기상청 격자**를 받고, 응답은 기상청 예보 모양(`forecasts`, `dailyTemperatures`)이라 프론트가 위치 좌표를 격자로 바꾸고(`region.ts`의 `toGrid`) 응답을 `{ now, low, high, sky }`로 바꿈(`weather.ts`). 로그인 불필요. 지역을 회원 정보로 저장할지는 아직 정하지 않음. 격자 범위 밖은 문서상 400이지만 실제로는 401이 옴(오류 화면이 로그인 검사에 걸림, 2026-11-30 확인). 프론트는 범위 밖을 보내기 전에 막음 |
 | 28 | 추천 이력 목록 API가 생기는지, 생기면 순서와 인덱스. 지금은 `outfit_recs`에 PK 인덱스만 있고 사용자별 최신순 인덱스 `(user_id, recommended_at DESC, request_id DESC)`는 없음 (2026-11-30 확인) | 최신순(`recommended_at` 내림차순, 같으면 `request_id` 내림차순)으로 주고, 목록 API를 만들 때 그 인덱스를 같이 만듦 | |
 | 16 | 저장한 코디(`Saved`), 입은 기록(`Hist`), 입을 계획(`Plan`)은 어느 서비스가 맡는지 | `closet-service` | |
 | 17 | 커뮤니티(글, 댓글, 좋아요, 팔로우), 유행(`Trend`) 데이터를 맡을 서비스가 있는지, 있다면 언제인지 | 일정이 없으면 계속 가짜 데이터 | |
