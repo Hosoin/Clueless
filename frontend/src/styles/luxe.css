@@ -13,6 +13,14 @@ body{background:var(--frame)}
    바로 위 body{background:var(--frame)}가 뒤에 로드되어 덮어써서, 모바일에서도 검은 바탕(--frame)이 남았다.
    그래서 하단 탭·위쪽 줄처럼 스크롤 칸이 아닌 곳을 잡고 끌어 문서가 늘어나면(iOS 고무줄 효과) 바깥의 검은 바탕이 드러났다 */
 @media (max-width:500px){body{background:var(--ivory)}}
+/* 홈 화면 앱(standalone)의 상태 표시줄 자리. 상태 표시줄이 투명(index.html의 black-translucent)이라 글자가 늘 흰색이어서,
+   그 높이(safe-area-inset-top)만큼 띠를 칠해 시간·배터리가 보이게 한다. 라이트는 어두운 띠, 다크는 앱 바탕색(dark.css).
+   위쪽 줄(.top)이 없는 로그인·첫 설정·로딩 화면은 내용이 상태 표시줄 밑에 깔리지 않게 그 높이만큼 내린다 (.top은 이미 그만큼 내림).
+   일반 브라우저에서는 적용되지 않는다 (display-mode가 standalone일 때만) */
+@media (display-mode:standalone){
+  #app::before{content:"";position:absolute;top:0;left:0;right:0;height:env(safe-area-inset-top, 0px);background:#111111;z-index:100;pointer-events:none}
+  #app.login-on{padding-top:env(safe-area-inset-top, 0px)}
+}
 /* 문서 자체는 끌어도 늘어나지 않게 한다. 스크롤은 화면(.screen, 이미 overscroll-behavior:contain) 안에서만 일어난다 */
 html,body{overscroll-behavior:none}
 /* 모바일 홈 화면 앱(독립 실행)에서 하단 탭 아래가 비던 문제: .phone을 html 높이(100%)에 맡기지 않고 화면 전체(top·bottom 0)에 고정한다.
