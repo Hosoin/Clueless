@@ -127,6 +127,24 @@ def weather_from(temp: float, tmin: float | None = None, tmax: float | None = No
             "rain": rain or pop >= RAIN_POP, "snow": snow, "sky": sky, "source": source}
 
 
+def weather_from_backend(hours: list[dict], daily: list[dict]) -> dict | None:
+    """백엔드 GET /api/weather 응답(forecasts·dailyTemperatures) → 추천이 쓰는 날씨. 기온이 하나도 없으면 None.
+    shortcut: 백엔드는 지금 시각 1시간치만 주므로 강수확률·비·바람은 그 시간 기준, 최저·최고는 오늘 TMN·TMX(없으면 받은 시간들).
+    앞으로 12시간을 보려면 백엔드가 forecasts를 더 주거나 location을 쓴다."""
+    rows = [h for h in hours if h.get("temperature") is not None]
+    if not rows:
+        return None
+    temps = [float(h["temperature"]) for h in rows]
+    day = next((d for d in daily if d.get("minTemperature") is not None or d.get("maxTemperature") is not None), {})
+    lo, hi = day.get("minTemperature"), day.get("maxTemperature")
+    pty = {int(h["precipitationType"]) for h in rows if h.get("precipitationType") is not None}
+    wind = lambda h: float(h.get("windSpeed") or 0)  # noqa: E731
+    return weather_from(temp=temps[0], tmin=min(temps) if lo is None else float(lo), tmax=max(temps) if hi is None else float(hi),
+                        feels=sum(feels_like(float(h["temperature"]), wind(h)) for h in rows) / len(rows),
+                        pop=max(int(h.get("precipitationProbability") or 0) for h in rows), wind=max(wind(h) for h in rows),
+                        rain=bool(pty & {1, 2, 4, 5, 6}), snow=bool(pty & {2, 3, 6, 7}), sky=rows[0].get("sky"), source="backend")
+
+
 _cache: dict[tuple, list[dict]] = {}
 
 

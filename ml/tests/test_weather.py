@@ -133,6 +133,11 @@ hot3 = recommend(no_short, emb2, same, k=5, weather=weather_from(temp=28))
 assert any("ltee" in s for s in ids(hot3)) and all("knit" not in s for s in ids(hot3)), ids(hot3)
 assert any("ltee" in s for s in ids(recommend(closet + [ltee], emb2, same, k=10, weather=weather_from(temp=20))))  # 20°C면 긴팔 티 괜찮음
 
+# 영하인데 따뜻한 상의가 없으면(맨투맨·반팔뿐) 맞춤 0 규칙은 풀어도 겉옷 없는 코디는 끝까지 뺀다
+no_warm_top = [c for c in closet if c["id"] in {"tee", "slacks_b", "padding", "jacket"}]
+cold2 = recommend(no_warm_top, emb, same, k=10, weather=weather_from(temp=-6, wind=4))
+assert cold2 and all({"padding", "jacket"} & s for s in ids(cold2)), ids(cold2)
+
 # 날씨 없으면 예전과 같다 (점수 0, 거르지 않음, 근거 없음)
 none = recommend(closet, emb, same, k=50)
 assert any("padding" in s and "tee" in s for s in ids(none))
@@ -168,4 +173,32 @@ assert j["outfits"] and all("3" in o["items"] and "5" not in o["items"] for o in
 r = client.post("/v1/outfits/recommend", json={**body, "location": {"lat": 37.5665, "lon": 126.978}})
 assert r.status_code == 200 and r.json()["weather"] is None
 assert client.post("/v1/outfits/recommend", json={**body, "location": {"lat": 10, "lon": 126.978}}).status_code == 422  # 한반도 밖
+
+# 백엔드 연동 1: GET /api/weather 응답을 그대로 forecast로 (지금 1시간 + 오늘 최저·최고)
+fc = {"nx": 60, "ny": 127, "baseDate": "20261130", "baseTime": "1400", "timezone": "Asia/Seoul",
+      "forecasts": [{"forecastAt": "2026-11-30T15:00:00+09:00", "temperature": -1.0, "precipitationProbability": 70, "precipitationType": 3,
+                     "precipitationTypeDescription": "눈", "sky": 4, "skyDescription": "흐림", "humidity": 60, "windSpeed": 4.0}],
+      "dailyTemperatures": [{"date": "2026-11-30", "minTemperature": -5.0, "maxTemperature": 2.0, "partial": False}]}
+r = client.post("/v1/outfits/recommend", json={**body, "forecast": fc})
+assert r.status_code == 200, r.text
+fw = r.json()["weather"]
+assert fw["source"] == "backend" and fw["temp"] == -1 and fw["min"] == -5 and fw["max"] == 2 and fw["snow"] and fw["rain"] and fw["feels"] < -1, fw
+assert r.json()["outfits"] and all("3" in o["items"] for o in r.json()["outfits"])  # 추우니 패딩
+assert weather.weather_from_backend([{"temperature": None}], []) is None
+assert weather.weather_from_backend([{"temperature": 20}], [{"minTemperature": None}])["min"] == 20  # 최저·최고가 없으면 받은 시간들로
+assert client.post("/v1/outfits/recommend", json={**body, "forecast": fc, "weather": {"temp": 25}}).json()["weather"]["source"] == "request"  # weather가 우선
+
+# 백엔드 연동 2: closet_items.meta_json(analyze 응답)을 그대로 meta로 → 벡터·색 비율·소매를 채운다
+meta = {"category": {"name": "상의", "prob": 0.9}, "subcategory": {"name": "티셔츠", "prob": 0.8}, "sleeve": {"name": "반팔", "prob": 0.8, "needs_review": False},
+        "colors": [{"name": "화이트", "rgb": [250, 250, 250], "ratio": 0.9}, {"name": "블랙", "rgb": [0, 0, 0], "ratio": 0.1}],
+        "embedding": [0.01] * 512, "print": {"name": "무지", "prob": 0.9}}
+ci = api.ClosetItem(id=7, category="상의", subcategory="티셔츠", meta=meta)
+assert ci.sleeve == "반팔" and len(ci.embedding) == 512 and [c.name for c in ci.colors] == ["화이트", "블랙"]
+ci = api.ClosetItem(id=8, category="아우터", sleeve="긴팔", meta={**meta, "embedding": [0.1] * 10, "colors": "x"})
+assert ci.sleeve == "긴팔" and ci.embedding is None and ci.colors is None and ci.subcategory is None  # 따로 준 값 우선, 모양이 다르면 건너뜀, 세부 종류는 안 꺼냄
+long_meta = {**meta, "sleeve": {"name": "긴팔", "prob": 0.9, "needs_review": False}}
+r = client.post("/v1/outfits/recommend", json={"items": [{"id": 1, "category": "상의", "subcategory": "티셔츠", "color": "화이트", "meta": long_meta},
+                                                        {"id": 2, "category": "하의", "subcategory": "반바지", "color": "베이지"}], "weather": {"temp": 29}})
+assert r.status_code == 200 and r.json()["outfits"][0]["score_parts"]["weather"] < 0.7, r.text  # meta의 긴팔이 날씨 판단에 쓰임
+
 print("test_weather OK")
