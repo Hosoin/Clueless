@@ -1,4 +1,6 @@
 // 프로토타입과 같은 선 아이콘. 모두 장식이라 화면 읽기 프로그램에는 숨긴다(aria-hidden). 버튼의 이름은 버튼 쪽 글자나 aria-label이 맡는다
+import type { ReactNode } from 'react'
+
 /** 화살표. dir이 음수면 왼쪽(이전), 아니면 오른쪽(다음) */
 export const Arrow = ({ dir }: { dir: number }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -24,6 +26,21 @@ export const SpinIc = () => (
 /** 카메라. 옷 등록에서 다시 찍어야 하는 사진 표시 */
 /** 스타일 추천 버튼 아이콘: 조절 막대(필터) 모양 */
 export const StyleIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
+
+/** 위쪽 날씨 칸의 날씨 그림(해·비)이 같이 쓰는 바깥 틀. 글자 옆에 붙는 작은 그림이라 15px, 기온 숫자와 세로 중심이 맞도록 글자 바닥선 아래로 4px 내리고(verticalAlign. 소수 값은 브라우저가 정수로 맞춰서 정수로 썼다) 왼쪽에 틈을 둔다.
+ *  선 두께·끝 모양은 다른 선 아이콘(Arrow)과 같고 색은 글자색을 따른다(currentColor) */
+const WeatherSvg = ({ children }: { children: ReactNode }) => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+    style={{ verticalAlign: '-4px', marginLeft: 4 }}>{children}</svg>
+)
+/** 날씨 '맑음' 그림: 동그라미(해)와 둘레의 짧은 햇살 8개 */
+export const SunIc = () => (
+  <WeatherSvg><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8" /></WeatherSvg>
+)
+/** 날씨 '비' 그림: 구름 윤곽과 그 아래 비스듬한 빗줄기 3개 */
+export const RainIc = () => (
+  <WeatherSvg><path d="M17.5 14.5H7a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17.2 7.5a3.5 3.5 0 0 1 .3 7z" /><path d="M8 17.5l-1 3M12.5 17.5l-1 3M17 17.5l-1 3" /></WeatherSvg>
+)
 
 /** 위로 펼쳐지는 목록을 알리는 화살표(^). 목록이 열리면 CSS로 뒤집는다 */
 export const ChevUp = () => <svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>

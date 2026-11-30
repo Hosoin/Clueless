@@ -11,7 +11,7 @@ import { S, acceptServerSession, emit, rollDay, setLoginBack, useApp } from '../
 import { closeAll, toast } from '../ui'
 import { Overlays } from './Overlays'
 import { setNav } from '../nav'
-import { TabIcon } from './Icons'
+import { RainIc, SunIc, TabIcon } from './Icons'
 
 // 하단 탭 순서: [캘린더][옷장][홈(가운데)][커뮤니티][MY]
 const TABS = [
@@ -35,6 +35,11 @@ function tabOf(path: string) {
 const todayLabel = () => { const d = new Date(); return `${d.getMonth() + 1}. ${d.getDate()} ${['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][d.getDay()]}` }
 
 /** 폰 틀 + 위쪽 워드마크 + 화면 + 하단 탭 */
+/** 위쪽 날씨 칸에 하늘 상태를 보여 주는 모양 (기온 뒤에 붙는다). 맑음은 해 그림(SunIc), 비는 비구름 그림(RainIc)으로 보여 주고,
+ *  그 밖의 상태(구름많음·흐림 등)는 지금처럼 글자로 보여 준다. 그림은 다른 선 아이콘처럼 직접 그린 SVG다 (이모지 글자를 쓰지 않는다).
+ *  비는 '비'·'비옴'·'흐리고 비'처럼 '비'가 들어간 말을 모두 비로 본다. 날씨 API(BE)가 하늘 상태를 어떤 말로 줄지 아직 정해지지 않아서다 */
+const SkyLabel = ({ sky }: { sky: string }) => sky === '맑음' ? <SunIc /> : sky.includes('비') ? <RainIc /> : <>, {sky}</>
+
 export function Layout() {
   useApp()
   const { pathname } = useLocation()
@@ -122,13 +127,13 @@ export function Layout() {
     <div className={`phone ${loginOn ? 'login-on' : ''}`} id="app" ref={phone}
       onScroll={(e) => { if (e.currentTarget.scrollTop) e.currentTarget.scrollTop = 0 }}
       >{/* 폰 틀(#app)은 절대 움직이지 않게 */}
-      {/* 위쪽 날씨 칸: 지역(S.region)을 알면 그 시/군/구의 오늘 날씨(S.weather)를 지금 모양 그대로 보여 주고(지역 이름은 화면 읽기용으로만),
+      {/* 위쪽 날씨 칸: 지역(S.region)을 알면 그 시/군/구의 오늘 날씨(S.weather)를 보여 주고(하늘 상태는 맑음·비만 그림, SkyLabel. 지역 이름은 화면 읽기용으로만),
           모르면(권한 거절·아직 안 불러옴) '위치 켜기'를 보여 준다. 누르면 위치 권한을 다시 묻는다 (locate.tsx) */}
       {!loginOn && (
         <div className="top">
           <span className="d">{todayLabel()}</span><p className="logo">Clueless</p>
           {S.region
-            ? <span className="w" aria-label={`${regionLabel(S.region)} 날씨, 최저 ${S.weather.low}도 최고 ${S.weather.high}도, ${S.weather.sky}`}>{S.weather.low}°/{S.weather.high}°, {S.weather.sky}</span>
+            ? <span className="w" aria-label={`${regionLabel(S.region)} 날씨, 최저 ${S.weather.low}도 최고 ${S.weather.high}도, ${S.weather.sky}`}>{S.weather.low}°/{S.weather.high}°<SkyLabel sky={S.weather.sky} /></span>
             : <button className="w wloc" onClick={() => { void locateFromWeather() }}>위치 켜기</button>}
         </div>
       )}
