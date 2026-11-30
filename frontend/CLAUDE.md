@@ -4,7 +4,7 @@
 
 - 앱: Clueless. 내 옷장의 옷으로 오늘의 코디를 추천하고, 입은 기록을 남기고, 커뮤니티에서 코디를 공유하는 모바일 앱입니다.
 - 스택: Vite + React + TypeScript, Capacitor (웹과 폰 앱을 같은 코드로 만듭니다)
-- 단계: 프로토타입. 로그인(`src/api/auth.ts`)만 백엔드와 연결되어 있고, 나머지 데이터는 `src/data/seed.ts`의 가짜 데이터로 동작합니다. 옷 사진 분석(`src/api/items.ts`)은 옷 등록 화면(`Upload.tsx`)에 연결했고, 확정 저장은 아직입니다. `VITE_MOCK_CLOSET=true`면 분석도 가짜 데이터로 동작합니다.
+- 단계: 프로토타입. 로그인(`src/api/auth.ts`)과 옷(`src/api/items.ts`)만 백엔드와 연결되어 있고, 나머지 데이터는 `src/data/seed.ts`의 가짜 데이터로 동작합니다. 옷 사진 분석은 옷 등록 화면(`Upload.tsx`)에, 옷 목록·상세·삭제는 옷장 화면(`Closet.tsx`)과 옷 크게 보기에 연결했고, 확정 저장은 아직입니다. `VITE_MOCK_CLOSET=true`면 분석과 옷장도 가짜 데이터로 동작합니다.
 - 폴더 구조와 실행 명령어는 @README.md 를, 저장소 전체 구조는 루트 `README.md`를 참고합니다.
 
 ## 브랜치와 작업 흐름
