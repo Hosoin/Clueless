@@ -135,10 +135,30 @@ h1 i{font-style:italic}
 /* 아래로 내려 탭이 숨으면(nav.hide) 버튼 줄도 탭 자리까지 내려온다(위 여백만큼 음수). 탭이 없으니 아래 안전 영역(노치)만큼 띄운다 */
 #app:has(nav.hide) .hdock3{bottom:calc(var(--navh) * -1);padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
 @media (prefers-reduced-motion:reduce){.hdock3{transition:none}}
-.hdock3 .spinbtn{flex:1;min-width:0;margin:0;height:56px;min-height:56px;font-size:15px}
-.hdock3 .dockbtn{flex:none;width:68px;height:56px;min-height:56px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;background:var(--paper);border-color:var(--line);color:var(--ink)}
-.hdock3 .dockbtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.hdock3 .dockbtn:disabled{opacity:.4}
+/* 두 버튼은 폭이 반반(둘 다 flex:1, 11/30 피드백). 색은 [스타일 추천]이 흰 바탕, [다음 추천 코디]가 먹색 */
+.hdock3 .stylebtn{flex:1;min-width:0;margin:0;height:56px;min-height:56px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;background:var(--paper);border-color:var(--line);color:var(--ink)}
+.hdock3 .stylebtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.hdock3 .stylebtn .chev{width:14px;height:14px;margin-left:2px;transition:transform .2s ease}
+.hdock3 .stylebtn.open .chev{transform:rotate(180deg)}
+.hdock3 .stylebtn:disabled{opacity:.4}
+/* 다음 추천 코디: 먹색 버튼(아이콘 위, 글자 아래). .btn.spinbtn(먹색)·proto.css의 위 여백을 이기려고 .btn.spinbtn으로 쓴다.
+   '추천 코디로 맞추기'(직접 바꾼 뒤)도 한 줄에 들어간다 */
+.hdock3 .btn.spinbtn{flex:1;min-width:0;margin:0;height:56px;min-height:56px;padding:0 4px;flex-direction:column;gap:2px;font-size:12px;white-space:nowrap}
+.hdock3 .btn.spinbtn svg{width:22px;height:22px}
+/* 스타일 목록(위로 펼침): 버튼 줄 바로 위에 뜨는 흰 카드. 막은 위쪽 화면을 어둡게 덮는다(.screen 안에서만, 높이는 넉넉히 줘서 잘리게 둔다).
+   버튼 줄이 sticky(z-index 4)라 이 둘도 같은 쌓임 안에서 버튼 뒤·화면 앞에 놓인다 */
+.styleup-scrim{position:absolute;left:0;right:0;bottom:100%;height:100vh;background:rgba(17,17,17,.28);animation:su-fade .2s ease both}
+.styleup{position:absolute;left:16px;right:16px;bottom:calc(100% + 8px);max-height:calc(100dvh - 240px);overflow-y:auto;padding:16px;border-radius:18px;background:var(--paper);box-shadow:0 -10px 32px rgba(17,17,17,.18);transform-origin:bottom center;animation:su-up .24s cubic-bezier(.2,.8,.2,1) both}
+.styleup .hstyle-k{margin:0 0 12px}
+.su-row{width:100%;min-height:46px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 12px;margin-bottom:4px;border:none;border-radius:12px;background:none;color:var(--ink);text-align:left;cursor:pointer;animation:su-item .26s ease both}
+.su-row b{font-size:14px;font-weight:500;white-space:nowrap}
+.su-row span{font-size:12px;color:var(--soft);text-align:right}
+.su-row.on{background:var(--ink);color:var(--ivory)}
+.su-row.on span{color:var(--ivory);opacity:.75}
+@keyframes su-up{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes su-fade{from{opacity:0}to{opacity:1}}
+@keyframes su-item{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.styleup,.styleup-scrim,.su-row{animation:none}.hdock3 .stylebtn .chev{transition:none}}
 /* 카드 위 '+ 겹쳐 입기': 작은 글자 버튼 */
 .lc-head .layerlink{min-height:32px;padding:0;font-size:12px;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 /* 아바타 칸: 예전에는 첫 화면 높이에 맞춰 늘렸지만, 카드 줄로 바뀌며 화면 높이를 고정하지 않아서 높이를 직접 준다 */
@@ -390,3 +410,10 @@ nav button:nth-child(3)::after{display:none}
 /* 아이폰 홈바(safe-area) 높이만큼 셔터 줄 아래 여백을 더하고, 안내 문구는 노치 아래로 내린다 */
 .cam .bar2{padding-bottom:calc(40px + env(safe-area-inset-bottom, 0px))}
 .cam .msg{top:calc(64px + env(safe-area-inset-top, 0px))}
+
+/* 제목 옆 위치('in Seoul'): 작고 누운(이탤릭) 얇은 글씨 + 밑줄. 밑줄이 있어야 눌러서 바꿀 수 있다는 걸 알아차린다 */
+.hloc{margin:-8px -6px;padding:8px 6px;border:none;background:none;font-family:var(--serif);font-style:italic;font-weight:400;font-size:15px;letter-spacing:.01em;color:var(--muted);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;cursor:pointer;white-space:nowrap}
+/* 카드 바로 아래 [이 코디로 입을래요][아바타로 보기]: 카드와 떨어뜨린다 */
+.lookcard + .hdock2{margin-top:14px}
+/* 사진 보기에서는 위치를 제목 바로 옆(오른쪽 끝이 아니라)에 두고, 제목 글자 아래선(baseline)에 맞춘다 (11/30 피드백) */
+.h1row.hloc-row{justify-content:flex-start;align-items:baseline;gap:12px}

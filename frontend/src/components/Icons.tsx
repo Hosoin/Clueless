@@ -22,8 +22,11 @@ export const SpinIc = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9" /><path d="M20 4v5h-5" /><path d="M20 12a8 8 0 0 1-14 5.3L4 15" /><path d="M4 20v-5h5" /></svg>
 )
 /** 카메라. 옷 등록에서 다시 찍어야 하는 사진 표시 */
-/** 착용 버튼 아이콘: 둥근 네모 안의 체크 */
-export const CheckIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5" /><path d="M8.5 12.3l2.5 2.5 4.6-5" /></svg>
+/** 스타일 추천 버튼 아이콘: 조절 막대(필터) 모양 */
+export const StyleIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
+
+/** 위로 펼쳐지는 목록을 알리는 화살표(^). 목록이 열리면 CSS로 뒤집는다 */
+export const ChevUp = () => <svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
 
 export const CameraIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
 /** 한 바퀴 도는 화살표. 옷 등록에서 실패한 사진 다시 시도 */
