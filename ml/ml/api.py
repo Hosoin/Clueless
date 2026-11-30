@@ -320,7 +320,8 @@ class RecommendResponse(BaseModel):
 
 
 class TidyResult(BaseModel):
-    image_webp_base64: str  # 정리된 사진 (정사각 1024, WebP). 백엔드가 closet-images/tidy/…에 저장
+    image_webp_base64: str  # 옷장 화면용 (정사각 1024, 베이지 배경, WebP). 백엔드가 closet-images/tidy/…webp에 저장
+    avatar_png_base64: str  # 아바타용 투명 PNG (정사각 1024, 종류별 기준 위치). 백엔드가 closet-images/avatar/…png에 저장
     passed: bool  # 원본 크롭과 충분히 같은 옷인지 (false면 백엔드는 크롭을 그대로 쓴다)
     similarity: float  # 원본 크롭과 결과의 FashionCLIP 유사도 (배경 제거 후)
     description: str  # 프롬프트에 넣은 영어 옷 설명
@@ -332,7 +333,7 @@ class TidyResult(BaseModel):
 def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str | None = Form(None), color: str | None = Form(None),
                  sleeve: str | None = Form(None), print_name: str | None = Form(None, alias="print"),
                  clf: GarmentClassifier = Depends(get_classifier)) -> TidyResult:
-    """크롭(closet-images의 확정 사진) + 분류값 → 옷걸이에 걸린 정리 사진. 20초 안팎, 1장 약 $0.023.
+    """크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진 + 아바타용 투명 PNG. 20초 안팎, 1장 약 $0.023.
     백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기."""
     crop = read_image(image).convert("RGB")
     prompt, desc = tidy.build_prompt(category, subcategory, color, sleeve, print_name)
@@ -343,11 +344,13 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
         log_event(event="tidy_failed", status=e.status)
         raise HTTPException(e.status, str(e)) from e
     with _lock:
-        sim = tidy.similarity(clf, crop, Image.open(io.BytesIO(png)))
+        garment, shown, white = tidy.postprocess(clf, png, category)
+        sim = tidy.similarity(clf, crop, white)
     cost = tidy.cost_usd(usage)
     log_event(event="tidy", ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), cost_usd=cost,
               prompt_version=tidy.PROMPT_VERSION)
-    return TidyResult(image_webp_base64=base64.b64encode(tidy.to_webp(png)).decode(), passed=sim >= tidy.MIN_SIMILARITY,
+    return TidyResult(image_webp_base64=base64.b64encode(tidy.to_webp(shown)).decode(),
+                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=sim >= tidy.MIN_SIMILARITY,
                       similarity=round(sim, 3), description=desc, prompt_version=tidy.PROMPT_VERSION, cost_usd=cost)
 
 

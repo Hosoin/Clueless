@@ -1,13 +1,15 @@
-"""옷 사진 정리 (AI 이미지 편집): 크롭 → 옷걸이에 걸린 깔끔한 상품 사진. 옷장 화면 표시용 (추천에는 원본 크롭 벡터를 그대로 쓴다).
+"""옷 사진 정리 (AI 이미지 편집): 크롭 → 고스트 마네킹 정면 상품 사진 → 위치를 맞춘 투명 PNG(아바타용) + 옷장 화면용 합성.
+추천에는 원본 크롭 벡터를 그대로 쓴다.
 
-흐름: 분류값으로 영어 옷 설명을 만들고 → 프롬프트(버전 관리) → Azure OpenAI 이미지 편집 → 품질 검사(원본 크롭과 FashionCLIP 유사도)
+흐름: 분류값으로 영어 옷 설명을 만들고 → 프롬프트(버전 관리) → Azure OpenAI 이미지 편집 → 배경 제거 후 종류별 기준 위치로 맞춤
+     (아바타에 칸별로 겹쳐 입힐 수 있게, 생성 1번으로 두 용도) → 품질 검사(원본 크롭과 FashionCLIP 유사도)
 - 입력은 배경을 지운 크롭만 (원본 사진·사람·얼굴이 서비스 밖으로 나가지 않게)
 - 설정: AOAI_ENDPOINT, AOAI_KEY, AOAI_DEPLOYMENT (ml/.env 또는 환경 변수, 값은 출력하지 않음)
 - 요금: gpt-image-2.5 1장 약 $0.023 (입력 이미지 약 1,500 + 출력 약 340 토큰, 11/26 실측)
 
 프롬프트 시험 (직접 찍은 사진만, 중고거래·웹 사진 금지):
-  uv run python -m ml.tidy 사진.jpg --category 상의 --sub 니트 --color 블랙 --sleeve 긴팔 [--version v1 v2]
-  → out/tidy/<사진이름>_<버전>.webp + 유사도·토큰·요금 출력
+  uv run python -m ml.tidy 사진.jpg --category 상의 --sub 니트 --color 블랙 --sleeve 긴팔 [--version v2 v3]
+  → out/tidy/<사진이름>_<버전>.webp(옷장 화면), _avatar.png(아바타용 투명) + 유사도·요금 출력
 """
 
 import argparse
@@ -26,7 +28,7 @@ from ml.settings import load_env
 
 load_env("AOAI_")
 
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 SIZE = "1024x1024"  # 옷장 격자가 정사각이라 정사각으로 (크롭도 정사각)
 QUALITY = "medium"
 MIN_SIMILARITY = 0.80  # shortcut: 원본 크롭과 결과(배경 제거 후)의 FashionCLIP 코사인 유사도 기준. 직접 찍은 사진으로 다시 맞춘다
@@ -82,14 +84,87 @@ Smooth only heavy wrinkles and remove fluff or lint; keep the natural fabric tex
 Do not add: people, mannequins, hands, text, watermarks, new logos, accessories, tags or extra garments.
 Garment fidelity is more important than styling."""
 
-PROMPTS = {"v1": PROMPT_V1, "v2": PROMPT_V2}
+# v3: 아바타 2D 겹쳐 입히기용. 옷걸이 대신 고스트 마네킹 정면, 흰 배경(배경 제거가 쉬움). 옷장 화면 배경은 코드로 합성해 모든 옷을 같게
+PROMPT_V3 = """Edit the provided image. It shows one garment cut out on a white background. Keep this exact garment — do not redesign it or replace it with a different garment.
+Show this {desc} as a ghost-mannequin product photo: straight front view, symmetric, with natural worn volume but no visible mannequin, body, hanger or stand. {pose}
+Pure plain white background, no shadow, no floor, no props. Square image, garment centered with empty margin on every side.
+Preserve exactly: color and shade, silhouette, proportions, length, sleeve length, neckline, collar, buttons, zippers, pockets, seams, knit or rib texture, and every print, logo and label in its original position and size.
+Only show details that are clearly visible in the input. If a logo, stripe or print is too small or blurry to read, keep it as a plain area of the same color — never invent brand logos, letters, numbers or extra stripes.
+If a print or text is cut off at the edge of the input, keep only the visible part and let it end cleanly; do not complete missing letters.
+Smooth only heavy wrinkles and remove fluff or lint; keep the natural fabric texture.
+Do not add: people, skin, hands, mannequins, text, watermarks, new logos, accessories, tags or extra garments.
+Garment fidelity is more important than styling."""
+
+PROMPTS = {"v1": PROMPT_V1, "v2": PROMPT_V2, "v3": PROMPT_V3}
 
 
 def build_prompt(category: str, subcategory: str | None = None, color: str | None = None, sleeve: str | None = None,
                  print_name: str | None = None, version: str = PROMPT_VERSION) -> tuple[str, str]:
     """(프롬프트, 옷 설명)."""
     desc = describe(category, subcategory, color, sleeve, print_name)
-    return PROMPTS[version].format(desc=desc, hanger=_hanger(category, subcategory)), desc
+    return PROMPTS[version].format(desc=desc, hanger=_hanger(category, subcategory), pose=_pose(category, subcategory)), desc
+
+
+def _pose(category: str, subcategory: str | None) -> str:
+    """아바타 A포즈에 맞추기 쉽게 소매·다리 모양을 고정한다."""
+    if category in BOTTOMS:
+        return "Skirt hangs straight and flat." if subcategory == "스커트" else "Both legs hang straight down side by side."
+    return "Sleeves hang down slightly away from the body, like a relaxed A-pose."
+
+
+# 아바타 칸에 겹쳐 입히려고 정사각 캔버스(CANVAS) 위 같은 자리에 둔다: (위쪽 시작 비율, 맞출 폭 비율, 최대 높이 비율)
+# 상의·아우터·덧입기는 폭(어깨)을, 하의·원피스는 높이를 기준으로 맞춘다. 위쪽 시작 = 상의 목선·하의 허리선
+CANVAS = 1024
+LAYOUT = {"상의": ("width", 0.14, 0.62, 0.62), "덧입기": ("width", 0.14, 0.62, 0.62), "아우터": ("width", 0.12, 0.70, 0.80),
+          "원피스": ("height", 0.12, 0.66, 0.80), "하의": ("height", 0.12, 0.60, 0.80)}
+DISPLAY_BG = (239, 231, 219)  # 옷장 화면 배경 (따뜻한 베이지)
+
+
+def normalize(rgba: Image.Image, category: str) -> Image.Image:
+    """배경을 지운 옷(RGBA) → CANVAS 정사각 투명 PNG, 종류별 기준 위치·크기 (가로 가운데)."""
+    box = rgba.getchannel("A").point(lambda a: 255 if a > 20 else 0).getbbox() or (0, 0, *rgba.size)
+    g = rgba.crop(box)
+    mode, top, size, max_h = LAYOUT.get(category, LAYOUT["상의"])
+    scale = (size * CANVAS / g.width) if mode == "width" else (max_h * CANVAS / g.height)
+    scale = min(scale, max_h * CANVAS / g.height, (size if mode == "height" else 0.9) * CANVAS / g.width)
+    g = g.resize((max(1, round(g.width * scale)), max(1, round(g.height * scale))), Image.LANCZOS)
+    out = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
+    out.alpha_composite(g, ((CANVAS - g.width) // 2, round(top * CANVAS)))
+    return out
+
+
+DISPLAY_PAD = 0.08  # 옷장 화면은 옷 둘레 여백 8%만 (아바타 기준 위치의 큰 여백 없이 격자에서 크게 보이게)
+
+
+def display(garment: Image.Image) -> Image.Image:
+    """옷장 화면용: 옷만 정사각으로 크게 잘라 같은 베이지 배경 + 옅은 그림자. 모든 옷이 같은 배경·여백."""
+    from PIL import ImageFilter
+
+    box = garment.getchannel("A").getbbox()
+    if box:
+        side = round(max(box[2] - box[0], box[3] - box[1]) * (1 + 2 * DISPLAY_PAD))
+        cx, cy = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+        sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        sq.alpha_composite(garment.crop((cx - side // 2, cy - side // 2, cx - side // 2 + side, cy - side // 2 + side)))
+        garment = sq.resize((CANVAS, CANVAS), Image.LANCZOS)
+    bg = Image.new("RGBA", garment.size, (*DISPLAY_BG, 255))
+    shadow = Image.new("RGBA", garment.size, (60, 45, 30, 0))
+    shadow.putalpha(garment.getchannel("A").point(lambda a: a * 0.28).filter(ImageFilter.GaussianBlur(18)))
+    bg.alpha_composite(shadow, (10, 14))
+    bg.alpha_composite(garment)
+    return bg.convert("RGB")
+
+
+def postprocess(clf, png: bytes, category: str) -> tuple[Image.Image, Image.Image, Image.Image]:
+    """생성 결과 → (아바타용 투명 RGBA, 옷장 화면용 RGB, 품질 비교용 흰 배경 RGB). 배경 제거는 분석과 같은 u2net."""
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    mask = clf.remover.mask(img)
+    rgba = img.convert("RGBA")
+    rgba.putalpha(Image.fromarray((mask * 255).astype(np.uint8)))
+    garment = normalize(rgba, category)
+    white = Image.new("RGB", garment.size, "white")
+    white.paste(garment, mask=garment.getchannel("A"))
+    return garment, display(garment), white
 
 
 def enabled() -> bool:
@@ -132,13 +207,9 @@ def cost_usd(usage: dict) -> float:
                   + usage.get("output_tokens", 0) * PRICE_PER_M["image_out"]) / 1e6, 5)
 
 
-def similarity(clf, crop: Image.Image, out: Image.Image) -> float:
-    """원본 크롭과 결과의 FashionCLIP 코사인 유사도. 결과는 배경(벽·옷걸이)을 지운 뒤 비교한다."""
-    from ml.background import crop_with_fallback
-
-    out = out.convert("RGB")
-    _, out_crop = crop_with_fallback(np.array(out), clf.remover.mask(out))
-    a, b = clf.embed(crop.convert("RGB")), clf.embed(out_crop)
+def similarity(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:
+    """원본 크롭과 결과(배경을 지우고 흰 배경에 둔 옷)의 FashionCLIP 코사인 유사도."""
+    a, b = clf.embed(crop.convert("RGB")), clf.embed(garment_on_white.convert("RGB"))
     return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
 
 
@@ -148,9 +219,15 @@ def to_png(image: Image.Image) -> bytes:
     return buf.getvalue()
 
 
-def to_webp(png: bytes) -> bytes:
+def to_webp(image: Image.Image) -> bytes:
     buf = io.BytesIO()
-    Image.open(io.BytesIO(png)).convert("RGB").save(buf, format="WEBP", quality=90)
+    image.convert("RGB").save(buf, format="WEBP", quality=90)
+    return buf.getvalue()
+
+
+def to_rgba_png(image: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    image.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
 
 
@@ -173,9 +250,11 @@ def main() -> None:
     for v in a.version:
         prompt, desc = build_prompt(a.category, a.sub, a.color, a.sleeve, a.print_name, v)
         png, usage = generate(to_png(crop), prompt)
+        garment, shown, white = postprocess(clf, png, a.category)
         dst = out_dir / f"{a.image.stem}_{v}.webp"
-        dst.write_bytes(to_webp(png))
-        sim = similarity(clf, crop, Image.open(io.BytesIO(png)))
+        dst.write_bytes(to_webp(shown))
+        (out_dir / f"{a.image.stem}_{v}_avatar.png").write_bytes(to_rgba_png(garment))
+        sim = similarity(clf, crop, white)
         print(f"{v}: {dst} | 설명 \"{desc}\" | 유사도 {sim:.3f} ({'통과' if sim >= MIN_SIMILARITY else '실패'}) | ${cost_usd(usage):.4f}")
 
 
