@@ -50,6 +50,7 @@ export const S = {
   pref: newPref(), // 추천 방식(유행·취향)과 좋아하는 스타일
   loggedIn: false, // 로그인했는지 (Google은 서버 세션, 카카오·Apple은 가짜)
   onboarded: false, // 첫 설정을 마쳤는지
+  region: null as null | { sido: string; sigungu: string }, // 내 지역 (첫 설정에서 위치로 불러온 시/도·시/군/구, api/region.ts). 안 불러왔으면 null. 위도·경도는 두지 않는다
   RECENT: 3, // 이 날수 안에 입은 옷은 추천에서 뺌
   defScope: '전체 공개', // 새 글의 기본 공개 범위 (설정)
   cmpOn: true, // 커뮤니티 글에 내 옷장 비교 표시
@@ -76,7 +77,7 @@ export const S = {
   myTab: 'posts' as 'posts' | 'saved', // MY: 내 게시물 / 저장한 글
   postFrom: 'community' as string, // 글 보기에서 돌아갈 화면
   loginBack: '/' as string, // 로그인 뒤 돌아갈 화면
-  ob: null as null | { step: 'mode' | 'taste' | 'nick'; mode: 'trend' | 'taste'; styles: string[]; nick: string }, // 첫 설정 진행 상태 (단계, 고른 값)
+  ob: null as null | { step: 'mode' | 'taste' | 'region' | 'nick'; mode: 'trend' | 'taste'; styles: string[]; nick: string }, // 첫 설정 진행 상태 (단계, 고른 값). 지역은 고르는 즉시 S.region에 넣으므로 여기에 두지 않는다
   // 새로 만드는 것의 id를 정할 때 1씩 늘리는 수 (예시 데이터의 id와 겹치지 않게 큰 수에서 시작)
   uid: 100, // 옷 등록 화면의 사진 칸
   sid: 9, // 저장한 코디
@@ -271,6 +272,7 @@ export function clearMe() {
   S.items = freshWear.items; S.outfits = seedOutfits(); S.saved = seedSaved(); S.history = freshWear.history; S.plans = newPlans()
   S.me = newMe(); S.pref = newPref()
   S.loggedIn = false; S.onboarded = false; S.ob = null; S.loginBack = '/'
+  S.region = null // 다음 사람에게 앞 사람의 지역이 남지 않게
   S.RECENT = 3; S.defScope = '전체 공개'; S.cmpOn = true
   S.followingSet = newFollowing(); S.liked = newLiked(); S.savedPosts = newSavedPosts()
   S.posts = initialPosts()
@@ -347,6 +349,8 @@ export function setDefaultScope(scope: string) { S.defScope = scope; emit() }
 export function setClosetComparison(enabled: boolean) { S.cmpOn = enabled; emit() }
 export function setPreferenceMode(mode: 'taste' | 'trend') { S.pref.mode = mode; emit() }
 export function setPreferenceStyles(styles: string[]) { S.pref.styles = [...styles]; emit() }
+/** 내 지역을 넣는다 (첫 설정의 '내 지역' 단계). null이면 지운다 */
+export function setRegion(region: { sido: string; sigungu: string } | null) { S.region = region && { ...region }; emit() }
 export function beginLoginSetup() {
   S.loggedIn = true
   if (!S.onboarded) S.ob = { step: 'mode', mode: S.pref.mode, styles: [...S.pref.styles], nick: S.me.nick }

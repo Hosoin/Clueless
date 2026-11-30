@@ -325,6 +325,12 @@ nav button:nth-child(3)::after{display:none}
 .ob-sty span{font-size:12px;margin-top:4px}
 .ob-field input{border-radius:12px;min-height:52px}
 .ob-field input:focus{border-width:2px;padding:11px 13px}
+/* 첫 설정 '내 지역' 단계: 위치 불러오기 버튼, 불러온 지역 카드, 불러오지 못한 이유 (Onboard.tsx) */
+.ob-locate{margin-top:24px;min-height:54px;border-radius:16px;font-size:15px}
+.ob-region{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:24px;padding:18px;border:1.5px solid var(--ink);border-radius:16px;background:var(--paper)}
+.ob-region b{font-size:17px;font-weight:500}
+.ob-region .link{min-height:32px;font-size:13px;flex-shrink:0}
+.ob-err{min-height:18px;margin:8px 2px 0;font-size:12px;line-height:1.5;color:var(--ink)}
 .ob-acts{padding:12px 24px 30px}
 .ob-acts .btn{min-height:54px;font-size:15px}
 /* 저장하기 · 다음 추천 코디 두 버튼 높이를 맞춘다 */

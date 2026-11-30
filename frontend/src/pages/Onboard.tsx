@@ -1,28 +1,48 @@
-// 첫 로그인 설정: 좋아하는 스타일 → 닉네임 (담당: C)
+// 첫 로그인 설정: 좋아하는 스타일 → 내 지역 → 닉네임 (담당: C)
 // - 추천 방식(유행대로·취향대로) 단계는 잠시 숨김 (11/27). 방식은 기본값(S.pref.mode)을 그대로 쓴다.
 //   다시 보이게 하려면 아래 steps와 step을 예전 줄로 되돌리고 'mode' 화면 주석을 푼다
+// - 내 지역: '내 위치 불러오기'를 누르면 앱의 권한 안내 창 → 브라우저 위치 권한 창 → 시/군/구 이름(api/region.ts) 순서로 진행한다.
+//   실제 위치 동의는 두 번째인 브라우저·폰 권한 창에서 받는다. 첫 번째 앱 안내 창의 '허용'은 이유를 읽고 넘어가는 버튼일 뿐이다.
+//   불러온 지역은 바로 S.region에 넣는다. 거절하거나 불러오지 못해도 '건너뛰기'로 넘어갈 수 있다 (꼭 필요한 값이 아니라서)
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router'
+import { RegionError, fetchRegion, regionLabel } from '../api/region'
 import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
 // 추천 방식 단계를 숨긴 동안 쓰지 않음: import { MODES } from '../data/seed'
-import { S, finishOnboarding, updateOnboarding, useApp } from '../store'
+import { S, finishOnboarding, setRegion, updateOnboarding, useApp } from '../store'
+import { askPermission } from '../ui'
 
 /** 첫 설정 화면. 진행 상태는 S.ob에 두고, 마지막 단계에서 S.me·S.pref에 넣은 뒤 로그인 전에 보던 화면(S.loginBack)으로 */
 export default function Onboard() {
   useApp()
   const nav = useNavigate()
   const [err, setErr] = useState('')
+  // 내 지역 단계: 위치를 불러오는 중인지, 불러오지 못한 이유(화면에 그대로 보여 줌). 이 화면에서만 쓰는 값이라 S에 두지 않는다
+  const [locating, setLocating] = useState(false)
+  const [regionErr, setRegionErr] = useState('')
   const ob = S.ob
   // 첫 설정 진행 정보가 없으면: 로그인 전이면 로그인 화면, 첫 설정을 이미 마쳤으면(끝낼 때 비움) 홈으로
   if (!ob) return <Navigate to={S.loggedIn ? '/' : '/login'} replace />
   // 예전: const steps = ob.mode === 'taste' ? (['mode', 'taste', 'nick'] as const) : (['mode', 'nick'] as const)
-  const steps = ['taste', 'nick'] as const
+  const steps = ['taste', 'region', 'nick'] as const
   // 첫 설정은 store.ts에서 'mode' 단계로 시작하므로, 숨긴 동안에는 그 단계를 스타일 단계로 본다
   const step = ob.step === 'mode' ? 'taste' : ob.step
   const i = (steps as readonly string[]).indexOf(step), n = steps.length
   const set = updateOnboarding
   const ok = step !== 'taste' || ob.styles.length > 0
+  /** 내 지역 불러오기. 앱의 권한 안내 창에서 '허용'을 누르면 위치를 받아 S.region에 넣는다 (이번에 앱을 켠 동안 허용했으면 창 없이 바로).
+   *  실패하면 이유를 버튼 아래에 보여 주고, 다시 누르면 다시 시도한다 */
+  const findRegion = () => askPermission('location', async () => {
+    setRegionErr(''); setLocating(true)
+    try {
+      setRegion(await fetchRegion())
+    } catch (e) {
+      setRegionErr(e instanceof RegionError ? e.message : '지역을 불러오지 못했어요. 다시 해 주세요')
+    } finally {
+      setLocating(false)
+    }
+  })
   const next = () => {
     if (step !== 'nick') return set({ step: steps[i + 1] })
     const v = ob.nick.trim()
@@ -60,6 +80,21 @@ export default function Onboard() {
             <StyleGrid picked={ob.styles} onChange={(f) => set({ styles: f(ob.styles) })} />
           </>
         )}
+        {step === 'region' && (
+          <>
+            <h2>지금 계신 지역을<br />알려 주세요</h2><p className="sub">오늘 날씨에 맞는 코디를 추천할 때 써요. 시/군/구까지만 저장해요</p>
+            {S.region ? (
+              // 불러온 지역. 다른 곳으로 옮겼으면 다시 불러올 수 있다
+              <div className="ob-region">
+                <b>{regionLabel(S.region)}</b>
+                <button className="link" disabled={locating} onClick={findRegion}>{locating ? '확인 중…' : '다시 불러오기'}</button>
+              </div>
+            ) : (
+              <button className="btn full ob-locate" disabled={locating} onClick={findRegion}>{locating ? '위치 확인 중…' : '내 위치 불러오기'}</button>
+            )}
+            <p className="ob-err" role="alert">{regionErr}</p>
+          </>
+        )}
         {step === 'nick' && (
           <>
             <h2>닉네임을<br />정해 주세요</h2><p className="sub">커뮤니티에 올린 코디에 이 이름이 보여요</p>
@@ -68,8 +103,10 @@ export default function Onboard() {
         )}
       </div>
       <div className="ob-acts">
-        <button className="btn solid full" disabled={!ok} onClick={next}>{step === 'nick' ? '시작하기' : '다음'}</button>
+        {/* 내 지역은 꼭 정하지 않아도 되므로, 아직 안 불러왔으면 '건너뛰기'로 보여 준다. 불러오는 중에는 결과가 엉뚱하게 남지 않게 막는다 */}
+        <button className="btn solid full" disabled={!ok || (step === 'region' && locating)} onClick={next}>{step === 'nick' ? '시작하기' : step === 'region' && !S.region ? '건너뛰기' : '다음'}</button>
         {step === 'taste' && <p className="note">나중에 설정에서 바꿀 수 있어요</p>}
+        {step === 'region' && !S.region && <p className="note">건너뛰어도 코디 추천은 그대로 쓸 수 있어요</p>}
       </div>
     </section>
   )

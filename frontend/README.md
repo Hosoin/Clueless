@@ -51,7 +51,8 @@ frontend/
 │  ├─ api/                백엔드(closet-service) 요청 함수
 │  │  ├─ client.ts        공통 요청(closetFetch): 세션 쿠키 같이 보내기, CSRF 토큰 붙이기
 │  │  ├─ auth.ts          로그인 확인(fetchMe), 로그아웃(logout), Google 로그인 주소(GOOGLE_LOGIN_URL)
-│  │  └─ error.ts         요청 실패 에러(ApiError)
+│  │  ├─ error.ts         요청 실패 에러(ApiError)
+│  │  └─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름
 │  ├─ data/
 │  │  ├─ types.ts         앱 전체 데이터 모양 (Item, Look, Outfit, Post …)
 │  │  ├─ dates.ts         날짜 계산 (YYYY-MM-DD 날짜 키 만들기, 두 날짜의 차이, 화면 문구)
@@ -67,7 +68,7 @@ frontend/
 │  │  ├─ Settings.tsx     설정
 │  │  ├─ Withdraw.tsx     회원 탈퇴 안내 (탈퇴 API 전까지 '준비 중' 알림만)
 │  │  ├─ Login.tsx        로그인 (Google은 백엔드 로그인, 카카오·Apple은 가짜)
-│  │  └─ Onboard.tsx      첫 설정: 추천 방식, 스타일, 닉네임
+│  │  └─ Onboard.tsx      첫 설정: 스타일, 내 지역(위치 → 시/군/구), 닉네임
 │  ├─ components/         여러 화면이 같이 쓰는 부품
 │  │  ├─ Layout.tsx       폰 틀, 위쪽 로고, 하단 탭, 스크롤 시 탭 숨김, 창 띄우는 자리(Overlays), 앱 시작 시 로그인 확인
 │  │  ├─ Overlays.tsx     알림·창을 그리는 자리 (상태와 여닫는 함수는 ui.tsx)

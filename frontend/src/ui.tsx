@@ -104,8 +104,11 @@ export function slideToEnd(el: HTMLElement | null) {
 
 /* 권한 요청: 웹은 앨범·파일을 열 때 브라우저가 권한을 묻지 않으므로 앱이 먼저 묻고, 허용하면 연다.
    한 번 허용하면 다시 묻지 않음. (카메라는 https에서 브라우저가 직접 묻는다)
+   이 창은 앱이 그린 안내 창이라 '허용'을 눌러도 실제 권한이 생기지 않는다. '허용'은 '다음으로 넘어가기'라는 뜻이다.
+   위치는 실제 동의를 브라우저·폰의 위치 권한 창(api/region.ts의 fetchRegion이 띄움)에서 받는다. 그 창에는 왜 필요한지가 없어서
+   앱이 먼저 이유(시/군/구만 씀)를 알리고, '허용'을 누르면 그 창으로 넘어간다. 거기서 거절하면 fetchRegion이 denied 오류를 준다.
    Capacitor 앱으로 만들 때는 @capacitor/camera의 requestPermissions()로 바꾸면 폰 자체 권한 창이 뜬다 */
-const granted = new Set<string>() // 이번에 앱을 켠 동안 허용한 권한 (새로고침하면 다시 묻는다)
+const granted = new Set<string>() // 이번에 앱을 켠 동안 안내 창에서 '허용'을 누른 권한 (새로고침하면 다시 묻는다). 실제 권한 허용 여부가 아니다
 export function resetUiState() {
   if (O.toastH) clearTimeout(O.toastH)
   if (pending) clearTimeout(pending)
@@ -114,10 +117,11 @@ export function resetUiState() {
   inHist = false; pending = 0; granted.clear()
 }
 registerModuleReset(resetUiState)
-/** 권한마다 창 제목과 기본 설명 */
+/** 권한마다 창 제목, 기본 설명, '허용 안 함'을 눌렀을 때 알림 */
 const PERM = {
-  photos: { title: '사진과 파일에 접근하려고 해요', why: '옷 사진을 올리려면 사진 보관함과 파일에 접근해야 해요. 고른 사진만 올라가요.' },
-  camera: { title: '카메라에 접근하려고 해요', why: '옷을 바로 찍어 올리려면 카메라에 접근해야 해요.' },
+  photos: { title: '사진과 파일에 접근하려고 해요', why: '옷 사진을 올리려면 사진 보관함과 파일에 접근해야 해요. 고른 사진만 올라가요.', deny: '접근을 허용해야 사진을 올릴 수 있어요' },
+  camera: { title: '카메라에 접근하려고 해요', why: '옷을 바로 찍어 올리려면 카메라에 접근해야 해요.', deny: '접근을 허용해야 사진을 올릴 수 있어요' },
+  location: { title: '위치 정보에 접근하려고 해요', why: '오늘 날씨에 맞는 코디를 추천하려고 해요. 시/군/구까지만 쓰고 정확한 위치는 저장하지 않아요.', deny: '위치를 허용하지 않아도 계속할 수 있어요' },
 } as const
 /** 권한을 묻는 창을 띄우고, 허용하면 go를 부른다. 이미 허용했으면 묻지 않고 바로 go. why를 주면 기본 설명 대신 보여 준다 */
 export function askPermission(kind: keyof typeof PERM, go: () => void, why?: string) {
@@ -128,7 +132,7 @@ export function askPermission(kind: keyof typeof PERM, go: () => void, why?: str
       <h3>‘Clueless’에서 {p.title}</h3>
       <p className="sub">{why || p.why}</p>
       <div className="row2 mt18">
-        <button className="btn" onClick={() => { closeModal(); toast('접근을 허용해야 사진을 올릴 수 있어요') }}>허용 안 함</button>
+        <button className="btn" onClick={() => { closeModal(); toast(p.deny) }}>허용 안 함</button>
         <button className="btn solid" onClick={() => { granted.add(kind); closeModal(); go() }}>허용</button>
       </div>
     </>

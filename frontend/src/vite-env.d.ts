@@ -9,6 +9,10 @@ interface ImportMetaEnv {
   readonly VITE_CLOSET_LOGIN_URL?: string
   /** 'true'면 closet-service 대신 가짜 데이터를 쓴다. 지금은 옷 사진 분석만 읽는다 (src/api/client.ts의 MOCK) */
   readonly VITE_MOCK_CLOSET?: string
+  /** 카카오 지도 JavaScript 키. 위치를 시/군/구 이름으로 바꿀 때 쓴다. 비우면 위치 권한은 묻고 이름만 가짜 지역 (src/api/region.ts) */
+  readonly VITE_KAKAO_JS_KEY?: string
+  /** 'true'면 키가 있어도 위치 권한만 묻고 이름은 가짜 지역(서울특별시 마포구)을 쓴다 (src/api/client.ts의 MOCK) */
+  readonly VITE_MOCK_REGION?: string
 }
 
 interface ImportMeta {
