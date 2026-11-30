@@ -56,7 +56,7 @@
 | 덧입기 | `cat: '덧입기'`, 줄 키 `m` | 상의 위에 겹쳐 입는 옷 |
 | 아우터 | 줄 키 `j`(재킷), `o`(코트·패딩) | 화면에서는 둘 다 '아우터'로 보임 |
 | 코디 | `Look` | 상의·덧입기·재킷·코트·하의 칸에 옷 id를 넣은 조합 |
-| 추천 코디 | `Outfit` | `Look` + 추천 이유 |
+| 추천 코디 | `Outfit` | `Look` + 추천 이유 + 추천 이력(`recId` = 서버 `outfit_recs.request_id`, `style` = 요청 스타일·'추천'이면 `null`, `recAt` = 추천 시각). 든 옷은 서버 `outfit_recs_items`(한 코디에 같은 옷은 한 번만, 1벌 이상, 내 옷 중 추천 제외가 아닌 옷만). 추천 결과일 뿐 입은 기록이 아님 |
 | 저장한 코디 | `Saved` | `Look` + 저장한 날 |
 | 입은 기록 | `Hist` | 날짜(`date`, `YYYY-MM-DD`)에 입은 옷 id 목록 |
 | 마지막으로 입은 날 | `Item.lastWorn` | 입은 기록에서 계산한 날짜(`YYYY-MM-DD`). `null` = 아직 안 입음 |
@@ -89,8 +89,8 @@
 | | `wearToday`, `saveLook`, `deleteItem` | 입기, 코디 저장, 옷 삭제 (연결된 기록까지 정리) |
 | `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창 |
 | | `askPermission` | 사진·카메라·위치 접근 권한 묻기 |
-| `src/locate.tsx` | `autoLocate`, `locateNow`, `applyRegion` | 위치 권한을 묻고 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기'·홈 'in Seoul'을 누를 때, 첫 설정) |
 | | `showIn` | 화면 안에서만 스크롤해 요소를 가운데로 |
+| `src/locate.tsx` | `autoLocate`, `locateNow`, `applyRegion` | 위치 권한을 묻고 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기'·홈 'in Seoul'을 누를 때, 첫 설정) |
 | `src/nav.ts` | `go`, `toLogin`, `openPost` | 창 안의 버튼 등 컴포넌트 밖에서 화면 이동 |
 | `src/components/` | `Ph`, `lightbox` (`lightbox.tsx`) | 옷 사진 칸, 사진 크게 보기 |
 | | `PhPair`, `Thumbs` (`Ph.tsx`) | 코디 썸네일 줄(`.pair`), 작은 썸네일 묶음(`.thumbs`) |

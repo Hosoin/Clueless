@@ -64,13 +64,19 @@ const raw: SeedItem[] = [
 export const seedItems = (): Item[] => raw.map((i) => ({ ...i, lastWorn: i.lastWorn === null ? null : dateKeyDaysAgo(i.lastWorn), tags: [...i.tags], img: photo(i.id), credit: CREDITS[i.id] }))
 
 // 오늘의 추천 코디 (jacket = 재킷, outer = 코트·패딩)
-export const seedOutfits = (): Outfit[] => [
-  { top: 1, bottom: 6, outer: 10, ref: '오버핏 니트', reason: '요즘 뜨는 오버핏 니트로 맞춰 봤어요' },
-  { top: 15, mid: 14, bottom: 16, jacket: 11, ref: '뷔스티에', reason: '하이넥 위에 뷔스티에를 겹치고 레더 재킷까지 걸쳤어요' },
-  { top: 13, bottom: 6, ref: '와이드 데님', reason: '요즘 유행하는 와이드 데님을 맞췄어요' },
-  { top: 2, bottom: 7, outer: 10, ref: '오버핏 니트', reason: '그레이 니트에 플리츠 스커트로 부드럽게 맞췄어요' },
-  { top: 12, jacket: 11, ref: '레더 재킷', reason: '크로셰 원피스에 레더 재킷을 걸쳐 봤어요' },
-]
+// 추천 이력 칸(Outfit 타입 설명): recId는 서버 UUID 모양의 가짜 값, style은 스타일 없이 받은 '추천'이라 null,
+// recAt은 앱을 켠(또는 로그아웃한) 시각. 서버 추천 API를 붙이면 서버 값으로 바뀐다
+const fakeRecId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+export const seedOutfits = (): Outfit[] => {
+  const recAt = new Date().toISOString()
+  return [
+    { top: 1, bottom: 6, outer: 10, ref: '오버핏 니트', reason: '요즘 뜨는 오버핏 니트로 맞춰 봤어요' },
+    { top: 15, mid: 14, bottom: 16, jacket: 11, ref: '뷔스티에', reason: '하이넥 위에 뷔스티에를 겹치고 레더 재킷까지 걸쳤어요' },
+    { top: 13, bottom: 6, ref: '와이드 데님', reason: '요즘 유행하는 와이드 데님을 맞췄어요' },
+    { top: 2, bottom: 7, outer: 10, ref: '오버핏 니트', reason: '그레이 니트에 플리츠 스커트로 부드럽게 맞췄어요' },
+    { top: 12, jacket: 11, ref: '레더 재킷', reason: '크로셰 원피스에 레더 재킷을 걸쳐 봤어요' },
+  ].map((o, i) => ({ ...o, recId: fakeRecId(i + 1), style: null, recAt }))
+}
 
 export const seedSaved = (): Saved[] => [
   { id: 1, top: 1, bottom: 6, at: '11월 15일' }, { id: 2, top: 3, bottom: 7, outer: 10, at: '11월 14일' },
