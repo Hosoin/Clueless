@@ -201,4 +201,21 @@ r = client.post("/v1/outfits/recommend", json={"items": [{"id": 1, "category": "
                                                         {"id": 2, "category": "하의", "subcategory": "반바지", "color": "베이지"}], "weather": {"temp": 29}})
 assert r.status_code == 200 and r.json()["outfits"][0]["score_parts"]["weather"] < 0.7, r.text  # meta의 긴팔이 날씨 판단에 쓰임
 
+# 반팔 니트: 긴팔 니트보다 따뜻한 날에 맞지만 한여름엔 덥다. 소매를 모르는 니트는 긴팔로 본다
+short_knit, long_knit, knit = ({"category": "상의", "subcategory": "니트", "sleeve": s} for s in ("반팔", "긴팔", None))
+assert warm_fit(short_knit, 22) == 1 and warm_fit(long_knit, 22) < 1
+assert warm_fit(short_knit, 30) < warm_fit(short_knit, 25) == 1
+assert warm_fit(knit, 5) == 1 and warm_fit(knit, 30) == 0
+
+# 일교차가 크고(14°C) 겉옷이 필수는 아닌 날(체감 16°C): 벗기 쉬운 겉옷(카디건)이 든 코디가 더 높고 근거가 붙는다
+tee = {"id": "t", "category": "상의", "subcategory": "티셔츠", "sleeve": "긴팔"}
+pants = {"id": "p", "category": "하의", "subcategory": "슬랙스"}
+cardi = {"id": "c", "category": "아우터", "subcategory": "가디건"}
+swing_day = {"feels": 16, "min": 8, "max": 22}
+sc, why, ok = weather_scores([{"items": [tee, pants]}, {"items": [tee, pants, cardi]}], swing_day)
+assert sc[1] > sc[0] and ok.all(), sc
+assert any("벗기 쉬운 겉옷" in w for w in why[1]) and not why[0]
+sc2, why2, _ = weather_scores([{"items": [tee, pants, cardi]}], {"feels": 16, "min": 14, "max": 19})  # 일교차 작음
+assert not why2[0]
+
 print("test_weather OK")
