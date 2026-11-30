@@ -5,9 +5,11 @@
 
 ```
 옷 사진 → 배경 제거(u2net) → FashionCLIP(옷 1벌 = 512 벡터) → 작은 분류기들(4분류는 MLP, 소매·색은 Linear, 직접 학습)
-옷장(벡터들) → 후보 조합 → 궁합 모델(직접 학습) + 취향 + 색 조합 + 트렌드 → 코디 상위 5개 + 근거
+옷장(벡터들) → 후보 조합 → 궁합 모델(직접 학습) + 취향 + 색 조합 + 트렌드 + 날씨 → 코디 상위 5개 + 근거
 
 트렌드: `uv run python -m ml.trend`가 네이버 데이터랩(검색어트렌드·쇼핑인사이트)에서 색·옷 종류의 최근 28일 관심 증가를 모아 `data/processed/trend.json`(`TREND_FILE`)에 쓴다. 하루 한 번 실행 (데이터랩 하루 호출 제한, 실행당 9번). 키는 `ml/.env`의 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET` (`.env.example` 참고). 파일이 없거나 14일보다 오래되면 트렌드 0. 키 없이 확인: `uv run python -m ml.trend --fake`.
+
+날씨: 추천 요청에 `location`(위도·경도)을 주면 `ml/weather.py`가 기상청 단기예보로 앞으로 12시간 날씨(기온·최저/최고·체감·강수확률·바람)를 받아, 체감온도에 안 맞는 옷이 든 코디와 추운 날 겉옷 없는 코디를 뺀다(맞는 코디가 하나도 없으면 빼지 않음). 체감 25°C 이상이면 범위를 벗어난 상의·원피스(긴팔 티·셔츠, 후드 등)가 든 코디도 뺀다(여름 옷 코디가 있을 때만). 날씨 판단에는 옷의 `subcategory`·`sleeve`가 필요하다(없으면 그 옷은 건너뜀). 소재·두께는 아직 보지 않는다. 기온별 옷 범위는 `recommend.py`의 `WARM_RANGE`(초안). 키는 `ml/.env`의 `KMA_SERVICE_KEY` (data.go.kr 일반 인증키). 키가 없거나 기상청이 실패하면 날씨 없이 추천. 날씨를 직접 주려면 `weather`(`temp` 등). 키 확인: `uv run python -m ml.weather 37.5665 126.9780`.
 ```
 
 ## 1. 바로 실행하기 (API 서버)
@@ -23,7 +25,7 @@ uv run uvicorn ml.api:app --port 8000   # 요청·응답 명세: http://localhos
 | API | 하는 일 |
 | --- | --- |
 | `POST /v1/garments/analyze` (multipart `image`) | 카테고리(+후보), 대표색(`color_name`, 확인 필요 표시), 색 견본(`colors`), 소매(`sleeve`, 상의·아우터·원피스만), 다시 찍기(`retake`), 흰 배경 크롭(base64), **512 벡터**(옷장 DB에 저장) |
-| `POST /v1/outfits/recommend` (JSON) | 옷장 옷 목록(id, 카테고리, 벡터, 선택: 세부·소매·태그) → 코디 상위 k개, 점수(`score_parts`: 궁합/취향/트렌드), 근거. `include_id`(꼭 넣을 옷), `allow_layering`(레이어드, 기본 꺼짐) |
+| `POST /v1/outfits/recommend` (JSON) | 옷장 옷 목록(id, 카테고리, 벡터, 선택: 세부·소매·태그) → 코디 상위 k개, 점수(`score_parts`: 궁합/취향/색/트렌드/날씨), 근거, 쓴 날씨 요약(`weather`). `include_id`(꼭 넣을 옷), `allow_layering`(레이어드, 기본 꺼짐), `location`(위도·경도) 또는 `weather`(직접) |
 | `GET /health` | 살아 있는지 (liveness) |
 | `GET /ready` | 모델이 올라와 요청을 받을 수 있는지 + 모델 버전 (readiness) |
 

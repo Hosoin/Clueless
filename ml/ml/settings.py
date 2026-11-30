@@ -3,6 +3,7 @@
 WEIGHTS_DIR  가중치 폴더 (기본: weights)
 ML_API_KEY   설정하면 API 요청에 X-API-Key 헤더가 같아야 한다 (백엔드만 호출하게). 비우면 인증 없음(로컬 개발)
 TREND_FILE   트렌드 점수 파일 (기본: data/processed/trend.json, ml.trend가 하루 한 번 쓴다). 없으면 트렌드 0
+KMA_SERVICE_KEY  기상청 단기예보 인증키 (ml.weather). 비우면 위치로 날씨를 받지 않는다 (요청에 weather를 직접 주면 그 값을 쓴다)
 """
 
 import os
@@ -11,3 +12,13 @@ from pathlib import Path
 WEIGHTS_DIR = Path(os.environ.get("WEIGHTS_DIR", "weights"))
 API_KEY = os.environ.get("ML_API_KEY", "")
 TREND_FILE = Path(os.environ.get("TREND_FILE", "data/processed/trend.json"))
+
+
+def load_env(prefix: str, path: Path = Path(".env")) -> None:
+    """ml/.env에서 이름이 prefix로 시작하는 값만 환경변수로 (이미 있으면 그대로). 값은 출력하지 않는다."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        k, sep, v = line.strip().partition("=")
+        if sep and k.startswith(prefix) and k not in os.environ:
+            os.environ[k] = v.strip().strip('"').strip("'")

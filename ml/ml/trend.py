@@ -15,7 +15,6 @@
 """
 
 import json
-import math
 import os
 import sys
 import urllib.error
@@ -23,7 +22,7 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from ml.settings import TREND_FILE
+from ml.settings import TREND_FILE, load_env
 from ml.vocab import FRONT_COLORS, FRONT_SUBS, SUB_TO_INTERNAL
 
 API = "https://naverapihub.apigw.ntruss.com"  # 문서: api.ncloud-docs.com/docs/naver-api-hub-search-trend, -shopping-insight-keywords
@@ -144,21 +143,11 @@ def load_trend(path: Path = TREND_FILE, today: date | None = None) -> dict | Non
     return data
 
 
-def _load_env(path: Path) -> None:
-    """ml/.env의 NAVER_ 값만 환경변수로 (이미 있으면 그대로). 값은 출력하지 않는다."""
-    if not path.exists():
-        return
-    for line in path.read_text().splitlines():
-        k, sep, v = line.strip().partition("=")
-        if sep and k.startswith("NAVER_") and k not in os.environ:
-            os.environ[k] = v.strip().strip('"').strip("'")
-
-
 def main() -> None:
     if "--fake" in sys.argv:
         data = fake_trend()
     else:
-        _load_env(Path(".env"))
+        load_env("NAVER_")
         cid, secret = os.environ.get("NAVER_CLIENT_ID", ""), os.environ.get("NAVER_CLIENT_SECRET", "")
         if not cid or not secret:
             sys.exit("NAVER_CLIENT_ID·NAVER_CLIENT_SECRET이 비어 있습니다 (ml/.env에 넣거나 --fake로 시험)")
