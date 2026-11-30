@@ -214,14 +214,15 @@ def weather_scores(outfits: list[Outfit], weather: dict | None) -> tuple[np.ndar
     점수 = 종류를 아는 옷들의 warm_fit 평균 (다 모르면 0.5). 추운 날 겉옷이 없으면 −0.4, 비 오는 날 밝은 하의·원피스는 −0.2,
     일교차가 크고 겉옷이 필수가 아닌 날 벗기 쉬운 겉옷이 없으면 −0.15.
     ok: 맞춤 0인 옷이 있거나 추운 날 겉옷이 없으면 False. 더운 날(HOT_FEELS 이상)은 범위를 벗어난 상의·원피스가 있어도 False
-    (그래서 여름 옷이 적으면 추천이 k개보다 적을 수 있다). 소매를 모르는 옷은 넘겨짚지 않는다."""
+    (그래서 맞는 옷이 적으면 추천이 k개보다 적을 수 있다). 남는 코디가 없으면 더운 날 규칙 → 맞춤 0 순서로 풀고,
+    추운 날 겉옷 규칙까지 풀어야 하면 거르지 않는다. 소매를 모르는 옷은 넘겨짚지 않는다."""
     n = len(outfits)
     if not weather:
         return np.zeros(n), [[] for _ in outfits], np.ones(n, bool)
     feels = weather["feels"]
     swing = weather["max"] - weather["min"]
-    out, ok, reasons = np.full(n, 0.5), np.ones(n, bool), []
-    hot_off = np.zeros(n, bool)
+    out, reasons = np.full(n, 0.5), []
+    cold_off, fit_off, hot_off = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
     for i, o in enumerate(outfits):
         fits = [f for f in (warm_fit(it, feels) for it in o["items"]) if f is not None]
         s = float(np.mean(fits)) if fits else 0.5
@@ -229,9 +230,9 @@ def weather_scores(outfits: list[Outfit], weather: dict | None) -> tuple[np.ndar
         why: list[str] = []
         if feels < COLD_NEED_OUTER and not outers:
             s -= 0.4
-            ok[i] = False
+            cold_off[i] = True
         if any(f == 0 for f in fits):
-            ok[i] = False
+            fit_off[i] = True
         if feels >= HOT_FEELS and any(it["category"] in {"상의", "원피스"} and (warm_fit(it, feels) or 1) < 1 for it in o["items"]):
             hot_off[i] = True
         layers = [it for it in o["items"] if it["category"] == "아우터"]  # 카디건·조끼(덧입기)도 내부에서는 아우터
@@ -252,8 +253,13 @@ def weather_scores(outfits: list[Outfit], weather: dict | None) -> tuple[np.ndar
                 why.append(f"{'눈' if weather.get('snow') else '비'} 소식이 있어 밝은 색 하의는 피했어요.")
         out[i] = min(1.0, max(0.0, s))
         reasons.append(why)
-    if (ok & ~hot_off).any():  # 더운 날 긴팔 등은 여름 옷 코디가 하나라도 있을 때만 뺀다 (없으면 덜 맞는 옷이라도 추천)
-        ok &= ~hot_off
+    # 남는 코디가 있는 가장 엄격한 기준을 쓴다: 더운 날 긴팔 → 맞춤 0인 옷 → 추운 날 겉옷 없음 순서로 풀고, 겉옷 규칙은 끝까지 지킨다
+    # (예전에는 하나도 안 남으면 전부 풀어서, 겨울 상의가 없는 옷장에 영하 날씨면 겉옷 없는 코디까지 나왔다)
+    ok = np.ones(n, bool)
+    for off in (cold_off | fit_off | hot_off, cold_off | fit_off, cold_off):
+        if not off.all():
+            ok = ~off
+            break
     return out, reasons, ok
 
 

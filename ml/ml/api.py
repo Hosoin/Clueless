@@ -23,14 +23,14 @@ from typing import Literal
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, UploadFile
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ml import blob
 from ml.garment import PROBE, STYLES, GarmentClassifier, style_scores
 from ml.vocab import to_front, to_internal
 from ml.recommend import Recommender, recommend
 from ml.trend import load_trend
-from ml.weather import get_weather, weather_from
+from ml.weather import get_weather, weather_from, weather_from_backend
 from ml.settings import API_KEY
 
 MAX_BYTES = 10 * 1024 * 1024  # 업로드 최대 10MB
@@ -105,6 +105,9 @@ class ColorName(BaseModel):
     prob: float | None  # 색 모델의 확률 (규칙으로 정했으면 None)
     candidates: list[dict]  # 후보 이름과 확률 (규칙 색은 prob=None)
     needs_review: bool  # true면 색을 사용자에게 고르게 한다
+
+
+SLEEVES = ("민소매", "반팔", "7부", "긴팔")
 
 
 class Sleeve(BaseModel):
@@ -228,6 +231,48 @@ class ClosetItem(BaseModel):
     color: str | None = None  # closet_items.color (대표색, 프론트 색 이름). colors가 없을 때 색 궁합에 쓴다
     colors: list[ColorShare] | None = None  # meta_json.colors (분석 응답의 색과 면적 비율). 색 궁합에 쓴다
     embedding: list[float] | None = Field(None, min_length=EMB_DIM, max_length=EMB_DIM)  # 등록 때 analyze가 준 벡터. 사진 없이 입력한 옷은 null (궁합에서 빠짐)
+    meta: dict | None = None  # closet_items.meta_json (analyze 응답을 저장한 것) 그대로. embedding·colors·sleeve가 비어 있으면 여기서 채운다
+
+    @model_validator(mode="after")
+    def _fill_from_meta(self) -> "ClosetItem":
+        """백엔드가 meta_json을 그대로 보내면 벡터·색 비율·소매를 꺼내 쓴다. 따로 보낸 값이 우선, 모양이 다르면 그 값만 건너뛴다.
+        세부 종류는 꺼내지 않는다: 사용자가 종류를 바꾸면 DB의 sub가 비는데, 예전 예측을 다시 쓰면 틀린 종류가 된다."""
+        m = self.meta
+        if not isinstance(m, dict):
+            return self
+        e = m.get("embedding")
+        if self.embedding is None and isinstance(e, list) and len(e) == EMB_DIM and all(isinstance(x, int | float) for x in e):
+            self.embedding = [float(x) for x in e]
+        if self.colors is None and isinstance(m.get("colors"), list):
+            shares = [ColorShare(name=c["name"], ratio=c["ratio"]) for c in m["colors"]
+                      if isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("ratio"), int | float) and 0 <= c["ratio"] <= 1]
+            self.colors = shares or None
+        sleeve = m.get("sleeve")
+        if self.sleeve is None and isinstance(sleeve, dict) and sleeve.get("name") in SLEEVES:
+            self.sleeve = sleeve["name"]
+        return self
+
+
+class ForecastHour(BaseModel):
+    """백엔드 /api/weather 응답의 forecasts 한 칸 (모르는 필드는 무시)."""
+    forecastAt: str | None = None
+    temperature: float | None = Field(None, ge=-40, le=50)
+    precipitationProbability: int | None = Field(None, ge=0, le=100)
+    precipitationType: int | None = Field(None, ge=0, le=7)  # 기상청 PTY: 0 없음, 1 비, 2 비/눈, 3 눈, 4 소나기
+    sky: int | None = None
+    windSpeed: float | None = Field(None, ge=0, le=60)
+
+
+class DailyTemperature(BaseModel):
+    date: str | None = None
+    minTemperature: float | None = Field(None, ge=-40, le=50)
+    maxTemperature: float | None = Field(None, ge=-40, le=50)
+
+
+class ForecastIn(BaseModel):
+    """백엔드 GET /api/weather?nx=&ny= 응답을 그대로 (nx·ny·baseDate 등 다른 필드는 무시)."""
+    forecasts: list[ForecastHour] = []
+    dailyTemperatures: list[DailyTemperature] = []
 
 
 class Location(BaseModel):
@@ -255,7 +300,8 @@ class RecommendRequest(BaseModel):
     style: StyleName | None = None  # 사용자가 고른 스타일. 주면 style_weights보다 우선
     style_weights: dict[StyleName, float] | None = None  # 취향: 착용 기록의 스타일 비중 (예: {"스트리트": 0.6, "캐주얼": 0.4})
     location: Location | None = None  # 사용자 위치. 주면 기상청 단기예보로 날씨를 받아 계절에 맞는 코디만 (서버에 KMA_SERVICE_KEY 필요)
-    weather: WeatherIn | None = None  # 날씨를 직접 줄 때. location보다 우선
+    weather: WeatherIn | None = None  # 날씨를 직접 줄 때. forecast·location보다 우선
+    forecast: ForecastIn | None = None  # 백엔드 /api/weather 응답 그대로. location보다 우선 (ML이 기상청을 따로 부르지 않음)
 
 
 class RecommendedOutfit(BaseModel):
@@ -281,10 +327,12 @@ def recommend_outfits(req: RecommendRequest, rec: Recommender = Depends(get_reco
     if req.include_id and req.include_id not in ids:
         raise HTTPException(400, "include_id가 옷장 목록에 없습니다")
     emb = {it.id: np.asarray(it.embedding, dtype=np.float32) for it in req.items if it.embedding is not None}
-    items = [{**to_internal(d), "front_subcategory": d.get("subcategory")} for d in (it.model_dump(exclude={"embedding", "styles"}) for it in req.items)]
+    items = [{**to_internal(d), "front_subcategory": d.get("subcategory")} for d in (it.model_dump(exclude={"embedding", "styles", "meta"}) for it in req.items)]
     if req.weather:
         w = req.weather
         weather = weather_from(temp=w.temp, tmin=w.min, tmax=w.max, wind=w.wind, pop=w.pop, rain=w.rain, snow=w.snow)
+    elif req.forecast:
+        weather = weather_from_backend([h.model_dump() for h in req.forecast.forecasts], [d.model_dump() for d in req.forecast.dailyTemperatures])
     else:
         weather = get_weather(req.location.lat, req.location.lon) if req.location else None  # 락 밖에서 (기상청 응답을 기다리는 동안 다른 요청을 막지 않게)
     weights = {req.style: 1.0} if req.style else {s: w for s, w in (req.style_weights or {}).items() if w > 0} or None
