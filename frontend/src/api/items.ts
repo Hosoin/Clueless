@@ -1,6 +1,6 @@
 // 옷(Item) 관련 요청 (closet-service). 규칙은 docs/API_CONVENTION.md 2장·5장 참고.
-// 요청 함수: 옷 사진 분석(analyzeItemPhoto), 옷장 목록(getItems), 옷 상세(getItem), 옷 삭제(deleteItem).
-// 목록·상세·삭제는 이 파일 맨 아래 "옷장 목록·상세·삭제" 구역에 있다. 옷 사진 분석은 아래 설명 그대로다.
+// 요청 함수: 옷 사진 분석(analyzeItemPhoto), 옷장 목록(getItems), 옷 상세(getItem), 옷 삭제(deleteItem), 옷 확정 저장(createItem, 옷 등록의 마지막 단계).
+// 목록·상세·삭제·확정 저장은 이 파일 맨 아래 "옷장 목록·상세·삭제" 구역에 있다. 옷 사진 분석은 아래 설명 그대로다.
 //  - 요청: multipart/form-data, 'image' 칸에 사진 파일 1개. JPEG·PNG·WebP, 최대 10 MiB. 세션 쿠키와 CSRF 헤더가 필요하다
 //  - 응답: 200 { retake: true } (다시 찍기, 서버에 저장 안 함)
 //          또는 200 { id, previewImg, category, sub_category, color, hex, styles, name, retake: false } (DRAFT로 저장됨)
@@ -208,6 +208,7 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
  *  - GET    /api/closet/items?category=&color=&recommend_yn=   옷장 목록 (최신 순)
  *  - GET    /api/closet/items/{id}                              옷 상세
  *  - DELETE /api/closet/items/{id}                              옷 삭제 (논리 삭제, 204 본문 없음)
+ *  - POST   /api/closet/items/{id}/confirm                      옷 확정 저장 (분석으로 만든 DRAFT를 옷장에 넣음, 204 본문 없음)
  * 서버 필드 이름은 이 파일 안에서 프론트 이름으로 바꾼다. 화면은 서버 필드 이름을 모른다 (API_CONVENTION 2장).
  * 옷 id는 서버가 큰 숫자(bigint)로 만들어서 문자열로 주고받는다. 앱의 Item.id(숫자)와는 다른 옷이라 따로 쓴다 (옷장 화면 전용).
  * 가짜 데이터 상태(VITE_MOCK_CLOSET=true)면 서버 대신 아래 mockCloset을 쓴다. */
@@ -368,5 +369,53 @@ export async function deleteItem(id: string): Promise<void> {
     if (!(await fetchMe())) throw closetError(401) // 토큰을 받으러 갔더니 로그인이 풀려 있음
     res = await send()
   }
+  if (res.status !== 204 && !res.ok) throw closetError(res.status)
+}
+
+/** 확정 저장에 보낼 수 있는 칸 (프론트 이름). 적지 않은(undefined) 칸은 서버가 분석한 값을 그대로 둔다.
+ *  서버가 받는 칸은 이름(50자까지)·종류·세부 종류·색·색 코드·스타일·태그·메모뿐이다. 스타일·태그는 아직 쓰지 않아 뺐다 */
+export type ClosetEdit = {
+  name?: string; memo?: string | null; cat?: Category; sub?: string | null; color?: string; hex?: string | null
+}
+
+/** ClosetEdit을 서버 칸 이름의 JSON으로 바꾼다. 적지 않은 칸은 빼고, 지우는 값은 서버 규칙대로 보낸다
+ *  (세부 종류·색 코드는 null, 메모는 빈 문자열 ""). 메모를 null로 보내면 서버가 400을 주기 때문에 null이면 ""로 바꾼다 */
+function editBody(e: ClosetEdit): Record<string, unknown> {
+  const body: Record<string, unknown> = {}
+  if (e.name !== undefined) body.name = e.name
+  if (e.cat !== undefined) body.category = e.cat
+  if (e.sub !== undefined) body.sub_category = e.sub
+  if (e.color !== undefined) body.color = e.color
+  if (e.hex !== undefined) body.hex = e.hex
+  if (e.memo !== undefined) body.memo = e.memo ?? ''
+  return body
+}
+
+/**
+ * 옷 등록의 마지막 단계: 사진 분석으로 서버에 DRAFT로 저장된 옷을 확정해 옷장에 넣는다 (POST /api/closet/items/{id}/confirm).
+ * 분석만 하면 서버 DB에는 AI가 만든 이름이 임시로 들어 있어서, 사용자가 확인 창에서 고친 이름·종류·색·메모를 여기서 서버에 남긴다.
+ * - draftId: 분석 응답의 id (analyzeItemPhoto 결과의 draftId). edit에는 확인 창에서 고친 값을 모두 담는다
+ * - 서버는 색이 없는 DRAFT를 확정하지 못해(400) 색은 꼭 있어야 한다. 이미 확정했거나 없는 옷이면 ApiError(404)
+ * - 성공하면 204(본문 없음)라서 json()을 부르지 않는다. 403(CSRF 토큰 없음·틀림)이면 /me로 토큰을 새로 받아 한 번만 다시 보낸다 (삭제와 같은 방식)
+ */
+export async function createItem(draftId: string, edit: ClosetEdit): Promise<void> {
+  if (MOCK.closet) {
+    // 가짜 데이터 상태에서는 가짜 옷장에도 바로 나오게 넣는다
+    mockCloset = [{
+      id: draftId, name: edit.name ?? null, cat: edit.cat ?? '상의', sub: edit.sub ?? null, color: edit.color ?? null, hex: edit.hex ?? null,
+      styles: [], tags: [], memo: edit.memo || null, isExcluded: false, previewUrl: null,
+    }, ...mockCloset]
+    return mock(undefined)
+  }
+
+  const body = JSON.stringify(editBody(edit))
+  const send = () => closetFetch(`/api/closet/items/${encodeURIComponent(draftId)}/confirm`, { method: 'POST', body, timeoutMs: CLOSET_TIMEOUT_MS })
+  let res = await send()
+  if (res.status === 403) {
+    if (!(await fetchMe())) throw closetError(401) // 토큰을 받으러 갔더니 로그인이 풀려 있음
+    res = await send()
+  }
+  // confirm의 404는 '이미 저장했거나 없는 옷'이다 (삭제와 문구가 다르다)
+  if (res.status === 404) throw new ApiError(404, 'NOT_FOUND', '이미 저장했거나 찾을 수 없는 옷이에요')
   if (res.status !== 204 && !res.ok) throw closetError(res.status)
 }
