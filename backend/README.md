@@ -114,7 +114,8 @@ curl -i http://localhost:8082/test
 
 ## 의류 API 설정 및 스키마
 
-- [의류 전용 빈 설정 템플릿](closet-service/.env.example)의 항목을 환경변수 또는 `bootRun`이 읽는 Git 제외 `backend/.env`에 설정합니다. 배포 JAR은 `.env`를 자동으로 읽지 않습니다. `ML_API_URL`은 `/v1/garments/analyze`를 제외한 기본 주소(HTTPS, 루프백만 HTTP 허용), `ML_API_KEY`는 서버 간 인증 키입니다. Blob 연결 문자열·키·서명 URL은 로그, 이슈, 커밋에 남기지 마세요.
+- [의류 전용 빈 설정 템플릿](closet-service/.env.example)의 항목을 환경변수 또는 `bootRun`이 읽는 Git 제외 `backend/.env`에 설정합니다. 배포 JAR은 `.env`를 자동으로 읽지 않습니다. `ML_API_URL`은 `/v1/garments/analyze`를 제외한 기본 주소이며 기본적으로 HTTPS와 루프백 HTTP만 허용합니다. `ML_API_KEY`는 서버 간 인증 키입니다. Blob 연결 문자열·키·서명 URL은 로그, 이슈, 커밋에 남기지 마세요.
+- **격리된 개발 환경에서만** 옷장 서비스의 실행 환경에 `SPRING_PROFILES_ACTIVE=dev`, `ML_API_URL=http://172.16.0.4:8000`(경로·끝 슬래시 없이 정확히 이 주소), `ML_API_KEY`를 설정하면 지정된 ML 개발 서버에 HTTP로 요청합니다. `dev`가 유일한 활성 프로필이어야 하며 프로필 미설정, 운영 또는 다른 프로필과 함께 활성화한 경우 이 예외는 적용되지 않습니다. 이 HTTP 연결은 이미지와 API 키를 암호화하지 않습니다. 운영에서는 HTTPS를 사용하세요.
 - `AZURE_STORAGE_CONNECTION_STRING`은 Blob 조회와 분석 미리보기용 SAS 발급에 사용합니다. SAS 발급에는 계정 키 인증이 필요합니다. `BLOB_DRAFTS_CONTAINER`는 ML이 쓰는 `closet-drafts` 컨테이너와 일치해야 하고, `BLOB_CONTAINER_NAME`은 기존 등록 의류 이미지의 컨테이너 설정입니다. 분석과 ML 크롭 프리뷰에는 후자 설정이 필요하지 않습니다.
 - 새 DB에는 [`db/closet/schema.sql`](db/closet/schema.sql)을 적용합니다. 기존 DB에는 [`001` → `002` → `003` → `004` 마이그레이션](db/closet/migrations)을 배포 전에 수동으로 한 번씩 적용합니다. 기존 등록 행은 `CONFIRMED`/`Y`로 보존되고, `002`부터 모든 신규 INSERT는 `status`를 명시해야 합니다. Spring은 SQL을 자동 적용하지 않습니다.
 - **배포 전 확인:** 비재촬영 응답에는 ML이 업로드한 `crop_blob` 키가 필요합니다(`closet-drafts/<UUID>.webp`). 현재 `main`의 base64 PNG만 반환하는 ML로는 비재촬영 분석이 `502`로 끝납니다. 또한 confirm은 DB 상태만 변경합니다. Blob 복사·이동은 하지 않으므로 원본 컨테이너의 수명 정책이 Blob을 삭제하면 확정된 의류의 미리보기도 사라집니다. Blob 호환 ML과 확정 Blob 보존 방안을 별도로 확인하세요.
@@ -177,7 +178,7 @@ curl -i http://localhost:8082/test
 
 ## 분석 요청만 로컬에서 확인하기 (선택)
 
-`./gradlew :closet-service:runLocalGarmentAnalysis`를 실행하고 Postman에서 `POST http://127.0.0.1:18081/api/closet/items/analyze`에 운영 API와 같은 `image` 파일을 보냅니다. **이 테스트용 실행기만** 세션·CSRF 없이 호출할 수 있습니다. `ML_API_URL`/`ML_API_KEY`를 설정하면 해당 ML을 실제 호출하고 원본 JSON을 반환합니다. DB 삽입·Blob 조회·SAS 발급은 하지 않으며, 키를 Postman에 입력할 필요가 없습니다. 포트를 프록시나 터널로 공개하지 마세요. 실행기는 배포 JAR에 포함되지 않습니다. 외부 연동 없이 확인할 때는 기본 Gradle 테스트를 사용하세요.
+`./gradlew :closet-service:runLocalGarmentAnalysis`를 실행하고 Postman에서 `POST http://127.0.0.1:18081/api/closet/items/analyze`에 운영 API와 같은 `image` 파일을 보냅니다. **이 테스트용 실행기만** 세션·CSRF 없이 호출할 수 있습니다. `ML_API_URL`/`ML_API_KEY`를 설정하면 해당 ML을 실제 호출하고 원본 JSON을 반환합니다. 이 실행기는 Spring 프로필을 사용하지 않아 `dev` 전용 HTTP 예외가 적용되지 않습니다. DB 삽입·Blob 조회·SAS 발급은 하지 않으며, 키를 Postman에 입력할 필요가 없습니다. 포트를 프록시나 터널로 공개하지 마세요. 실행기는 배포 JAR에 포함되지 않습니다. 외부 연동 없이 확인할 때는 기본 Gradle 테스트를 사용하세요.
 
 ## 로컬 종료
 

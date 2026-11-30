@@ -20,6 +20,7 @@ import java.util.concurrent.TimeoutException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ import static java.net.http.HttpResponse.BodySubscribers.*;
 public class GarmentAnalysisClient implements AutoCloseable {
 
     private static final int MAX_JSON_BYTES = 5 * 1024 * 1024;
+    private static final String DEV_HTTP_BASE = "http://172.16.0.4:8000";
     private static final Set<String> LOOPBACK = Set.of("localhost", "127.0.0.1", "[::1]");
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
             .proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER).build();
@@ -45,12 +47,20 @@ public class GarmentAnalysisClient implements AutoCloseable {
 
     @Autowired
     public GarmentAnalysisClient(@Value("${ML_API_URL:}") String base, @Value("${ML_API_KEY:}") String key,
-            ObjectMapper mapper) {
+            ObjectMapper mapper, Environment environment) {
+        this(base, key, mapper, Duration.ofSeconds(10), List.of(environment.getActiveProfiles()).equals(List.of("dev")));
+    }
+
+    public GarmentAnalysisClient(String base, String key, ObjectMapper mapper) {
         this(base, key, mapper, Duration.ofSeconds(10));
     }
 
     GarmentAnalysisClient(String base, String key, ObjectMapper mapper, Duration timeout) {
-        this.endpoint = endpoint(base);
+        this(base, key, mapper, timeout, false);
+    }
+
+    private GarmentAnalysisClient(String base, String key, ObjectMapper mapper, Duration timeout, boolean devOnly) {
+        this.endpoint = endpoint(base, devOnly);
         this.key = key;
         this.timeout = timeout;
         this.json = mapper.reader(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
@@ -107,7 +117,7 @@ public class GarmentAnalysisClient implements AutoCloseable {
         return failure(HttpStatus.BAD_GATEWAY);
     }
 
-    private static URI endpoint(String base) {
+    private static URI endpoint(String base, boolean devOnly) {
         try {
             var uri = URI.create(base.strip());
             String host = uri.getHost();
@@ -117,7 +127,8 @@ public class GarmentAnalysisClient implements AutoCloseable {
             }
             host = host.toLowerCase(Locale.ROOT);
             boolean https = "https".equalsIgnoreCase(uri.getScheme());
-            if (!https && !("http".equalsIgnoreCase(uri.getScheme()) && LOOPBACK.contains(host))) {
+            boolean loopbackHttp = "http".equalsIgnoreCase(uri.getScheme()) && LOOPBACK.contains(host);
+            if (!https && !loopbackHttp && !(devOnly && DEV_HTTP_BASE.equals(base))) {
                 return null;
             }
             String safeBase = uri.toASCIIString();
