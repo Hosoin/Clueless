@@ -20,27 +20,12 @@ export type Me = { id: string; userName: string | null; nickName: string | null;
  */
 export const GOOGLE_LOGIN_URL = `${import.meta.env.VITE_CLOSET_LOGIN_URL || CLOSET_URL || 'http://localhost:8081'}/oauth2/authorization/google`
 
-/* Google 로그인을 막 하고 돌아온 것인지 표시.
-   Google 로그인은 화면이 백엔드·Google로 넘어갔다 앱이 새로 열리는 방식이라 메모리(S)가 모두 사라진다.
-   백엔드는 로그인이 끝나면 앱의 첫 주소(기본값 http://localhost:5173/#)로 돌려보낼 뿐, 첫 설정으로 보낼지는 정하지 않는다.
-   그래서 "방금 로그인 버튼을 눌렀다"는 표시만 sessionStorage(이 탭이 닫히면 지워짐)에 잠깐 남겼다가, 앱이 다시 열리면 읽고 바로 지운다.
-   이 표시가 있으면 첫 설정(onboard)으로, 없으면(이미 로그인된 상태로 앱을 연 것) 홈으로 보낸다.
-   저장소를 못 쓰는 환경(사생활 보호 모드 등)에서는 표시 없이 동작해 홈으로 간다. */
-const GOOGLE_RETURN_KEY = 'clueless.googleLoginPending'
-
-/** Google 로그인 화면으로 보내기 직전에 부른다 */
-export function markGoogleLoginStart() {
-  try { sessionStorage.setItem(GOOGLE_RETURN_KEY, '1') } catch { /* 저장소를 못 쓰면 표시 없이 진행 */ }
-}
-
-/** 방금 Google 로그인을 하고 돌아왔는지 읽고, 읽은 즉시 표시를 지운다 (한 번만 true) */
-export function takeGoogleLoginReturn(): boolean {
-  try {
-    const pending = sessionStorage.getItem(GOOGLE_RETURN_KEY) === '1'
-    sessionStorage.removeItem(GOOGLE_RETURN_KEY)
-    return pending
-  } catch { return false }
-}
+/* Google 로그인이 끝나면 백엔드가 앱으로 돌려보내는 주소 (backend/docs/AUTH_API.md "FE 인증 복귀 계약").
+   백엔드는 FRONTEND_LOGIN_SUCCESS_URL에서 # 뒤만 바꿔 보낸다.
+   - 이번 로그인에서 계정을 새로 만든 회원(신규 가입) → #/onboard (첫 설정)
+   - 이미 있던 계정(기존 회원) → #/ (홈)
+   그래서 첫 설정으로 보낼지는 앱이 따로 기억하지 않고, 앱이 열린 주소를 그대로 따른다 (Layout.tsx).
+   (예전에는 Google 버튼을 누를 때 sessionStorage에 표시를 남겨 매번 첫 설정으로 보냈는데, 그러면 기존 회원도 첫 설정이 떴다) */
 
 /** 서버(Google) 로그인 세션이 있는지. /me가 200이면 true, 401이거나 로그아웃하면 false.
  *  카카오·Apple 가짜 로그인은 S.loggedIn만 true이고 이 값은 false라서, 로그아웃할 때 서버에 요청하지 않는다.

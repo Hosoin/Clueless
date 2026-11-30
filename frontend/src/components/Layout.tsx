@@ -3,7 +3,7 @@
 // 화면을 아래로 스크롤하면 하단 탭을 숨기고, 위로 올리면 다시 보여 준다.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
-import { fetchMe, takeGoogleLoginReturn } from '../api/auth'
+import { fetchMe } from '../api/auth'
 import { errorText } from '../api/error'
 import { S, WEATHER, acceptServerSession, emit, rollDay, setLoginBack, useApp } from '../store'
 import { closeAll, toast } from '../ui'
@@ -58,22 +58,19 @@ export function Layout() {
     if (started.current) return
     started.current = true
     const goLogin = () => { if (pathname !== '/login') { setLoginBack('/'); nav('/login', { replace: true }) } }
-    // 방금 Google 로그인 버튼을 누르고 돌아온 것인지 (표시는 읽자마자 지워지므로 /me 결과와 상관없이 먼저 읽는다)
-    const justLoggedIn = takeGoogleLoginReturn()
+    // 신규 가입인지는 백엔드가 돌려보낸 주소로 안다. 신규 가입이면 #/onboard, 기존 회원이면 #/로 온다 (api/auth.ts 주석).
+    // 새로고침하거나 주소를 직접 열어 #/onboard로 들어온 경우도 같게 본다 (첫 설정을 마치기 전이면 이어서 하면 된다)
+    const isNewSignup = pathname === '/onboard'
     fetchMe().then((me) => {
       if (!me) return goLogin() // 401: 로그인 안 됨 → 로그인 화면
       // 서버의 닉네임을 쓴다. 닉네임이 없으면(null) Google 이름, 그것도 없으면 빈칸으로 둔다.
       // 예전에는 비어 있으면 기존 값을 남겨서, 가짜 데이터의 닉네임('옷장탐험가')이 내 이름처럼 보였다
       const nick = me.nickName ?? me.userName ?? ''
-      acceptServerSession(nick, justLoggedIn)
-      if (justLoggedIn) {
-        // Google 로그인에 막 성공함 → 첫 설정. 새로 열린 앱에는 첫 설정 진행 정보가 없어서 여기서 만든다
-        if (pathname !== '/onboard') nav('/onboard', { replace: true })
-      } else if (pathname === '/login' || pathname === '/onboard') {
-        // 이미 로그인된 상태로 앱을 열었음 → 홈. (첫 설정 주소를 새로고침한 경우도 여기)
-        nav('/', { replace: true })
-      }
+      // 신규 가입이면 첫 설정 진행 정보를 만든다 (새로 열린 앱에는 없어서). 화면은 이미 #/onboard라 그대로 둔다
+      acceptServerSession(nick, isNewSignup)
+      // 이미 로그인된 상태로 로그인 화면 주소를 열었으면 홈으로. 기존 회원은 백엔드가 #/로 보내므로 따로 옮기지 않는다.
       // 그 밖의 화면(옷장 등)에서 새로고침한 경우는 그 화면을 그대로 둔다
+      if (pathname === '/login') nav('/', { replace: true })
     }).catch((e) => {
       // 서버에 닿지 못함·10초 안에 응답 없음·서버 오류(5xx)도 앱은 열리도록 로그인 화면으로 보낸다 (가짜 데이터로 둘러볼 수 있다).
       // 다만 '로그인 안 됨(401)'과 달리 서버 문제라서, 왜 로그인 화면이 떴는지 알 수 있게 알림을 띄운다 (API_CONVENTION 3장)
