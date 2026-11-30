@@ -73,6 +73,7 @@ class SecurityConfig {
         http.cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/test").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/weather").permitAll()
                         .anyRequest().authenticated())
                 .requestCache(cache -> cache.disable())
                 .logout(logout -> logout
