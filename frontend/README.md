@@ -29,7 +29,7 @@ npm run lint     # oxlint로 코드 검사
 | `src/store.ts` | 앱 상태와 추천 규칙. 화면은 `useApp()`으로 읽고, 값을 바꾼 뒤 `emit()`을 부른다 |
 | `src/ui.tsx` | 알림·아래 창·가운데 창 (`toast`, `openSheet`, `openModal`) |
 | `src/nav.ts` | 창 안의 버튼에서 화면 옮기기 |
-| `src/api/` | 백엔드 요청 함수. 지금은 로그인(`/api/auth/me`, 로그아웃, Google 로그인 시작)과 옷(사진 분석, 확정 저장, 옷장 목록·상세·삭제)이 있다 |
+| `src/api/` | 백엔드 요청 함수. 지금은 로그인(`/api/auth/me`, 로그아웃, Google 로그인 시작)과 옷(사진 분석, 확정 저장, 옷장 목록·상세·삭제·이름·메모 수정)이 있다 |
 | `src/data/` | 가짜 데이터(`seed.ts`)와 타입. 백엔드 API가 생기면 이 폴더와 `store.ts`를 바꾼다 |
 | `src/styles/` | `proto.css`(프로토타입 스타일) 위에 `luxe.css`(지금 디자인)를 덮어씀 |
 | `src/assets/` | 옷 사진, 커뮤니티 사진 |
@@ -51,7 +51,7 @@ frontend/
 │  ├─ api/                백엔드(closet-service) 요청 함수
 │  │  ├─ client.ts        공통 요청(closetFetch): 세션 쿠키 같이 보내기, CSRF 토큰 붙이기
 │  │  ├─ auth.ts          로그인 확인(fetchMe), 로그아웃(logout), Google 로그인 주소(GOOGLE_LOGIN_URL)
-│  │  ├─ items.ts         옷 요청: 사진 분석(analyzeItemPhoto), 확정 저장(createItem), 옷장 목록·상세·삭제(getItems, getItem, deleteItem)
+│  │  ├─ items.ts         옷 요청: 사진 분석(analyzeItemPhoto), 확정 저장(createItem), 옷장 목록·상세·삭제·수정(getItems, getItem, deleteItem, updateItem)
 │  │  ├─ error.ts         요청 실패 에러(ApiError)
 │  │  └─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름
 │  ├─ data/
@@ -113,7 +113,7 @@ data/seed.ts ──(앱이 켜질 때 한 번 복사)──▶ store.ts 의 S �
 6. 화면 이동은 컴포넌트 안에서는 `useNavigate()`, 창 안의 버튼처럼 컴포넌트 밖에서는 `nav.ts`의 `go`를 씁니다.
 
 - 저장은 메모리뿐입니다. 새로고침하면 `seed.ts`의 처음 상태로 돌아갑니다. (`localStorage`도 쓰지 않습니다)
-- **로그인과 옷장(목록·상세·삭제)·옷 등록(분석·확정 저장)을 뺀 모든 데이터는 아직 `seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082) 두 서비스입니다. `closet-service`에는 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인. API 명세: [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)). 프론트는 옷장 화면에 목록·상세·삭제를, 옷 등록 화면에 분석·확정 저장을 연결했고, 옷 수정은 아직 연결하지 않았으며, 추천 API는 아직 없습니다. 로그인과 옷장·옷 등록만 `closet-service`와 연결되어 있습니다. (아래 [로그인](#로그인-백엔드-연결))
+- **로그인과 옷장(목록·상세·삭제·이름·메모 수정)·옷 등록(분석·확정 저장)을 뺀 모든 데이터는 아직 `seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082) 두 서비스입니다. `closet-service`에는 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인. API 명세: [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)). 프론트는 옷장 화면에 목록·상세·삭제와 이름·메모 수정을, 옷 등록 화면에 분석·확정 저장을 연결했고, 추천 제외 변경은 아직 연결하지 않았으며, 추천 API는 아직 없습니다. 로그인과 옷장·옷 등록만 `closet-service`와 연결되어 있습니다. (아래 [로그인](#로그인-백엔드-연결))
 - API가 열리면 서비스별로 `seed.ts`가 하던 일을 `src/api/`의 요청 함수가 대신합니다. 그때까지는 같은 함수가 가짜 데이터를 돌려주는 방식으로 넘어갑니다. 자세한 방법은 [`docs/API_CONVENTION.md`](docs/API_CONVENTION.md)를 참고하세요.
 - 화면 구성에만 쓰는 보기 상태(`kView`, `cTab` 등)도 `S`에 있어서, 탭을 옮겨 다녀도 유지됩니다.
 - 날짜는 `YYYY-MM-DD` 문자열로 저장하고 "며칠 전" 같은 문구는 그릴 때 계산합니다 (`data/dates.ts`). 홈에서 고른 옷은 옷 id(`S.pick`)로 기억합니다.
