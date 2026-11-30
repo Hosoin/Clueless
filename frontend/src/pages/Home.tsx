@@ -11,11 +11,12 @@ import { Ph, PhPair } from '../components/Ph'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
 import {
-  EXTRA, K, NAME, S, TEMP, applyOutfit, beginHomeSpin, byId, comboKey, current, emit, finishHomeSpin, firstFresh, fit, frameHomeSpin, hexOf,
+  EXTRA, K, NAME, S, temp, applyOutfit, beginHomeSpin, byId, comboKey, current, emit, finishHomeSpin, firstFresh, fit, frameHomeSpin, hexOf,
   isExtra, isPast, isSavedLook, isWornToday, enableExtra, restoreHomeSelection, selectItem, setFresh, setHomeView, layersFor, lists, matchText, present, registerModuleReset, rowKey, saveLook, showsOutfit, stepFit, useApp,
   wearComboToday, wearList, wearToday, worn, wornKey, wornNote, iga, eun, euro, type Combo, type RowKey,
 } from '../store'
-import { askPermission, closeAll, closeModal, openModal, openSheet, showIn, toast } from '../ui'
+import { autoLocate } from '../locate'
+import { closeAll, openSheet, showIn, toast } from '../ui'
 
 declare global {
   interface Window { renderAvatar?: (el: HTMLElement, outfit: unknown) => void }
@@ -34,99 +35,6 @@ const rowsOf = (c: Combo): [RowKey, string][] => [
  *  지금은 프로토타입이라 추천 이유 문구만 바뀌고, 스타일에 맞춘 실제 추천은 백엔드 연동 때 붙인다 */
 let pickedStyle: string | null = null
 
-/* ---------- 제목 옆 위치 ('in Seoul') ----------
-   누르면 기기 위치(브라우저 geolocation)로 가까운 도시를 찾아 바꾼다. 날씨는 아직 가짜 데이터(store.ts WEATHER)라
-   도시를 바꿔도 날씨는 그대로이고, 날씨 API를 붙일 때 이 도시를 넘겨 쓴다.
-   - 좌표를 도시 이름으로 바꾸는 외부 API는 쓰지 않는다(API 규칙, 좌표가 밖으로 나가지 않게). 아래 주요 도시 중 가장 가까운 곳으로 정한다.
-   - 앱에 들어와 홈이 처음 그려지면 저절로 위치 권한을 확인한다(autoLocate). 앱을 켤 때마다 한 번이고, 탭을 옮겼다 돌아와서는 다시 하지 않는다.
-     · 아직 허용하지 않음(prompt): 앱 안내 창 → '허용'을 누르면 브라우저·폰 위치 권한 창. 실제 동의는 브라우저·폰 창에서 받는다
-       (앱 안내 창은 이유를 알리는 창일 뿐, ui.tsx askPermission). 앱 안내 창에서 '허용 안 함'을 눌러도 다음에 앱을 켜면 다시 묻는다
-     · 막아 둠(denied): 브라우저가 더는 묻지 않으므로, 설정에서 켜는 방법을 알리는 창을 띄운다
-     · 이미 허용함(granted): 창 없이 조용히 도시를 맞춘다
-     예전에는 '한 번 물어봤다'는 표시(localStorage의 clueless.locAsked)가 있으면 다시 묻지 않아서, 한 번 넘긴 뒤로는 앱에 들어와도 창이 뜨지 않았다.
-   - 'in Seoul'을 누르면: 막아 뒀으면 안내 알림, 아니면 위치를 읽는다(허용 전이면 브라우저가 권한 창을 띄움) */
-const CITIES: [string, number, number][] = [
-  ['Seoul', 37.57, 126.98], ['Incheon', 37.46, 126.71], ['Suwon', 37.26, 127.03], ['Chuncheon', 37.88, 127.73], ['Daejeon', 36.35, 127.38],
-  ['Daegu', 35.87, 128.6], ['Ulsan', 35.54, 129.31], ['Busan', 35.18, 129.08], ['Gwangju', 35.16, 126.85], ['Jeonju', 35.82, 127.15], ['Jeju', 33.5, 126.53],
-]
-const PLACE_KEY = 'clueless.place'
-const lsGet = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
-const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* 저장소를 못 쓰면 이 탭에서만 기억 */ } }
-// 예전 '한 번 물어봤다' 표시. 이제 읽지 않으므로 남아 있으면 지운다 (기기에 쓸모없는 값을 남기지 않게)
-try { localStorage.removeItem('clueless.locAsked') } catch { /* 저장소를 못 쓰면 지울 것도 없음 */ }
-/** 지금 보여 주는 도시 이름. 저장된 값이 목록에 없으면 Seoul */
-let place = CITIES.find(([n]) => n === lsGet(PLACE_KEY))?.[0] ?? 'Seoul'
-let locating = false // 위치를 읽는 중(연타 막기)
-/** 이번에 앱을 켠 동안 홈에서 저절로 위치를 확인했는지. 탭을 옮겼다 돌아올 때마다 다시 묻지 않게 컴포넌트 밖에 둔다.
- *  새로고침하거나 앱을 다시 켜면 false로 돌아가 다시 확인한다 */
-let autoTried = false
-
-/** 브라우저가 알려 주는 위치 권한 상태: granted(이미 허용) / prompt(아직 안 정함) / denied(막아 둠).
- *  지원하지 않는 브라우저(예전 Safari 등)는 prompt로 본다 (안내 창을 띄우고, 이미 허용했으면 브라우저가 묻지 않고 바로 위치를 준다) */
-const locPermState = async (): Promise<PermissionState> =>
-  (await navigator.permissions?.query({ name: 'geolocation' }).then((r) => r.state).catch(() => 'prompt' as const)) ?? 'prompt'
-
-/** 위치를 읽어 가까운 도시로 바꾼다. quiet면(홈이 저절로 확인할 때) 도시가 바뀌었을 때만 알리고, 실패해도 알리지 않는다 */
-function readPlace(quiet: boolean) {
-  locating = true
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      locating = false
-      const city = nearestCity(pos.coords.latitude, pos.coords.longitude)
-      if (!city) { if (!quiet) toast('아직 한국 주요 도시만 지원해요'); return }
-      const changed = city !== place
-      place = city; lsSet(PLACE_KEY, city); emit()
-      if (!quiet || changed) toast(`위치를 바꿨어요 · ${city}`)
-    },
-    (err) => {
-      locating = false
-      if (quiet) return
-      toast(err.code === err.PERMISSION_DENIED ? '위치 권한을 허용하지 않았어요' : '위치를 찾지 못했어요. 잠시 뒤 다시 눌러 주세요')
-    },
-    { timeout: 10_000, maximumAge: 10 * 60_000 }, // 10초 안에 못 찾으면 실패, 10분 안에 읽은 위치는 다시 쓴다
-  )
-}
-
-/** 막아 둔(denied) 사람에게 보여 주는 안내 창. 브라우저가 권한 창을 다시 띄우지 않으므로 직접 켜는 방법을 알린다 */
-function openLocationBlocked() {
-  openModal(() => (
-    <>
-      <h3>위치 권한이 꺼져 있어요</h3>
-      <p className="sub">오늘 날씨에 맞는 코디를 추천하려면 지금 계신 도시가 필요해요. 브라우저 주소창 왼쪽의 자물쇠나 폰 설정에서 위치를 허용한 뒤 다시 열어 주세요.</p>
-      <div className="row2 mt18"><button className="btn solid" onClick={closeModal}>확인</button></div>
-    </>
-  ))
-}
-
-/** 홈이 처음 그려질 때 한 번 부른다 (앱을 켤 때마다). 허용 전이면 권한 창을, 막아 뒀으면 켜는 방법을 띄우고, 허용해 둔 상태면 조용히 도시를 맞춘다 */
-async function autoLocate() {
-  if (autoTried || locating || !('geolocation' in navigator)) return
-  autoTried = true
-  const state = await locPermState()
-  if (state === 'granted') return readPlace(true)
-  if (state === 'denied') return openLocationBlocked()
-  askPermission('location', () => readPlace(false),
-    '오늘 날씨에 맞는 코디를 추천하려고 지금 계신 도시를 확인해요. 가까운 도시 이름만 쓰고 정확한 위치는 저장하지 않아요.')
-}
-
-/** 좌표에서 가장 가까운 주요 도시. 150km 안에 없으면(해외 등) null. 위도 1도 ≈ 111km, 경도 1도 ≈ 89km(위도 37° 기준)로 어림한다 */
-function nearestCity(lat: number, lon: number): string | null {
-  let best: string | null = null, bestKm = Infinity
-  for (const [n, la, lo] of CITIES) {
-    const km = Math.hypot((lat - la) * 111, (lon - lo) * 89)
-    if (km < bestKm) { best = n; bestKm = km }
-  }
-  return bestKm <= 150 ? best : null
-}
-
-/** 'in Seoul'을 눌렀을 때: 막아 뒀으면 안내하고, 아니면 위치를 읽어 도시를 바꾼다 (허용 전이면 브라우저가 권한 창을 띄운다) */
-async function locatePlace() {
-  if (locating) return
-  if (!('geolocation' in navigator)) return toast('이 기기에서는 위치를 쓸 수 없어요')
-  if (await locPermState() === 'denied') return toast('위치 권한이 꺼져 있어요. 기기 설정에서 허용해 주세요')
-  readPlace(false)
-}
-
 /** 스타일을 골랐을 때 추천 이유 문구. 예: '미니멀 · 무채색과 깔끔한 선으로 맞춰 봤어요' */
 const styleReason = (name: string) => {
   const desc = STYLES.find(([n]) => n === name)?.[1] ?? name
@@ -143,7 +51,7 @@ export default function Home() {
   const scrRef = useRef<HTMLElement>(null)
   // 돌리는 중에 다른 탭으로 가면 타이머를 멈추고 바로 추천 코디에 맞춰 둔다 (나간 뒤에도 emit()이 계속 불리지 않게)
   useEffect(() => () => finishSpin(), []) // finishSpin은 돌릴 때마다 바뀌므로 나가는 시점의 것을 부름
-  // 홈이 처음 그려질 때 위치 권한을 저절로 확인한다 (앱을 켠 동안 한 번만, autoLocate 설명 참고)
+  // 앱에 들어와 홈이 처음 그려질 때 위치 권한을 저절로 확인하고 지역·날씨를 맞춘다 (앱을 켤 때마다 한 번, locate.tsx의 autoLocate)
   useEffect(() => { void autoLocate() }, [])
   // 스타일 목록(위로 펼쳐지는 창)이 열려 있는지. 열려 있는 동안 Esc로 닫는다. 화면을 나가면 컴포넌트와 함께 사라져 닫힌 채로 돌아온다
   const [styleOpen, setStyleOpen] = useState(false)
@@ -159,8 +67,8 @@ export default function Home() {
   const ps = wearList(c), m = matchText(ps)
   const tr = same ? TRENDS.find((t) => t.k === o.ref) : TRENDS.find((t) => t.up && ps.some((it) => it.tags.includes(t.k)))
   const rec = ps.filter(isPast), hidden = S.fresh ? S.items.filter(isPast).length : 0
-  const layers = EXTRA.filter((k) => c[k]).length, okN = layersFor(TEMP)
-  const wx = `지금 ${TEMP}°라 상의 위로 ${okN}겹까지 겹쳐 입기 좋아요${layers > okN ? ` (지금 ${layers}겹)` : ''}`
+  const layers = EXTRA.filter((k) => c[k]).length, okN = layersFor(temp())
+  const wx = `지금 ${temp()}°라 상의 위로 ${okN}겹까지 겹쳐 입기 좋아요${layers > okN ? ` (지금 ${layers}겹)` : ''}`
   const note = [rec.length ? wornNote(rec[0]) : hidden ? `최근 ${S.RECENT}일 안에 입은 옷 ${hidden}벌은 빼고 보여드려요` : '', wx].filter(Boolean).join(' · ')
   const isChosen = S.chosenKey === comboKey(c)
   const next = EXTRA.find((k) => !S.on[k] && L[k].length)
@@ -194,12 +102,11 @@ export default function Home() {
     <section className="screen on" id="s-home" ref={scrRef}>
       <div id="h-fold" className="pad">
         <div className="hhead">
-          <div className={`h1row ${isAvatar ? '' : 'hloc-row'}`}>
+          <div className="h1row">
             {isAvatar ? <h1>My <i>Avatar</i></h1> : <h1>Today’s <i>Look</i></h1>}
             {/* 아바타 보기에서는 '닫기'로 사진 보기로 돌아간다 */}
             {isAvatar && <button className="link" onClick={() => setView('rows')}>닫기</button>}
-            {/* 위치: 작고 누운 얇은 글씨 + 밑줄(밑줄이 있어야 눌러서 바꿀 수 있다는 걸 알아차린다). 누르면 위치 권한을 한 번 묻고 도시를 바꾼다 */}
-            {!isAvatar && <button className="hloc" aria-label={`현재 위치 ${place}, 눌러서 내 위치로 바꾸기`} onClick={locatePlace}>in {place}</button>}
+            {/* 제목 옆 위치('in Seoul')는 없앴다. 지역은 위쪽 날씨 칸이 맡는다 (locate.tsx) */}
             {/* 추천 방식 표시('요즘 유행대로'): 화면에서 잠시 숨김 (11/27). 설정의 추천 방식 줄과 함께 숨겼다
             {!isAvatar && <span className="hmode">{S.pref.mode === 'taste' ? '내 취향대로' : '요즘 유행대로'}</span>} */}
           </div>

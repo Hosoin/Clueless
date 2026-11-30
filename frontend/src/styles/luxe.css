@@ -417,9 +417,8 @@ nav button:nth-child(3)::after{display:none}
 .cam .bar2{padding-bottom:calc(40px + env(safe-area-inset-bottom, 0px))}
 .cam .msg{top:calc(64px + env(safe-area-inset-top, 0px))}
 
-/* 제목 옆 위치('in Seoul'): 작고 누운(이탤릭) 얇은 글씨 + 밑줄. 밑줄이 있어야 눌러서 바꿀 수 있다는 걸 알아차린다 */
-.hloc{margin:-8px -6px;padding:8px 6px;border:none;background:none;font-family:var(--serif);font-style:italic;font-weight:400;font-size:15px;letter-spacing:.01em;color:var(--muted);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;cursor:pointer;white-space:nowrap}
 /* 카드 바로 아래 [이 코디로 입을래요][아바타로 보기]: 카드와 떨어뜨린다 */
 .lookcard + .hdock2{margin-top:14px}
-/* 사진 보기에서는 위치를 제목 바로 옆(오른쪽 끝이 아니라)에 두고, 제목 글자 아래선(baseline)에 맞춘다 (11/30 피드백) */
-.h1row.hloc-row{justify-content:flex-start;align-items:baseline;gap:12px}
+/* 위쪽 날씨 칸의 '위치 켜기'(지역을 모를 때, Layout.tsx): 날씨 글자와 같은 크기에 밑줄을 넣어 눌러 볼 수 있다는 걸 알린다.
+   글자는 작아도 누르는 자리는 위아래로 넓힌다 (폰에서 누르기 쉽게) */
+.top .wloc{border:none;background:none;margin:-10px 0;padding:10px 0;font:inherit;font-size:10px;letter-spacing:.18em;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer;white-space:nowrap}
