@@ -15,6 +15,10 @@ body{background:var(--frame)}
 @media (max-width:500px){body{background:var(--ivory)}}
 /* 문서 자체는 끌어도 늘어나지 않게 한다. 스크롤은 화면(.screen, 이미 overscroll-behavior:contain) 안에서만 일어난다 */
 html,body{overscroll-behavior:none}
+/* 모바일 홈 화면 앱(독립 실행)에서 하단 탭 아래가 비던 문제: .phone을 html 높이(100%)에 맡기지 않고 화면 전체(top·bottom 0)에 고정한다.
+   독립 실행에서는 웹 화면이 상태 표시줄 바로 아래에서 시작해 화면 맨 아래까지 이어지는데(iPhone 17 Pro 실측: screen 874, innerHeight 812, 100vh 874·100dvh 812,
+   안전 영역 위 0·아래 34), 100%로 높이를 정하면 하단 탭이 화면 맨 아래에 닿지 못하고 그 아래가 비었다. 고정하면 웹 화면을 정확히 채운다 */
+@media (max-width:500px){.phone{position:fixed;top:0;right:0;bottom:0;left:0;width:auto;height:auto}}
 .phone{background:var(--ivory);box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 10px #0c0c0c,0 0 0 11px #2a2a2a}
 
 /* 위: 날짜 · 가운데 워드마크 · 날씨
