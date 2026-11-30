@@ -30,7 +30,7 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 
 | 서비스 | 포트 | 담당 (BE 문서 기준) | 지금 있는 API | 다음 |
 | --- | --- | --- | --- | --- |
-| `closet-service` | 8081 | 옷장·의류 관련 API, 로그인·사용자 | `GET /test` (UTF-8 일반 텍스트), `GET /oauth2/authorization/google`, `GET /api/auth/me`, `POST /api/auth/logout` ([4장](#4-로그인과-인증-세션-쿠키)). 옷: `POST /api/closet/analyze`(multipart `image` 파일 1개), `POST /api/closet/items/{id}/confirm`, `PATCH /api/closet/items/{id}`, `GET /api/closet/preview?id=` ([5장](#5-이미지와-파일)). `GET /api/closet/items`(목록), `GET /api/closet/items/{id}`(상세), `DELETE /api/closet/items/{id}`(숨김 삭제). 목록·상세는 개발 서버에서 확인됨, 삭제는 로컬에서만 확인됨(개발 서버 미확인). 프론트는 옷장 화면에 연결함(`getItems`·`getItem`·`deleteItem`) | 삭제의 개발 서버 확인 (`backend/docs/FE_API_HANDOFF.md` 9~11장) |
+| `closet-service` | 8081 | 옷장·의류 관련 API, 로그인·사용자 | `GET /test` (UTF-8 일반 텍스트), `GET /oauth2/authorization/google`, `GET /api/auth/me`, `PATCH /api/auth/me`, `POST /api/auth/logout` ([4장](#4-로그인과-인증-세션-쿠키)). 옷: `POST /api/closet/analyze`(multipart `image` 파일 1개), `POST /api/closet/items/{id}/confirm`, `PATCH /api/closet/items/{id}`, `GET /api/closet/preview?id=` ([5장](#5-이미지와-파일)). `GET /api/closet/items`(목록), `GET /api/closet/items/{id}`(상세), `DELETE /api/closet/items/{id}`(숨김 삭제). 목록·상세는 개발 서버에서 확인됨, 삭제는 로컬에서만 확인됨(개발 서버 미확인). 프론트는 옷장 화면(`getItems`·`getItem`·`deleteItem`·`updateItem`)과 옷 등록(`analyzeItemPhoto`·`createItem`)에 연결함 | 삭제의 개발 서버 확인 (`backend/docs/FE_API_HANDOFF.md` 9~11장) |
 | `recommendation-service` | 8082 | 추천 관련 API | `GET /test` (UTF-8 일반 텍스트) | 업무 API 계약 미확정 |
 
 - 서비스가 **둘로 나뉘어 있고 포트가 다릅니다.** 게이트웨이(하나의 주소로 합쳐 주는 곳)가 BE 문서에 없으므로, 프론트는 서비스마다 주소를 따로 가진다고 가정합니다. 게이트웨이가 생기면 주소 환경 변수 하나로 합칩니다.
@@ -51,7 +51,8 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 | 커뮤니티 글 (`Post`), 댓글 (`Comment`) | `Post`, `Comment` | 서비스 없음 | 담당 미정 | 가짜 데이터 |
 | 로그인, 내 정보 | (`S.me`, `S.loggedIn`) | `closet-service` | Google 로그인·내 정보·로그아웃은 구현됨 ([4장](#4-로그인과-인증-세션-쿠키)). 카카오·Apple은 BE에 없음 | Google 버튼만 실제 로그인, 그 밖은 가짜 로그인 |
 | 유행 (`Trend`) | `Trend` | 미정 | 담당 미정 | 가짜 데이터 |
-| 내 지역 (`S.region`, 첫 설정) | (`S.region`) | 카카오 지도 (BE 아님) | 연결됨: 브라우저 위치 → 카카오 지도 JavaScript SDK로 시/도·시/군/구 이름 (`api/region.ts`의 `fetchRegion`). 서버에 저장하지 않음. 실제 동의는 브라우저·폰의 위치 권한 창에서 받고, 앱의 안내 창('허용')은 이유를 알리는 창일 뿐 | `VITE_KAKAO_JS_KEY`가 비었거나 `VITE_MOCK_REGION=true`면 위치 권한은 실제로 묻고 이름만 가짜 지역(서울특별시 마포구) |
+| 내 지역 (`S.region`: 첫 설정, 홈에 들어올 때, 위쪽 날씨 칸의 '위치 켜기') | (`S.region`) | 카카오 지도 (BE 아님) | 연결됨: 브라우저 위치 → 카카오 지도 JavaScript SDK로 시/도·시/군/구 이름 (`api/region.ts`의 `fetchRegion`, 흐름은 `locate.tsx`). 아직 서버에 저장하지 않음(나중에 BE로 보낼 값, 날씨 요청에 씀). 실제 동의는 브라우저·폰의 위치 권한 창에서 받고, 앱의 안내 창('허용')은 이유를 알리는 창일 뿐 | `VITE_KAKAO_JS_KEY`가 비었거나 `VITE_MOCK_REGION=true`면 위치 권한은 실제로 묻고 이름만 가짜 지역(서울특별시 마포구) |
+| 오늘 날씨 (`S.weather`: 위쪽 날씨 칸, 홈 겹쳐 입기 문구) | (`S.weather`) | 미정 (BE 예정) | 자리만 만듦: `api/weather.ts`의 `fetchWeather(지역)`. 지역(`S.region`)이 정해지면 부름. BE 명세 전이라 fetch 코드 없음 (BE 확인 필요 27번) | 늘 가짜 날씨 (지역마다 조금씩 다른 값). 지역을 모르면 처음 값(4°/12°, 맑음)이고 날씨 칸에는 '위치 켜기' |
 
 이 표는 API가 연결될 때마다 `API 연결`과 `지금 데이터` 칸을 고칩니다.
 
@@ -111,7 +112,7 @@ src/api/
 ├─ outfits.ts         추천 코디 요청 (recommendation-service)
 ├─ history.ts         입은 기록·계획·저장한 코디 (담당 서비스 미정, 지금은 가짜 데이터만)
 ├─ posts.ts           커뮤니티 글·댓글 (담당 서비스 미정, 지금은 가짜 데이터만)
-└─ auth.ts            로그인 확인(`/api/auth/me`), Google 로그인 시작, 로그아웃 (세션 쿠키 방식, [4장](#4-로그인과-인증-세션-쿠키))
+└─ auth.ts            로그인 확인(`/api/auth/me`), 내 정보 저장(`PATCH /api/auth/me`), Google 로그인 시작, 로그아웃 (세션 쿠키 방식, [4장](#4-로그인과-인증-세션-쿠키))
 ```
 
 - 파일은 화면이 아니라 **데이터 종류**로 나눕니다. 용어 사전의 `Item`, `Outfit`, `Hist`/`Plan`, `Post`와 맞춥니다.
@@ -242,12 +243,13 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
 | 주소 (`closet-service`) | 메서드 | 하는 일 |
 | --- | --- | --- |
 | `/oauth2/authorization/google` | GET | Google 로그인 시작. 브라우저가 이 주소로 이동하면 BE가 Google 로그인 화면으로 보냅니다 (302) |
-| `/api/auth/me` | GET | 로그인한 사용자 정보. 200이면 `{ id, userName, nickName, email }`(`id`는 문자열), 로그인 안 됐으면 401. 200 응답의 **헤더에 CSRF 토큰**(헤더 이름과 값)이 같이 옵니다 |
+| `/api/auth/me` | GET | 로그인한 사용자 정보. 200이면 `{ id, userName, nickName, email, preferredStyles }`(`id`는 문자열, `preferredStyles`는 고른 스타일 배열이고 안 골랐으면 `[]`), 로그인 안 됐으면 401. 200 응답의 **헤더에 CSRF 토큰**(헤더 이름과 값)이 같이 옵니다 |
+| `/api/auth/me` | PATCH | 내 정보 부분 수정. `{ nickName?, preferredStyles? }`(닉네임 2~12자, 스타일은 미니멀·캐주얼·클래식·페미닌·스트리트·스포티 중 0~3개). CSRF 토큰 필요. 204 (본문 없음), 값이 규칙에 안 맞으면 400. 첫 설정의 '시작하기'에서 씁니다(`api/auth.ts`의 `updateProfile`) |
 | `/api/auth/logout` | POST | 로그아웃. 204 (본문 없음) |
 | `/test` | GET | 로그인 없이 부를 수 있는 유일한 경로 |
 
 - 위 외의 모든 경로는 로그인이 필요하고, 로그인하지 않으면 로그인 화면으로 보내지 않고 **401**만 돌려줍니다.
-- Google 로그인에 성공하면 BE가 `FRONTEND_LOGIN_SUCCESS_URL`(로컬은 `http://localhost:5173/#`)의 `#` 뒤만 바꿔 돌려보냅니다(`backend/docs/AUTH_API.md` "FE 인증 복귀 계약"). **이번 로그인에서 계정을 새로 만든 신규 가입은 `#/onboard`, 기존 회원은 `#/`** 입니다. 판정 기준은 첫 설정 완료 여부가 아니라 "이번 로그인에서 계정을 생성했는지"라서, 첫 설정을 중간에 닫아도 다음 로그인부터는 홈으로 옵니다. 앱은 이 주소를 그대로 따릅니다(아래 앱 흐름). BE 기본값은 아직 `http://localhost:5173/home`이라, 로컬 BE를 켤 때는 이 환경 변수를 직접 줍니다(`#` 앞의 `/home`이 남으면 배포 nginx에서 404). BE 환경 변수 `FRONTEND_LOGIN_SUCCESS_URL`로 이 주소를 바꿀 수 있습니다(`application.yml`의 `closet.security.google.success-url`). 실패하면 화면 이동 없이 401입니다.
+- Google 로그인에 성공하면 BE가 `FRONTEND_LOGIN_SUCCESS_URL`(로컬은 `http://localhost:5173/#`)의 `#` 뒤만 바꿔 돌려보냅니다(`backend/docs/AUTH_API.md` "FE 인증 복귀 계약"). **이번 로그인에서 계정을 새로 만든 신규 가입은 `#/onboard`, 기존 회원은 `#/`** 입니다. 판정 기준은 첫 설정 완료 여부가 아니라 "이번 로그인에서 계정을 생성했는지"라서, 첫 설정을 저장하지 않고 나간 계정도 다음 로그인부터는 `#/`로 옵니다. 그래서 **앱은 첫 설정을 띄울지를 이 주소가 아니라 `/me`의 `preferredStyles`가 비었는지로 정합니다**(아래 앱 흐름). BE 기본값은 아직 `http://localhost:5173/home`이라, 로컬 BE를 켤 때는 이 환경 변수를 직접 줍니다(`#` 앞의 `/home`이 남으면 배포 nginx에서 404). BE 환경 변수 `FRONTEND_LOGIN_SUCCESS_URL`로 이 주소를 바꿀 수 있습니다(`application.yml`의 `closet.security.google.success-url`). 실패하면 화면 이동 없이 401입니다.
 - BE에 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` 환경 변수가 없으면 Google 로그인이 꺼져 있어 `/oauth2/authorization/google`이 동작하지 않습니다. 팀원 PC마다 확인합니다.
 - 카카오·Apple 로그인은 BE에 없습니다. 로그인 화면의 두 버튼은 계속 가짜 로그인입니다.
 
@@ -261,18 +263,18 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
        │         │     → Google 로그인 → BE가 앱을 다시 엶 → (맨 위로 돌아가 /me부터 다시)
        │         └─ [로그인 없이 둘러보기] → 게스트 (정책 미확정)
        └─ 200 → S에 사용자 정보 저장, S.loggedIn = true, CSRF 토큰 보관
-            ├─ 주소가 #/onboard (BE가 신규 가입으로 돌려보냄) → 첫 설정
-            ├─ 주소가 #/ (BE가 기존 회원으로 돌려보냄) → 홈
-            └─ 이미 로그인된 상태로 앱을 열었다 → 로그인 화면 주소였으면 홈으로, 다른 화면은 그대로
+            ├─ preferredStyles가 비었음 (첫 설정 전) → 어느 주소로 열렸든 첫 설정(#/onboard)
+            │     → [시작하기] PATCH /api/auth/me 로 닉네임·스타일 저장 → 성공하면 홈, 실패하면 첫 설정에 머물고 이유 표시
+            └─ preferredStyles가 있음 (첫 설정 마침) → 로그인 화면·첫 설정 주소였으면 홈으로, 다른 화면은 그대로
 ```
 
-- "로그인했는지"의 기준은 **항상 서버**입니다. `S.loggedIn`은 `/me` 결과를 반영하는 값이고, 새로고침하면 `/me`로 다시 정합니다. `localStorage`에 로그인 정보를 저장하지 않습니다. 첫 설정으로 보낼지도 앱이 따로 기억하지 않고 BE가 돌려보낸 주소(`#/onboard` 또는 `#/`)로 정합니다. (예전에 쓰던 `sessionStorage` 표시는 없앴습니다)
+- "로그인했는지"의 기준은 **항상 서버**입니다. `S.loggedIn`은 `/me` 결과를 반영하는 값이고, 새로고침하면 `/me`로 다시 정합니다. `localStorage`에 로그인 정보를 저장하지 않습니다. 첫 설정으로 보낼지도 앱이 따로 기억하지 않고 서버에 저장된 `preferredStyles`로 정합니다. (예전에 쓰던 `sessionStorage` 표시는 없앴습니다)
 - Google 로그인은 `fetch`가 아니라 **브라우저 화면 이동**(`window.location.href = ...`)으로 시작합니다. Google 화면으로 갔다가 돌아오는 방식이라 `fetch`로는 동작하지 않습니다. 돌아올 때는 페이지가 새로 불러와져 `S`가 초기화되므로, 돌아온 뒤의 로그인 상태는 `/me`로 되찾습니다.
 - `/me`의 `userName`·`nickName`·`email`은 비어 있으면 `null`입니다(`api/auth.ts`의 `Me`). 화면의 닉네임은 `nickName` → `userName` → 빈칸 순서로 정합니다. 가짜 데이터의 닉네임('옷장탐험가')을 남기지 않습니다.
 - 로그인 API(`/me`, 로그아웃)는 **10초**가 지나도 응답이 없으면 끊습니다(`closetFetch`의 `timeoutMs`). 앱을 켤 때 `/me`가 시간 초과·연결 실패·5xx이면 로그인 화면으로 보내되, 401과 달리 [3장](#화면에-보여-주기)의 문구(`'서버에 연결할 수 없어요'`, `'잠시 후 다시 시도해 주세요'`)를 `toast`로 띄웁니다(`api/error.ts`의 `errorText`).
 - Google 로그인 시작 주소는 API 주소와 따로 정합니다(`VITE_CLOSET_LOGIN_URL`, [1장](#환경-변수-키)). API는 같은 출처의 `/api` 프록시로 부르더라도, 로그인은 브라우저가 백엔드 주소로 직접 이동해야 하기 때문입니다. Google이 돌려주는 콜백(`/login/oauth2/code/google`)은 BE가 처리하고, 프론트는 code·state를 다루지 않습니다.
 - `/me`의 응답이 오기 전에는 로그인 화면이나 홈을 그리지 않고 로딩 화면을 보여 줍니다. (`Layout.tsx`가 처음에 무조건 `/login`으로 보내던 부분은 이 흐름으로 바뀌었습니다)
-- 신규 가입인지는 `/me` 응답이 아니라 BE가 돌려보낸 주소로 압니다(`/me`의 키는 여전히 `id`, `userName`, `nickName`, `email` 네 개). `#/onboard` 주소를 새로고침하거나 직접 열어도 로그인되어 있으면 첫 설정이 다시 뜹니다(첫 설정을 마치기 전이면 이어서 하면 됨). 첫 설정 결과를 서버에 저장하는 연결은 아직 하지 않았습니다.
+- 첫 설정을 마쳤는지는 `/me`의 `preferredStyles`로 압니다. 비어 있으면 첫 설정 전이라 `#/`·`#/closet` 등 어느 주소로 열려도 `#/onboard`로 보냅니다. BE가 돌려보낸 주소(`#/onboard`·`#/`)는 '이번에 계정을 만들었는지'만 알려 줘서, 첫 가입 때 저장하지 않고 나간 계정을 놓쳤기 때문입니다. 첫 설정의 '시작하기'는 닉네임·스타일을 `PATCH /api/auth/me`로 먼저 저장하고(`updateProfile`, CSRF 토큰이 없거나 403이면 `/me`로 새로 받아 한 번만 다시 보냄), 성공해야 홈으로 갑니다. 첫 설정은 스타일을 1개 이상 골라야 넘어가므로 저장 뒤에는 `preferredStyles`가 비지 않습니다. 내 지역은 서버에 저장하지 않습니다. 서버 스타일은 `S.pref.styles`에도 넣습니다.
 
 ### 요청에 붙는 것 (`client.ts`)
 
@@ -438,10 +440,11 @@ BE에 정해 달라고 할 항목입니다. 정해지면 "정해진 내용" 칸�
 | 15 | 이미지 업로드 크기·형식 제한(예: 몇 MB, JPEG·PNG), 서버가 주는 이미지 주소가 전체 주소인지, 공개 주소인지 만료되는 주소인지 (업로드 방식은 **서버를 거치는 `multipart`로 결정**) | 사진은 올리기 전에 줄여서 보냄. 주소는 전체 주소 | multipart `image` 파일 1개, JPEG·PNG·WebP, 최대 10 MiB. 분석 직후 `previewImg`는 5분 유효 SAS 주소, 확정한 옷 사진은 `GET /api/closet/preview?id=`(이미지 자체, 세션 쿠키 필요) |
 | 21 | 사진 분석 요청이 한 번에 응답하는지, 접수 후 결과를 따로 조회하는지. 응답 시간이 얼마나 걸리는지 | 한 번에 응답. 오래 걸리면 접수 후 조회 | 한 번에 응답(200). BE는 ML을 최대 10초 기다리고, 넘으면 504 |
 | 22 | 분석만 하고 저장하지 않은 사진(취소·실패)을 Blob에서 정리하는 방법 | BE가 일정 시간 뒤 정리 | |
-| 23 | Google 로그인 성공 후 돌아올 주소 | 주소를 설정값으로 빼고, 중립 주소(`#/`)로 돌려보냄. 첫 설정 여부는 프론트가 판단 | BE 환경 변수 `FRONTEND_LOGIN_SUCCESS_URL`로 설정하고, BE가 `#` 뒤를 신규 가입은 `#/onboard`, 기존 회원은 `#/`로 바꿔 보냄(#68). 프론트는 이 주소를 따름. 기본값은 아직 `http://localhost:5173/home`, 배포에 쓸 값은 미정 |
-| 24 | `/api/auth/me` 응답에 첫 설정 완료 여부를 넣을 수 있는지 (지금은 `id`, `userName`, `nickName`, `email`만 있음) | `onboarded` 같은 값을 추가 | 추가하지 않고, 신규 가입 여부를 복귀 주소(`#/onboard`)로 알려 주기로 함(23번) |
+| 23 | Google 로그인 성공 후 돌아올 주소 | 주소를 설정값으로 빼고, 중립 주소(`#/`)로 돌려보냄. 첫 설정 여부는 프론트가 판단 | BE 환경 변수 `FRONTEND_LOGIN_SUCCESS_URL`로 설정하고, BE가 `#` 뒤를 신규 가입은 `#/onboard`, 기존 회원은 `#/`로 바꿔 보냄(#68). 프론트는 첫 설정 여부를 이 주소가 아니라 `/me`의 `preferredStyles`로 정함(24번). 기본값은 아직 `http://localhost:5173/home`, 배포에 쓸 값은 미정 |
+| 24 | `/api/auth/me` 응답에 첫 설정 완료 여부를 넣을 수 있는지 (지금은 `id`, `userName`, `nickName`, `email`만 있음) | `onboarded` 같은 값을 추가 | `onboarded`는 추가하지 않고 `preferredStyles`가 생김(#68). 프론트는 이 값이 비었으면 첫 설정 전으로 봄. 첫 설정 결과는 `PATCH /api/auth/me`로 저장 |
 | 25 | CSRF 정책: 토큰 헤더를 어떻게 읽는지(CORS에서 응답 헤더 노출 필요), 값을 바꾸는 모든 요청에 필요한지 | `/me`가 준 토큰을 모든 POST·PUT·DELETE에 보냄 | `/me` 응답 헤더 `X-CSRF-TOKEN` 값을 같은 이름의 요청 헤더로, 모든 POST·PATCH·DELETE(로그아웃 포함)에 보냄. 없거나 틀리면 403. 로컬 CORS는 `http://localhost:5173`에 이 헤더를 노출 |
 | 26 | 로그인하지 않은 사용자(`로그인 없이 둘러보기`)가 부를 수 있는 API 범위. 지금은 `/test` 외 모두 401 | 게스트는 가짜 데이터로 처리 | |
+| 27 | 지역 날씨 API와 지역을 보내는 모양. 시/도·시/군/구 이름(`서울특별시`, `마포구`)으로 보낼지 행정구역 코드로 보낼지, 지역을 회원 정보로 저장할지 | 이름으로 보내고 `{ now, low, high, sky }`(°C 정수, 하늘 상태 한국어)로 받음. 프론트는 `api/weather.ts`의 `fetchWeather` 안만 바꿈 | |
 | 16 | 저장한 코디(`Saved`), 입은 기록(`Hist`), 입을 계획(`Plan`)은 어느 서비스가 맡는지 | `closet-service` | |
 | 17 | 커뮤니티(글, 댓글, 좋아요, 팔로우), 유행(`Trend`) 데이터를 맡을 서비스가 있는지, 있다면 언제인지 | 일정이 없으면 계속 가짜 데이터 | |
 | 18 | 추천 응답의 모양 (`Outfit`: 옷 id 5칸 + 이유 문구 그대로 줄 수 있는지) | `types.ts`의 `Outfit` | |

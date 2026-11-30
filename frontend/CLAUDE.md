@@ -69,7 +69,8 @@
 | 글 | `Post` | 커뮤니티에 올린 코디 글 |
 | 따라 입기 | `setCombo` | 커뮤니티 글의 옷 조합을 홈 화면 줄에 맞춤 |
 | 첫 설정 | `Onboard`, `S.ob` | 추천 방식(유행·취향), 스타일, 내 지역, 닉네임 고르기 |
-| 내 지역 | `S.region`, `fetchRegion`, `regionLabel` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음 |
+| 내 지역 | `S.region`, `fetchRegion`, `regionLabel` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음. 정하는 흐름은 `locate.tsx` |
+| 오늘 날씨 | `S.weather`, `fetchWeather`, `temp()` | 내 지역의 날씨(지금·최저·최고 기온, 하늘). 위쪽 날씨 칸과 겹쳐 입기 문구가 읽음. BE API 전까지 가짜 (`api/weather.ts`) |
 
 ## 재사용할 것
 
@@ -88,6 +89,7 @@
 | | `wearToday`, `saveLook`, `deleteItem` | 입기, 코디 저장, 옷 삭제 (연결된 기록까지 정리) |
 | `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창 |
 | | `askPermission` | 사진·카메라·위치 접근 권한 묻기 |
+| `src/locate.tsx` | `autoLocate`, `locateFromWeather`, `applyRegion` | 위치 권한을 묻고 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기', 첫 설정) |
 | | `showIn` | 화면 안에서만 스크롤해 요소를 가운데로 |
 | `src/nav.ts` | `go`, `toLogin`, `openPost` | 창 안의 버튼 등 컴포넌트 밖에서 화면 이동 |
 | `src/components/` | `Ph`, `lightbox` (`lightbox.tsx`) | 옷 사진 칸, 사진 크게 보기 |

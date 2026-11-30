@@ -1,5 +1,6 @@
 // 로그인 확인·Google 로그인·로그아웃 (closet-service의 AuthController 기준, BE의 FE 연동 요약 1~4장).
 //  - GET  /api/auth/me          로그인했으면 200 + 사용자 정보 + CSRF 토큰 헤더(X-CSRF-TOKEN), 아니면 401
+//  - PATCH /api/auth/me        내 정보 부분 수정(닉네임·좋아하는 스타일). 첫 설정을 마칠 때 쓴다. CSRF 토큰 필요, 성공하면 204
 //  - POST /api/auth/logout      로그아웃. 같은 세션의 CSRF 토큰이 필요하고, 없거나 틀리면 403. 성공하면 204(본문 없음)
 //  - GET  /oauth2/authorization/google   Google 로그인 시작 (fetch가 아니라 브라우저 화면 이동으로 부른다)
 import { ApiError } from './error'
@@ -8,8 +9,10 @@ import { CLOSET_URL, clearCsrf, closetFetch, hasCsrf, setCsrf } from './client'
 /** 로그인 API의 시간 제한(밀리초). 백엔드가 응답하지 않아도 10초 안에 로그인 화면으로 넘어간다 (API_CONVENTION "BE 확인 필요" 20번) */
 const AUTH_TIMEOUT_MS = 10_000
 
-/** /api/auth/me가 주는 사용자 정보. id는 문자열이고, 나머지 셋은 비어 있으면 null이다 (Google이 이름·이메일을 안 줄 수 있음) */
-export type Me = { id: string; userName: string | null; nickName: string | null; email: string | null }
+/** /api/auth/me가 주는 사용자 정보. id는 문자열이고, 이름·닉네임·이메일은 비어 있으면 null이다 (Google이 이름·이메일을 안 줄 수 있음).
+ *  preferredStyles는 첫 설정에서 고른 좋아하는 스타일(0~3개)이고, 고르지 않았으면 빈 배열이다.
+ *  비어 있으면 첫 설정을 아직 마치지 않은 것으로 보고 첫 설정 화면으로 보낸다 (Layout.tsx) */
+export type Me = { id: string; userName: string | null; nickName: string | null; email: string | null; preferredStyles: string[] }
 
 /**
  * Google 로그인 시작 주소. fetch가 아니라 화면 이동으로 부르므로 브라우저가 직접 갈 수 있는 백엔드 전체 주소여야 한다.
@@ -24,7 +27,9 @@ export const GOOGLE_LOGIN_URL = `${import.meta.env.VITE_CLOSET_LOGIN_URL || CLOS
    백엔드는 FRONTEND_LOGIN_SUCCESS_URL에서 # 뒤만 바꿔 보낸다.
    - 이번 로그인에서 계정을 새로 만든 회원(신규 가입) → #/onboard (첫 설정)
    - 이미 있던 계정(기존 회원) → #/ (홈)
-   그래서 첫 설정으로 보낼지는 앱이 따로 기억하지 않고, 앱이 열린 주소를 그대로 따른다 (Layout.tsx).
+   다만 첫 설정으로 보낼지는 이 주소가 아니라 /me의 preferredStyles가 비었는지로 정한다 (Layout.tsx).
+   주소는 '이번 로그인에서 계정을 만들었는지'만 알려 줘서, 첫 가입 때 첫 설정을 저장하지 않고 나간 계정은
+   다음 로그인부터 #/로 와서 첫 설정을 다시 할 기회가 없었다. 서버에 저장된 스타일이 없으면 주소와 상관없이 첫 설정으로 보낸다.
    (예전에는 Google 버튼을 누를 때 sessionStorage에 표시를 남겨 매번 첫 설정으로 보냈는데, 그러면 기존 회원도 첫 설정이 떴다) */
 
 /** 서버(Google) 로그인 세션이 있는지. /me가 200이면 true, 401이거나 로그아웃하면 false.
@@ -42,7 +47,39 @@ export async function fetchMe(): Promise<Me | null> {
   // 헤더 이름은 서버가 정하므로(지금은 X-CSRF-TOKEN) 이름에 csrf가 들어간 헤더를 찾아 이름과 값을 함께 보관한다
   res.headers.forEach((value, name) => { if (/csrf/i.test(name)) setCsrf(name, value) })
   serverSession = true
-  return (await res.json()) as Me
+  const me = (await res.json()) as Me
+  // preferredStyles가 없거나 배열이 아니면(예전 백엔드) 빈 배열로 본다. 그러면 첫 설정으로 보내 다시 고르게 한다
+  return { ...me, preferredStyles: Array.isArray(me.preferredStyles) ? me.preferredStyles : [] }
+}
+
+/** PATCH /api/auth/me에 보낼 값. 보낸 칸만 바뀌고 빠진 칸은 서버 값이 그대로 남는다.
+ *  nickName: 앞뒤 공백을 뺀 2~12자. preferredStyles: 미니멀·캐주얼·클래식·페미닌·스트리트·스포티 중 겹치지 않는 0~3개 (seed.ts의 STYLES와 같은 이름) */
+export type ProfilePatch = { nickName?: string; preferredStyles?: string[] }
+
+/** 내 정보 수정 요청을 한 번 보낸다. 상태 코드만 돌려주고 판단은 updateProfile()이 한다 (204는 본문이 없다) */
+const patchMe = async (patch: ProfilePatch) =>
+  (await closetFetch('/api/auth/me', { method: 'PATCH', body: JSON.stringify(patch), timeoutMs: AUTH_TIMEOUT_MS })).status
+
+/**
+ * 내 정보(닉네임·좋아하는 스타일)를 서버에 저장한다. 첫 설정의 '시작하기'에서 부른다. 실패하면 ApiError를 던진다.
+ * - 서버 로그인이 아니면(카카오·Apple 가짜 로그인, 로그인 없이 둘러보기) 서버에 보낼 곳이 없어 바로 끝난다.
+ * - CSRF 토큰이 없거나 403이면 /me로 토큰을 새로 받아 한 번만 다시 보낸다 (logout()과 같은 방식).
+ * - 401은 세션이 끝난 것이라 '다시 로그인해 주세요'로, 400은 값이 서버 규칙에 맞지 않는 것이라 따로 알린다.
+ */
+export async function updateProfile(patch: ProfilePatch): Promise<void> {
+  if (!serverSession) return
+  const expired = () => new ApiError(401, 'UNAUTHORIZED', '로그인이 끝났어요. 다시 로그인해 주세요')
+  if (!hasCsrf() && !(await fetchMe())) throw expired()
+  let status = await patchMe(patch)
+  if (status === 403) {
+    if (!(await fetchMe())) throw expired()
+    status = await patchMe(patch)
+  }
+  if (status === 204 || status === 200) return
+  if (status === 401) { serverSession = false; clearCsrf(); throw expired() }
+  if (status === 400) throw new ApiError(400, 'BAD_REQUEST', '저장할 수 없는 값이 있어요. 닉네임과 스타일을 확인해 주세요')
+  if (status === 403) throw new ApiError(403, 'CSRF', '저장하지 못했어요. 새로고침한 뒤 다시 해 주세요')
+  throw new ApiError(status, `HTTP_${status}`, '저장하지 못했어요')
 }
 
 /** 로그아웃 요청을 한 번 보낸다. 상태 코드만 돌려주고 판단은 logout()이 한다 (204는 본문이 없어 json()을 부르지 않는다) */
