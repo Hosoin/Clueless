@@ -64,9 +64,26 @@ const analyzeError = (status: number) => {
 }
 
 /**
+ * 분석이 502·503·504로 실패했을 때 백엔드 자체가 꺼져 있는지 확인한다. 꺼져 있으면 true.
+ * 개발 서버의 프록시(vite.config.ts)와 배포 nginx는 백엔드에 닿지 못해도 연결 실패 대신 502를 돌려준다.
+ * 그래서 502만 보면 'ML이 분석에 실패함'과 '백엔드가 꺼짐'을 구분할 수 없어, 백엔드가 꺼졌는데도
+ * '잠시 후 다시 시도해 주세요'가 뜨고 남은 사진도 한 장씩 계속 보냈다.
+ * 로그인 확인(/api/auth/me)은 ML을 부르지 않으므로, 이것까지 연결 실패·5xx면 백엔드가 꺼진 것으로 본다.
+ * /me가 응답하면(200이든 401이든) 백엔드는 살아 있으므로 원래 상태 코드의 안내를 그대로 쓴다
+ */
+async function isBackendDown(): Promise<boolean> {
+  try {
+    await fetchMe()
+    return false
+  } catch (e) {
+    return e instanceof ApiError && (e.status === 0 || e.status >= 500)
+  }
+}
+
+/**
  * 분석 실패를 사용자가 할 수 있는 일로 나눈 것. 화면은 이 값으로 버튼을 고른다 (상태 코드를 화면에서 직접 보지 않게)
  * - retry: 다시 보내면 될 수도 있음 (400, 403, 502·503·504, 잘못된 응답, 그 밖의 오류) → '다시 시도'
- * - offline: 서버에 닿지 못했거나 시간 초과 (status 0). 남은 사진도 같은 결과일 가능성이 커서 화면이 분석을 멈춘다 → '모두 다시 시도'
+ * - offline: 서버에 닿지 못했거나 시간 초과, 또는 백엔드가 꺼져 프록시가 502를 줌 (모두 status 0). 남은 사진도 같은 결과일 가능성이 커서 화면이 분석을 멈춘다 → '모두 다시 시도'
  * - replace: 같은 사진으로는 다시 보내도 안 됨 (413 너무 큼, 415 형식, 422 옷을 알아보지 못함) → '다시 찍기'·'목록에서 빼기'
  * - login: 로그인 세션이 없음 (401). 남은 사진도 모두 실패하므로 화면이 분석을 멈춘다 → '로그인하기'
  */
@@ -144,6 +161,7 @@ function toAnalysis(raw: AnalyzeResponse): ItemPhotoAnalysis {
  *   - 403(CSRF 토큰 없음·틀림)이면 /api/auth/me로 토큰을 새로 받아 한 번만 다시 보낸다 (logout과 같은 방식).
  *     /me가 로그인 안 됨이면 401로 알린다
  *   - 서버에 닿지 못하거나 20초 안에 응답이 없으면 closetFetch가 ApiError(status 0)를 던진다
+ *   - 502·503·504인데 로그인 확인(/me)도 연결 실패·5xx면 백엔드가 꺼진 것이라 ApiError(status 0)로 바꿔 던진다 (isBackendDown)
  */
 export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
   if (!ANALYZE_TYPES.includes(file.type)) throw analyzeError(415)
@@ -167,7 +185,14 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
     if (!(await fetchMe())) throw analyzeError(401) // 토큰을 받으러 갔더니 로그인이 풀려 있음
     res = await send()
   }
-  if (!res.ok) throw analyzeError(res.status)
+  if (!res.ok) {
+    // 백엔드가 꺼져서 프록시가 준 502 등이면 '서버에 연결할 수 없어요'(status 0)로 알린다.
+    // status 0이면 화면이 남은 사진 분석을 멈추고 '모두 다시 시도'를 보여 준다 (analyzeFailKind의 offline)
+    if (res.status >= 502 && res.status <= 504 && await isBackendDown()) {
+      throw new ApiError(0, 'NETWORK_ERROR', '서버에 연결할 수 없어요')
+    }
+    throw analyzeError(res.status)
+  }
 
   let raw: unknown
   try { raw = await res.json() } catch { raw = null } // 본문이 JSON이 아니면 아래에서 502로 처리
