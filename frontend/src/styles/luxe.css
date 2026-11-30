@@ -30,9 +30,10 @@ html,body{overscroll-behavior:none}
 .logo{font-family:var(--serif);font-size:19px;font-weight:500;letter-spacing:.42em;padding-left:.42em;line-height:1.2;color:var(--ink);text-shadow:none;text-transform:uppercase}
 
 /* 아래 탭: 화면 위에 떠 있다가 아래로 스크롤하면 내려가며 숨음
-   아이폰 홈바 영역(safe-area-inset-bottom)만큼 아래 여백을 더해 탭이 홈바에 가리지 않게 한다.
-   탭 높이는 Layout이 재서 --navh로 넘기므로, 화면 아래 여백도 이 높이에 맞춰 함께 늘어난다 */
-nav{position:absolute;left:0;right:0;bottom:0;z-index:20;padding:9px 10px calc(24px + env(safe-area-inset-bottom, 0px));background:rgba(251,250,248,.96);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-top:1px solid var(--line);transition:transform .28s ease}
+   글자 아래 여백은 기기와 상관없이 24px로 같다. 예전에는 아이폰 홈바 영역(safe-area-inset-bottom, 34px)을 더해서 폰에서만 탭 아래가 훨씬 비어 보였다
+   (글자 아래가 데스크톱 약 33pt, 아이폰 약 68pt). 홈바 선은 화면 바닥에서 약 8~13pt에 있어 글자(바닥에서 24px 위)와 겹치지 않는다.
+   탭 높이는 Layout이 재서 --navh로 넘기므로, 화면 아래 여백도 이 높이에 맞춰 함께 줄어든다 */
+nav{position:absolute;left:0;right:0;bottom:0;z-index:20;padding:9px 10px 24px;background:rgba(251,250,248,.96);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-top:1px solid var(--line);transition:transform .28s ease}
 nav.hide{transform:translateY(100%)}
 @media (prefers-reduced-motion:reduce){nav{transition:none}}
 nav button{min-height:0;gap:5px;font-size:10px;font-weight:400;letter-spacing:.06em;color:#9A958F}
