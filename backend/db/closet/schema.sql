@@ -41,4 +41,19 @@ CREATE TABLE public.closet_items (
 
 CREATE INDEX closet_items_user_id_idx ON public.closet_items (user_id);
 
+CREATE TABLE public.outfit_recs (
+    request_id uuid PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES public.user_info(id),
+    style text,
+    recommended_at timestamptz NOT NULL DEFAULT now(),
+    selected_yn char(1) NOT NULL DEFAULT 'N'
+        CONSTRAINT outfit_recs_selected_yn_chk CHECK (selected_yn IN ('Y', 'N'))
+);
+
+CREATE TABLE public.outfit_recs_items (
+    request_id uuid NOT NULL REFERENCES public.outfit_recs(request_id),
+    closet_item_id bigint NOT NULL REFERENCES public.closet_items(id),
+    PRIMARY KEY (request_id, closet_item_id)
+);
+
 COMMIT;
