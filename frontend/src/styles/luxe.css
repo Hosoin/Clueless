@@ -15,6 +15,10 @@ body{background:var(--frame)}
 @media (max-width:500px){body{background:var(--ivory)}}
 /* 문서 자체는 끌어도 늘어나지 않게 한다. 스크롤은 화면(.screen, 이미 overscroll-behavior:contain) 안에서만 일어난다 */
 html,body{overscroll-behavior:none}
+/* 모바일 홈 화면 앱(독립 실행)에서 하단 탭 아래가 비던 문제: .phone을 html 높이(100%)에 맡기지 않고 화면 전체(top·bottom 0)에 고정한다.
+   독립 실행에서는 웹 화면이 상태 표시줄 바로 아래에서 시작해 화면 맨 아래까지 이어지는데(iPhone 17 Pro 실측: screen 874, innerHeight 812, 100vh 874·100dvh 812,
+   안전 영역 위 0·아래 34), 100%로 높이를 정하면 하단 탭이 화면 맨 아래에 닿지 못하고 그 아래가 비었다. 고정하면 웹 화면을 정확히 채운다 */
+@media (max-width:500px){.phone{position:fixed;top:0;right:0;bottom:0;left:0;width:auto;height:auto}}
 .phone{background:var(--ivory);box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 10px #0c0c0c,0 0 0 11px #2a2a2a}
 
 /* 위: 날짜 · 가운데 워드마크 · 날씨
@@ -141,11 +145,14 @@ h1 i{font-style:italic}
 /* 아래로 내려 탭이 숨으면(nav.hide) 버튼 줄도 탭 자리까지 내려온다(위 여백만큼 음수). 탭이 없으니 아래 안전 영역(노치)만큼 띄운다 */
 #app:has(nav.hide) .hdock3{bottom:calc(var(--navh) * -1);padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
 @media (prefers-reduced-motion:reduce){.hdock3{transition:none}}
-/* 커뮤니티 글 보기의 '내 옷으로 따라 입기' 줄(.stick, 기본 모양은 proto.css): 홈의 .hdock3처럼 아래로 내려 탭이 숨으면(nav.hide) 줄도 탭 자리까지 내려온다.
-   기본은 bottom:-24px로 탭 바로 위에 붙는데, 탭이 숨어도 그대로 있으면 탭이 있던 자리(--navh)가 빈 채로 뒷화면(댓글)이 줄 아래로 비쳐 보였다.
-   그래서 탭 높이(--navh)만큼 더 내리고, 탭이 없으니 아래 안전 영역(노치)만큼 띄운다. 탭이 오르내리는 속도(.28s)에 맞춰 같이 움직인다 */
-.stick{transition:bottom .28s ease}
-#app:has(nav.hide) .stick{bottom:calc(-24px - var(--navh));padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px))}
+/* 커뮤니티 글 보기의 '내 옷으로 따라 입기' 줄(.stick, 기본 모양은 proto.css): 아래로 내려 탭이 숨으면(nav.hide) 줄도 탭 자리까지 내려온다.
+   탭이 숨어도 줄이 그대로 있으면 탭이 있던 자리(--navh)가 빈 채로 뒷화면(댓글)이 줄 아래로 비쳐 보였다.
+   줄은 sticky라서 bottom 값을 바꾸는 방식으로는 탭과 같이 움직이지 못했다: 스크롤이 끝에 가까우면 줄이 자기 영역 아래로 더 내려가지 못하고,
+   탭(transform으로 움직임)과 속도가 어긋나서 빠르게 내릴 때 둘 사이가 벌어져 댓글이 비쳤다.
+   그래서 탭과 똑같이 transform으로 탭 높이(--navh)만큼 내려, 같은 시간(.28s)·같은 속도로 늘 함께 움직이게 한다.
+   (transform은 sticky 영역의 제한을 받지 않는다. 줄은 탭 높이만큼 내려오면 화면 맨 아래에 닿는다) */
+.stick{transition:transform .28s ease}
+#app:has(nav.hide) .stick{transform:translateY(var(--navh))}
 @media (prefers-reduced-motion:reduce){.stick{transition:none}}
 /* 두 버튼은 폭이 반반(둘 다 flex:1, 11/30 피드백). 색은 [스타일 추천]이 흰 바탕, [다음 추천 코디]가 먹색 */
 .hdock3 .stylebtn{flex:1;min-width:0;margin:0;height:56px;min-height:56px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;background:var(--paper);border-color:var(--line);color:var(--ink)}
