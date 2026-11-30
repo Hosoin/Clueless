@@ -107,19 +107,19 @@ function confirmDelete(it: Item) {
  * - 불러오는 동안은 '불러오는 중' 창을 띄운다. 그 사이 사용자가 창을 닫았거나 다른 창으로 바뀌었으면(O.modal이 달라짐) 결과를 버린다.
  *   안 그러면 닫은 창이 갑자기 다시 열린다
  * - 불러오지 못하면 창을 닫고 알림을 띄운다. 로그인이 풀렸으면(401) 알림 대신 로그인 화면으로 보낸다.
- *   404(이미 없는 옷)면 옷장 목록도 다시 불러오도록 onGone을 부른다
- * - onGone: 이 옷이 옷장에서 사라졌을 때(삭제 성공, 이미 없는 옷) 부른다. 옷장 화면이 목록을 다시 불러온다
+ *   404(이미 없는 옷)면 옷장 목록도 다시 불러오도록 onChanged를 부른다
+ * - onChanged: 이 옷이 옷장에서 바뀌었을 때(삭제 성공, 이미 없는 옷, 이름·메모 변경) 부른다. 옷장 화면이 목록을 다시 불러온다
  */
-export function openClosetItem(id: string, onGone: () => void) {
+export function openClosetItem(id: string, onChanged: () => void) {
   const loading = () => <p className="sub">불러오는 중이에요</p>
   openModal(loading, 'lb')
   itemsApi.getItem(id).then((d) => {
-    if (O.modal === loading) showClosetDetail(d, onGone)
+    if (O.modal === loading) showClosetDetail(d, onChanged)
   }).catch((e) => {
     if (O.modal !== loading) return
     if (goLoginIf401(e)) return
     closeAll(); toast(errorText(e))
-    if (e instanceof ApiError && e.status === 404) onGone()
+    if (e instanceof ApiError && e.status === 404) onChanged()
   })
 }
 
@@ -137,7 +137,7 @@ const closetName = (d: ClosetDetail) => d.name ?? ''
 
 /** 서버 옷 상세 창. 앱 안 옷(lightbox)과 달리 입은 기록·AI 추천 횟수가 없어서 서버가 주는 값만 보여 준다.
  *  추천 제외를 바꾸는 API는 아직 연결하지 않아서 '추천에서 빼기' 버튼은 두지 않는다 */
-function showClosetDetail(d: ClosetDetail, onGone: () => void) {
+function showClosetDetail(d: ClosetDetail, onChanged: () => void) {
   // 칩 색: 옷의 색 코드 → 없으면 색 이름의 대표 색 → 없으면 선 색
   const chip = d.hex || (d.color && COLORS[d.color]) || 'var(--line)'
   openModal(() => (
@@ -149,8 +149,9 @@ function showClosetDetail(d: ClosetDetail, onGone: () => void) {
       </div>
       <h3>{closetName(d)}</h3>
       <dl>
-        {/* 이름은 위의 제목이다. 메모는 항상 보여 주고 값이 없으면 '없음'. 이름·메모 편집은 서버 수정 API(PATCH)를 연결할 때 붙인다 */}
-        <dt>메모</dt><dd>{d.memo || '없음'}</dd>
+        {/* 이름과 메모는 항상 보여 주고(메모가 없으면 '없음'), '변경'으로 서버에 고친다 (editClosetField) */}
+        <dt>이름</dt><dd>{closetName(d)}<button className="link alias-edit" onClick={() => editClosetField(d, 'name', onChanged)}>변경</button></dd>
+        <dt>메모</dt><dd>{d.memo || '없음'}<button className="link alias-edit" onClick={() => editClosetField(d, 'memo', onChanged)}>변경</button></dd>
         <dt>종류</dt><dd>{d.cat}{d.sub ? ` · ${d.sub}` : ''}</dd>
         <dt>색</dt><dd>{d.color || '고르지 않음'}</dd>
         {d.styles.length > 0 && <><dt>스타일</dt><dd>{d.styles.join(', ')}</dd></>}
@@ -158,30 +159,78 @@ function showClosetDetail(d: ClosetDetail, onGone: () => void) {
         <dt>AI 추천</dt><dd>{d.isExcluded ? '추천에서 뺀 옷' : '추천에 포함'}</dd>
       </dl>
       <button className="btn solid full" onClick={closeAll}>닫기</button>
-      <button className="link danger lb-del" onClick={() => confirmDeleteClosetItem(d, onGone)}>옷장에서 삭제</button>
+      <button className="link danger lb-del" onClick={() => confirmDeleteClosetItem(d, onChanged)}>옷장에서 삭제</button>
     </>
   ), 'lb')
 }
 
 /**
- * 서버 옷 삭제 확인 창. 삭제 API(DELETE)가 성공하면 창을 닫고 onGone으로 목록을 다시 불러오게 한다.
+ * 서버 옷의 이름·메모 변경 창 (50자까지). 저장하면 수정 API(itemsApi.updateItem, PATCH)로 서버에 보내고,
+ * 성공하면 바뀐 값으로 상세를 다시 열고 onChanged로 옷장 목록을 다시 불러오게 한다.
+ * - 이름은 비울 수 없어 비우고 저장하면 알리고 바꾸지 않는다. 메모는 비우면 지운다
+ * - 바뀐 것이 없으면 서버에 보내지 않고 상세로 돌아간다
+ * - 저장하는 동안에는 버튼을 비활성화한다 (같은 요청이 두 번 가지 않게). 입력하는 동안에는 draft 변수에만 담고 저장할 때 한 번 쓴다
+ * - 로그인이 풀렸으면(401) 로그인 화면으로 보내고, 이미 없는 옷(404)이면 창을 닫고 목록을 다시 불러온다.
+ *   그 밖의 실패는 창을 그대로 두고 알림만 띄워 다시 누를 수 있게 한다
+ * - 저장하는 사이 사용자가 창을 닫았으면(O.modal이 달라짐) 상세를 다시 열지 않는다
+ */
+function editClosetField(d: ClosetDetail, field: 'name' | 'memo', onChanged: () => void) {
+  const isName = field === 'name'
+  const before = (isName ? d.name : d.memo) ?? ''
+  let draft = before
+  let isBusy = false
+  const save = async () => {
+    if (isBusy) return
+    const v = draft.trim()
+    if (isName && !v) return toast('이름을 입력해 주세요')
+    if (v === before) return showClosetDetail(d, onChanged)
+    isBusy = true; emit()
+    try {
+      await itemsApi.updateItem(d.id, isName ? { name: v } : { memo: v || null })
+    } catch (e) {
+      isBusy = false; emit()
+      if (goLoginIf401(e)) return
+      if (e instanceof ApiError && e.status === 404) { closeAll(); toast('이미 없는 옷이에요'); onChanged(); return }
+      return toast(errorText(e))
+    }
+    toast(isName ? '이름을 바꿨어요' : v ? '메모를 저장했어요' : '메모를 지웠어요')
+    onChanged()
+    if (O.modal === render) showClosetDetail(isName ? { ...d, name: v } : { ...d, memo: v || null }, onChanged)
+  }
+  const render = () => (
+    <>
+      <h3>{isName ? '이름 바꾸기' : '메모'}</h3>
+      {!isName && <p className="sub">이 옷에 대해 남겨 두고 싶은 말을 적어요. 비우면 메모가 지워져요</p>}
+      <label className="field2 alias-field"><span>{isName ? '이름' : '메모'}</span>
+        <input defaultValue={draft} maxLength={50} placeholder={isName ? undefined : '예: 출근할 때 입기 좋음'} autoFocus onChange={(e) => { draft = e.target.value }} /></label>
+      <div className="row2">
+        <button className="btn" disabled={isBusy} onClick={() => showClosetDetail(d, onChanged)}>취소</button>
+        <button className="btn solid" disabled={isBusy} onClick={save}>저장</button>
+      </div>
+    </>
+  )
+  openModal(render)
+}
+
+/**
+ * 서버 옷 삭제 확인 창. 삭제 API(DELETE)가 성공하면 창을 닫고 onChanged로 목록을 다시 불러오게 한다.
  * - 삭제 중에는 '삭제' 버튼을 비활성화한다. 또 누르면 같은 요청이 두 번 가서 두 번째는 404가 되기 때문이다 (API_CONVENTION 3장)
  * - 로그인이 풀렸으면(401) 알림 대신 로그인 화면으로 보낸다
  * - 이미 없는 옷(404)이면 실패가 아니라 '사라진 옷'이므로 같은 방식으로 정리한다
  * - 그 밖의 실패는 창을 그대로 두고 알림만 띄워서 다시 누를 수 있게 한다
  */
-function confirmDeleteClosetItem(d: ClosetDetail, onGone: () => void) {
+function confirmDeleteClosetItem(d: ClosetDetail, onChanged: () => void) {
   let isBusy = false // 삭제 요청을 보내는 중인지. 창은 emit()으로 다시 그려야 버튼의 비활성화가 반영된다
   const remove = async () => {
     if (isBusy) return
     isBusy = true; emit()
     try {
       await itemsApi.deleteItem(d.id)
-      closeAll(); toast('옷을 삭제했어요'); onGone()
+      closeAll(); toast('옷을 삭제했어요'); onChanged()
     } catch (e) {
       isBusy = false; emit()
       if (goLoginIf401(e)) return
-      if (e instanceof ApiError && e.status === 404) { closeAll(); toast('이미 없는 옷이에요'); onGone() }
+      if (e instanceof ApiError && e.status === 404) { closeAll(); toast('이미 없는 옷이에요'); onChanged() }
       else toast(errorText(e))
     }
   }
@@ -190,7 +239,7 @@ function confirmDeleteClosetItem(d: ClosetDetail, onGone: () => void) {
       <h3>이 옷을 삭제할까요?</h3>
       <p className="sub">{d.name ? `${d.name}${iga(d.name)} ` : '이 옷이 '}옷장에서 사라져요. 되돌릴 수 없어요.</p>
       <div className="row2 mt18">
-        <button className="btn" onClick={() => showClosetDetail(d, onGone)}>취소</button>
+        <button className="btn" onClick={() => showClosetDetail(d, onChanged)}>취소</button>
         <button className="btn solid danger" disabled={isBusy} onClick={remove}>삭제</button>
       </div>
     </>

@@ -1,6 +1,6 @@
 // 옷(Item) 관련 요청 (closet-service). 규칙은 docs/API_CONVENTION.md 2장·5장 참고.
-// 요청 함수: 옷 사진 분석(analyzeItemPhoto), 옷장 목록(getItems), 옷 상세(getItem), 옷 삭제(deleteItem), 옷 확정 저장(createItem, 옷 등록의 마지막 단계).
-// 목록·상세·삭제·확정 저장은 이 파일 맨 아래 "옷장 목록·상세·삭제" 구역에 있다. 옷 사진 분석은 아래 설명 그대로다.
+// 요청 함수: 옷 사진 분석(analyzeItemPhoto), 옷장 목록(getItems), 옷 상세(getItem), 옷 삭제(deleteItem), 옷 수정(updateItem), 옷 확정 저장(createItem, 옷 등록의 마지막 단계).
+// 목록·상세·삭제·수정·확정 저장은 이 파일 맨 아래 "옷장 목록·상세·삭제" 구역에 있다. 옷 사진 분석은 아래 설명 그대로다.
 //  - 요청: multipart/form-data, 'image' 칸에 사진 파일 1개. JPEG·PNG·WebP, 최대 10 MiB. 세션 쿠키와 CSRF 헤더가 필요하다
 //  - 응답: 200 { retake: true } (다시 찍기, 서버에 저장 안 함)
 //          또는 200 { id, previewImg, category, sub_category, color, hex, styles, name, retake: false } (DRAFT로 저장됨)
@@ -208,6 +208,7 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
  *  - GET    /api/closet/items?category=&color=&recommend_yn=   옷장 목록 (최신 순)
  *  - GET    /api/closet/items/{id}                              옷 상세
  *  - DELETE /api/closet/items/{id}                              옷 삭제 (논리 삭제, 204 본문 없음)
+ *  - PATCH  /api/closet/items/{id}                              옷 수정 (바꿀 칸만 보냄, 204 본문 없음)
  *  - POST   /api/closet/items/{id}/confirm                      옷 확정 저장 (분석으로 만든 DRAFT를 옷장에 넣음, 204 본문 없음)
  * 서버 필드 이름은 이 파일 안에서 프론트 이름으로 바꾼다. 화면은 서버 필드 이름을 모른다 (API_CONVENTION 2장).
  * 옷 id는 서버가 큰 숫자(bigint)로 만들어서 문자열로 주고받는다. 앱의 Item.id(숫자)와는 다른 옷이라 따로 쓴다 (옷장 화면 전용).
@@ -372,7 +373,7 @@ export async function deleteItem(id: string): Promise<void> {
   if (res.status !== 204 && !res.ok) throw closetError(res.status)
 }
 
-/** 확정 저장에 보낼 수 있는 칸 (프론트 이름). 적지 않은(undefined) 칸은 서버가 분석한 값을 그대로 둔다.
+/** 확정 저장·수정에 보낼 수 있는 칸 (프론트 이름). 적지 않은(undefined) 칸은 서버가 그대로 둔다 (확정 저장은 분석한 값, 수정은 지금 값).
  *  서버가 받는 칸은 이름(50자까지)·종류·세부 종류·색·색 코드·스타일·태그·메모뿐이다. 스타일·태그는 아직 쓰지 않아 뺐다 */
 export type ClosetEdit = {
   name?: string; memo?: string | null; cat?: Category; sub?: string | null; color?: string; hex?: string | null
@@ -391,12 +392,42 @@ function editBody(e: ClosetEdit): Record<string, unknown> {
   return body
 }
 
+/** 수정(PATCH)·확정 저장(POST confirm) 요청을 보낸다. 둘 다 JSON 본문을 받고 204(본문 없음)로 끝난다.
+ *  403(CSRF 토큰 없음·틀림)이면 /me로 토큰을 새로 받아 한 번만 다시 보낸다 (삭제와 같은 방식). /me가 로그인 안 됨이면 401로 알린다.
+ *  notFound를 주면 404일 때 그 문구를 쓴다 (confirm의 404는 '이미 저장했거나 없는 옷'이라 문구가 다르다) */
+async function sendEdit(method: 'PATCH' | 'POST', path: string, edit: ClosetEdit, notFound?: string): Promise<void> {
+  const body = JSON.stringify(editBody(edit))
+  const send = () => closetFetch(path, { method, body, timeoutMs: CLOSET_TIMEOUT_MS })
+  let res = await send()
+  if (res.status === 403) {
+    if (!(await fetchMe())) throw closetError(401)
+    res = await send()
+  }
+  if (res.status === 404 && notFound) throw new ApiError(404, 'NOT_FOUND', notFound)
+  if (res.status !== 204 && !res.ok) throw closetError(res.status)
+}
+
+/**
+ * 옷 한 벌을 수정한다 (PATCH /api/closet/items/{id}). 바꿀 칸만 edit에 적는다 (예: { name: '내 최애 티' }, { memo: null }은 메모 지우기).
+ * 성공하면 본문 없이 끝난다. 없거나 남의 옷이면 ApiError(404), 값이 잘못되면(이름 50자 초과 등) 400
+ */
+export async function updateItem(id: string, edit: ClosetEdit): Promise<void> {
+  if (MOCK.closet) {
+    if (!mockCloset.some((m) => m.id === id)) throw closetError(404)
+    mockCloset = mockCloset.map((m) => m.id !== id ? m : {
+      ...m, ...(edit.name !== undefined && { name: edit.name }), ...(edit.memo !== undefined && { memo: edit.memo || null }),
+    })
+    return mock(undefined)
+  }
+  return sendEdit('PATCH', `/api/closet/items/${encodeURIComponent(id)}`, edit)
+}
+
 /**
  * 옷 등록의 마지막 단계: 사진 분석으로 서버에 DRAFT로 저장된 옷을 확정해 옷장에 넣는다 (POST /api/closet/items/{id}/confirm).
  * 분석만 하면 서버 DB에는 AI가 만든 이름이 임시로 들어 있어서, 사용자가 확인 창에서 고친 이름·종류·색·메모를 여기서 서버에 남긴다.
  * - draftId: 분석 응답의 id (analyzeItemPhoto 결과의 draftId). edit에는 확인 창에서 고친 값을 모두 담는다
  * - 서버는 색이 없는 DRAFT를 확정하지 못해(400) 색은 꼭 있어야 한다. 이미 확정했거나 없는 옷이면 ApiError(404)
- * - 성공하면 204(본문 없음)라서 json()을 부르지 않는다. 403(CSRF 토큰 없음·틀림)이면 /me로 토큰을 새로 받아 한 번만 다시 보낸다 (삭제와 같은 방식)
+ * - 성공하면 204(본문 없음)라서 json()을 부르지 않는다. 403이면 토큰을 새로 받아 한 번만 다시 보낸다 (sendEdit)
  */
 export async function createItem(draftId: string, edit: ClosetEdit): Promise<void> {
   if (MOCK.closet) {
@@ -407,15 +438,5 @@ export async function createItem(draftId: string, edit: ClosetEdit): Promise<voi
     }, ...mockCloset]
     return mock(undefined)
   }
-
-  const body = JSON.stringify(editBody(edit))
-  const send = () => closetFetch(`/api/closet/items/${encodeURIComponent(draftId)}/confirm`, { method: 'POST', body, timeoutMs: CLOSET_TIMEOUT_MS })
-  let res = await send()
-  if (res.status === 403) {
-    if (!(await fetchMe())) throw closetError(401) // 토큰을 받으러 갔더니 로그인이 풀려 있음
-    res = await send()
-  }
-  // confirm의 404는 '이미 저장했거나 없는 옷'이다 (삭제와 문구가 다르다)
-  if (res.status === 404) throw new ApiError(404, 'NOT_FOUND', '이미 저장했거나 찾을 수 없는 옷이에요')
-  if (res.status !== 204 && !res.ok) throw closetError(res.status)
+  return sendEdit('POST', `/api/closet/items/${encodeURIComponent(draftId)}/confirm`, edit, '이미 저장했거나 찾을 수 없는 옷이에요')
 }
