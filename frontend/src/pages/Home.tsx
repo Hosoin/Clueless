@@ -32,6 +32,7 @@ const rowsOf = (c: Combo): [RowKey, string][] => [
 ]
 
 /** 홈에서 고른 스타일 (null = '추천', 스타일 없이 기본 추천).
+ *  서버 추천 이력의 style(outfit_recs.style, Outfit.style)과 같은 규칙이다: '추천'은 문자열이 아니라 null로 보낸다.
  *  탭을 옮겨 다녀도 유지되도록 컴포넌트 밖에 둔다 (트렌드의 tSel과 같은 방식).
  *  지금은 프로토타입이라 추천 이유 문구만 바뀌고, 스타일에 맞춘 실제 추천은 백엔드 연동 때 붙인다 */
 let pickedStyle: string | null = null

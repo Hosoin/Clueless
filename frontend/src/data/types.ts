@@ -24,8 +24,23 @@ export type Item = {
 
 /** 코디: top 상의(속) → mid 덧입기 → jacket 재킷 → outer 코트·패딩, bottom 하의 */
 export type Look = { top?: number | null; mid?: number | null; jacket?: number | null; outer?: number | null; bottom?: number | null }
-/** 추천 코디: 코디 + ref(이 코디가 따르는 트렌드 키워드, Trend.k) + reason(홈에 보여 줄 추천 이유) */
-export type Outfit = Look & { ref: string; reason: string }
+/**
+ * 추천 코디: 코디 + 추천 이력 정보 + 화면 문구. 서버의 추천 이력 테이블 outfit_recs 한 행(코디 하나)과 대응한다.
+ * 코디에 든 옷(Look의 칸들)은 outfit_recs_items에 (request_id, closet_item_id)로 한 벌씩 저장된다.
+ * - 한 코디에 같은 옷은 한 번만 들어간다 (두 칸 PK). 그래서 Look의 두 칸에 같은 옷 id를 넣지 않는다
+ * - 같은 옷이 다른 추천 코디에 다시 들어가는 것은 된다 (예: seed.ts의 1번·4번 코디에 같은 코트(옷 10번)가 있음)
+ * - 서버에는 옷이 어느 칸(상의·하의 등)인지는 없고 옷 id만 있다. 칸은 옷의 종류로 다시 정한다 (store.ts rowKey)
+ * - 서버의 옷 id(closet_item_id)는 큰 숫자(bigint)라 문자열로 오고, 앱의 Item.id는 숫자라 바꾸는 방법은 아직 정하지 않았다 (API_CONVENTION 6장)
+ * 이 값은 '추천한 결과'이지 사용자가 이 코디를 고르거나 입었다는 기록이 아니다 (고른·입은 기록은 Hist).
+ * - recId: 추천 id (outfit_recs.request_id, UUID 문자열). 서버가 추천 요청 한 번에 하나 만든다
+ * - style: 요청할 때 고른 스타일 (outfit_recs.style). 스타일을 고르지 않은 '추천'이면 null
+ * - recAt: 추천한 시각 (outfit_recs.recommended_at, ISO 8601 문자열). 입은·고른 시각이 아니다
+ * - ref: 이 코디가 따르는 트렌드 키워드(Trend.k), reason: 홈에 보여 줄 추천 이유 (둘 다 화면용, 테이블에는 없음)
+ * 사용자(outfit_recs.user_id)는 로그인 세션으로 서버가 정하므로 프론트에는 두지 않는다
+ * 저장 규칙(서버 추천 API가 지킴, API_CONVENTION '추천 이력'): 든 옷은 모두 그 사람의 확정·안 지운·추천 제외 아닌 옷이고,
+ * 옷이 1벌 이상이며, 코디와 든 옷은 함께 저장된다. 그래서 서버가 준 추천 코디에는 늘 옷이 1벌 이상 있다
+ */
+export type Outfit = Look & { recId: string; style: string | null; recAt: string; ref: string; reason: string }
 /** 저장한 코디: 코디 + id + at(저장한 날 글자, 예: '11월 26일') */
 export type Saved = Look & { id: number; at: string }
 /** 입은 기록: 입은 날짜(YYYY-MM-DD)와 옷 id 목록. visible:false는 예전 lastWorn 값에서 옮긴 기록으로 달력 표시를 보존한다. */
