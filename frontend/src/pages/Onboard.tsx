@@ -4,8 +4,12 @@
 // - 내 지역: '내 위치 불러오기'를 누르면 앱의 권한 안내 창 → 브라우저 위치 권한 창 → 시/군/구 이름(api/region.ts) 순서로 진행한다.
 //   실제 위치 동의는 두 번째인 브라우저·폰 권한 창에서 받는다. 첫 번째 앱 안내 창의 '허용'은 이유를 읽고 넘어가는 버튼일 뿐이다.
 //   불러온 지역은 바로 S.region에 넣고 그 지역 날씨도 불러온다 (locate.tsx의 applyRegion). 거절하거나 불러오지 못해도 '건너뛰기'로 넘어갈 수 있다 (꼭 필요한 값이 아니라서)
+// - '시작하기'를 누르면 닉네임·좋아하는 스타일을 서버에 저장한다(api/auth.ts의 updateProfile). 앱은 서버의 스타일이 비었으면
+//   첫 설정을 띄우므로(Layout.tsx), 저장하지 않고 나간 계정은 다음에 앱을 열 때 첫 설정을 다시 한다
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router'
+import { updateProfile } from '../api/auth'
+import { errorText } from '../api/error'
 import { RegionError, fetchRegion, regionLabel } from '../api/region'
 import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
@@ -14,7 +18,7 @@ import { applyRegion } from '../locate'
 import { S, finishOnboarding, updateOnboarding, useApp } from '../store'
 import { askPermission } from '../ui'
 
-/** 첫 설정 화면. 진행 상태는 S.ob에 두고, 마지막 단계에서 S.me·S.pref에 넣은 뒤 로그인 전에 보던 화면(S.loginBack)으로 */
+/** 첫 설정 화면. 진행 상태는 S.ob에 두고, 마지막 단계에서 서버에 저장(닉네임·스타일)하고 S.me·S.pref에 넣은 뒤 로그인 전에 보던 화면(S.loginBack)으로 */
 export default function Onboard() {
   useApp()
   const nav = useNavigate()
@@ -22,6 +26,8 @@ export default function Onboard() {
   // 내 지역 단계: 위치를 불러오는 중인지, 불러오지 못한 이유(화면에 그대로 보여 줌). 이 화면에서만 쓰는 값이라 S에 두지 않는다
   const [locating, setLocating] = useState(false)
   const [regionErr, setRegionErr] = useState('')
+  // '시작하기'를 눌러 서버에 저장하는 중인지 (버튼 연타로 저장 요청이 여러 번 가지 않게 막는다)
+  const [saving, setSaving] = useState(false)
   const ob = S.ob
   // 첫 설정 진행 정보가 없으면: 로그인 전이면 로그인 화면, 첫 설정을 이미 마쳤으면(끝낼 때 비움) 홈으로
   if (!ob) return <Navigate to={S.loggedIn ? '/' : '/login'} replace />
@@ -44,10 +50,20 @@ export default function Onboard() {
       setLocating(false)
     }
   })
-  const next = () => {
+  const next = async () => {
     if (step !== 'nick') return set({ step: steps[i + 1] })
     const v = ob.nick.trim()
     if (v.length < 2) return setErr('닉네임은 2자 이상이에요')
+    // 닉네임·스타일을 서버에 먼저 저장한다(PATCH /api/auth/me). 앱은 다음에 켤 때 서버의 스타일이 비었는지로
+    // 첫 설정을 띄울지 정하므로(Layout.tsx), 저장하지 않고 넘어가면 다음 로그인에 첫 설정이 또 뜬다.
+    // 실패하면 첫 설정에 그대로 머물고 이유를 닉네임 칸 아래에 보여 준다. 다시 누르면 다시 저장한다.
+    // 서버 로그인이 아니면(가짜 로그인) updateProfile은 아무것도 보내지 않는다. 내 지역은 서버에 저장하지 않는다
+    setErr(''); setSaving(true)
+    try {
+      await updateProfile({ nickName: v, preferredStyles: ob.styles })
+    } catch (e) {
+      setSaving(false); return setErr(errorText(e))
+    }
     finishOnboarding(v, ob.mode, ob.styles)
     // 첫 설정이 끝나면 로그인 전에 보던 화면(S.loginBack)으로 돌려보낸다. 기본값은 홈('/')이다.
     // 전에는 늘 홈으로 보내서, 글 화면에서 댓글을 쓰려다 로그인하면 첫 설정을 거친 뒤 그 글이 아니라 홈으로 갔다.
@@ -105,7 +121,7 @@ export default function Onboard() {
       </div>
       <div className="ob-acts">
         {/* 내 지역은 꼭 정하지 않아도 되므로, 아직 안 불러왔으면 '건너뛰기'로 보여 준다. 불러오는 중에는 결과가 엉뚱하게 남지 않게 막는다 */}
-        <button className="btn solid full" disabled={!ok || (step === 'region' && locating)} onClick={next}>{step === 'nick' ? '시작하기' : step === 'region' && !S.region ? '건너뛰기' : '다음'}</button>
+        <button className="btn solid full" disabled={!ok || saving || (step === 'region' && locating)} onClick={next}>{step === 'nick' ? (saving ? '저장하는 중' : '시작하기') : step === 'region' && !S.region ? '건너뛰기' : '다음'}</button>
         {step === 'taste' && <p className="note">나중에 설정에서 바꿀 수 있어요</p>}
         {step === 'region' && !S.region && <p className="note">건너뛰어도 코디 추천은 그대로 쓸 수 있어요</p>}
       </div>

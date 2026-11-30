@@ -360,9 +360,14 @@ export function beginLoginSetup() {
   if (!S.onboarded) S.ob = { step: 'mode', mode: S.pref.mode, styles: [...S.pref.styles], nick: S.me.nick }
   emit(); return !S.onboarded
 }
-export function acceptServerSession(nick: string, firstGoogleLogin: boolean) {
+/** 서버(Google) 로그인 결과를 앱 상태에 넣는다 (Layout.tsx가 /api/auth/me를 받은 뒤 부름).
+ *  nick: 화면에 쓸 닉네임, styles: 서버에 저장된 좋아하는 스타일(/me의 preferredStyles).
+ *  스타일이 비어 있으면 첫 설정을 아직 마치지 않은 계정이라 첫 설정 진행 정보(S.ob)를 만든다. 화면 이동은 Layout.tsx가 한다.
+ *  스타일이 있으면 첫 설정을 마친 것으로 보고, 서버 값을 S.pref.styles에 넣어 추천·설정 화면이 같은 값을 쓰게 한다 */
+export function acceptServerSession(nick: string, styles: string[]) {
   S.loggedIn = true; S.me.nick = nick
-  if (firstGoogleLogin && !S.ob) S.ob = { step: 'mode', mode: S.pref.mode, styles: [...S.pref.styles], nick }
+  if (styles.length) { S.pref.styles = [...styles]; S.onboarded = true; S.ob = null }
+  else if (!S.ob) { S.onboarded = false; S.ob = { step: 'mode', mode: S.pref.mode, styles: [], nick } }
   emit()
 }
 export function finishOnboarding(nick: string, mode: 'taste' | 'trend', styles: string[]) {

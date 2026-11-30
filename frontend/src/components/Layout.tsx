@@ -60,19 +60,21 @@ export function Layout() {
     if (started.current) return
     started.current = true
     const goLogin = () => { if (pathname !== '/login') { setLoginBack('/'); nav('/login', { replace: true }) } }
-    // 신규 가입인지는 백엔드가 돌려보낸 주소로 안다. 신규 가입이면 #/onboard, 기존 회원이면 #/로 온다 (api/auth.ts 주석).
-    // 새로고침하거나 주소를 직접 열어 #/onboard로 들어온 경우도 같게 본다 (첫 설정을 마치기 전이면 이어서 하면 된다)
-    const isNewSignup = pathname === '/onboard'
     fetchMe().then((me) => {
       if (!me) return goLogin() // 401: 로그인 안 됨 → 로그인 화면
       // 서버의 닉네임을 쓴다. 닉네임이 없으면(null) Google 이름, 그것도 없으면 빈칸으로 둔다.
       // 예전에는 비어 있으면 기존 값을 남겨서, 가짜 데이터의 닉네임('옷장탐험가')이 내 이름처럼 보였다
       const nick = me.nickName ?? me.userName ?? ''
-      // 신규 가입이면 첫 설정 진행 정보를 만든다 (새로 열린 앱에는 없어서). 화면은 이미 #/onboard라 그대로 둔다
-      acceptServerSession(nick, isNewSignup)
-      // 이미 로그인된 상태로 로그인 화면 주소를 열었으면 홈으로. 기존 회원은 백엔드가 #/로 보내므로 따로 옮기지 않는다.
-      // 그 밖의 화면(옷장 등)에서 새로고침한 경우는 그 화면을 그대로 둔다
-      if (pathname === '/login') nav('/', { replace: true })
+      // 첫 설정을 띄울지는 서버에 저장된 좋아하는 스타일(preferredStyles)이 비었는지로 정한다.
+      // 백엔드가 돌려보낸 주소(#/onboard·#/)는 '이번 로그인에서 계정을 만들었는지'만 알려 줘서,
+      // 첫 가입 때 첫 설정을 저장하지 않고 나간 계정은 다음 로그인에 #/로 와 첫 설정을 다시 못 했다 (api/auth.ts 주석).
+      // 첫 설정을 마치면 스타일을 서버에 저장하므로(Onboard.tsx), 스타일이 있으면 첫 설정을 마친 계정이다
+      const needsOnboarding = me.preferredStyles.length === 0
+      acceptServerSession(nick, me.preferredStyles)
+      // 첫 설정 전이면 어느 주소로 열렸든 첫 설정으로 보낸다 (옷장 등에서 새로고침해도 첫 설정을 마쳐야 앱을 쓴다)
+      if (needsOnboarding) { if (pathname !== '/onboard') nav('/onboard', { replace: true }) }
+      // 첫 설정을 마친 계정이 로그인 화면·첫 설정 주소로 열렸으면 홈으로. 그 밖의 화면(옷장 등)에서 새로고침한 경우는 그대로 둔다
+      else if (pathname === '/login' || pathname === '/onboard') nav('/', { replace: true })
     }).catch((e) => {
       // 서버에 닿지 못함·10초 안에 응답 없음·서버 오류(5xx)도 앱은 열리도록 로그인 화면으로 보낸다 (가짜 데이터로 둘러볼 수 있다).
       // 다만 '로그인 안 됨(401)'과 달리 서버 문제라서, 왜 로그인 화면이 떴는지 알 수 있게 알림을 띄운다 (API_CONVENTION 3장)
