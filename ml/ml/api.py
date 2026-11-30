@@ -322,8 +322,9 @@ class RecommendResponse(BaseModel):
 class TidyResult(BaseModel):
     image_webp_base64: str  # 옷장 화면용 (정사각 1024, 베이지 배경, WebP). 백엔드가 closet-images/tidy/…webp에 저장
     avatar_png_base64: str  # 아바타용 투명 PNG (정사각 1024, 종류별 기준 위치). 백엔드가 closet-images/avatar/…png에 저장
-    passed: bool  # 원본 크롭과 충분히 같은 옷인지 (false면 백엔드는 크롭을 그대로 쓴다)
+    passed: bool  # 같은 옷·같은 색인지 (유사도 0.75 이상 + 색 차이 25 이하). false면 백엔드는 크롭을 그대로 쓴다
     similarity: float  # 원본 크롭과 결과의 FashionCLIP 유사도 (배경 제거 후)
+    color_shift: float  # 원본 크롭과 결과의 옷 색 차이 (Lab ΔE, 정상 10 이하)
     description: str  # 프롬프트에 넣은 영어 옷 설명
     prompt_version: str
     cost_usd: float  # 이번 호출 추정 요금 (토큰 × 단가)
@@ -345,12 +346,12 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
         raise HTTPException(e.status, str(e)) from e
     with _lock:
         garment, shown, white = tidy.postprocess(clf, png, category)
-        sim = tidy.similarity(clf, crop, white)
+        sim, shift = tidy.similarity(clf, crop, white), tidy.color_shift(clf, crop, white)
     cost = tidy.cost_usd(usage)
-    log_event(event="tidy", ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), cost_usd=cost,
+    log_event(event="tidy", ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), color_shift=round(shift, 1), cost_usd=cost,
               prompt_version=tidy.PROMPT_VERSION)
     return TidyResult(image_webp_base64=base64.b64encode(tidy.to_webp(shown)).decode(),
-                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=sim >= tidy.MIN_SIMILARITY,
+                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=tidy.passed(sim, shift), color_shift=round(shift, 1),
                       similarity=round(sim, 3), description=desc, prompt_version=tidy.PROMPT_VERSION, cost_usd=cost)
 
 
