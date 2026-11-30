@@ -229,10 +229,15 @@ h1 i{font-style:italic}
 .one-h4 .need{font-size:12px;font-weight:700;color:var(--danger)}
 .scan .sw.none{border-style:dashed}
 
-/* 옷 크게 보기 · 별명 (Ph.tsx lightbox, editAlias) */
-.lb h3 + .sub{margin:2px 0 10px}             /* 별명 아래 원래 이름 */
+/* 옷 크게 보기 · 이름 바꾸기 (lightbox.tsx lightbox, editName) */
+.lb h3 + .sub{margin:2px 0 10px}             /* 제목 아래 안내 문구 */
 .alias-edit{margin-left:10px;min-height:0;padding:0}
 .alias-field{margin-top:16px}
+.lb .ph.big{cursor:default}                  /* 크게 보기 사진은 누르는 곳이 아니라 보여 주기만 함 */
+.lb .link.lb-del{display:block;margin:6px auto 0}  /* 크게 보기 맨 아래 '옷장에서 삭제' 링크 */
+
+/* 옷장: 카드와 추천 제외 행 전체를 눌러 상세를 연다 (사진 버튼도 같은 손 모양) */
+#s-closet .card,#s-closet .erow,#s-closet .erow .ph{cursor:pointer}
 
 /* 여러 화면에서 같이 쓰는 여백·배치 (두 곳 이상 반복되던 인라인 style을 옮김, 코드 리뷰 26번).
    인라인 style은 다른 규칙보다 늘 우선했으므로, 옮긴 뒤에도 화면이 그대로이도록 !important로 같은 우선순위를 준다 */

@@ -4,7 +4,7 @@
 
 - 앱: Clueless. 내 옷장의 옷으로 오늘의 코디를 추천하고, 입은 기록을 남기고, 커뮤니티에서 코디를 공유하는 모바일 앱입니다.
 - 스택: Vite + React + TypeScript, Capacitor (웹과 폰 앱을 같은 코드로 만듭니다)
-- 단계: 프로토타입. 로그인(`src/api/auth.ts`)만 백엔드와 연결되어 있고, 나머지 데이터는 `src/data/seed.ts`의 가짜 데이터로 동작합니다. 옷 사진 분석(`src/api/items.ts`)은 옷 등록 화면(`Upload.tsx`)에 연결했고, 확정 저장은 아직입니다. `VITE_MOCK_CLOSET=true`면 분석도 가짜 데이터로 동작합니다.
+- 단계: 프로토타입. 로그인(`src/api/auth.ts`)과 옷(`src/api/items.ts`)만 백엔드와 연결되어 있고, 나머지 데이터는 `src/data/seed.ts`의 가짜 데이터로 동작합니다. 옷 사진 분석과 확정 저장은 옷 등록 화면(`Upload.tsx`)에, 옷 목록·상세·삭제와 이름·메모 수정은 옷장 화면(`Closet.tsx`)과 옷 크게 보기에 연결했습니다. `VITE_MOCK_CLOSET=true`면 분석·확정 저장·옷장도 가짜 데이터로 동작합니다.
 - 폴더 구조와 실행 명령어는 @README.md 를, 저장소 전체 구조는 루트 `README.md`를 참고합니다.
 
 ## 브랜치와 작업 흐름
@@ -64,13 +64,13 @@
 | 최근 입은 옷 | `isPast`, `S.RECENT` | 어제부터 `S.RECENT`일(기본 3일, 설정에서 3·7·14일) 안에 입은 옷. 추천에서 뺌 |
 | 오래 안 입은 옷 | `forgotten` | 90일 넘게 안 입었거나 한 번도 안 입은 옷 |
 | 추천에서 뺀 옷 | `Item.ex` | 사용자가 추천 제외를 켠 옷 |
+| 메모 | `Item.memo`, `setMemo` | 사용자가 옷에 남기는 짧은 글(50자까지). 서버 옷의 `memo`와 같은 칸 |
 | 유행 | `Trend`, `TRENDS`, `trendOf` | 트렌드 키워드와 옷의 `tags`를 비교 |
 | 글 | `Post` | 커뮤니티에 올린 코디 글 |
 | 따라 입기 | `setCombo` | 커뮤니티 글의 옷 조합을 홈 화면 줄에 맞춤 |
 | 첫 설정 | `Onboard`, `S.ob` | 추천 방식(유행·취향), 스타일, 내 지역, 닉네임 고르기 |
 | 내 지역 | `S.region`, `fetchRegion`, `regionLabel` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음. 정하는 흐름은 `locate.tsx` |
 | 오늘 날씨 | `S.weather`, `fetchWeather`, `temp()` | 내 지역의 날씨(지금·최저·최고 기온, 하늘). 위쪽 날씨 칸과 겹쳐 입기 문구가 읽음. BE API 전까지 가짜 (`api/weather.ts`) |
-| 별명 | `Item.alias`, `displayName` | 사용자가 옷에 붙인 이름. 옷장 화면에서만 원래 이름 대신 보여 줌 |
 
 ## 재사용할 것
 
@@ -79,7 +79,7 @@
 | 위치 | 이름 | 용도 |
 | --- | --- | --- |
 | `src/store.ts` | `useApp`, `S` | 상태 읽기. 화면에서 `S`를 직접 고치지 않습니다 |
-| | `toggleLike`, `toggleFollow`, `deleteSaved`, `deletePlan`, `savePlan`, `saveHistory`, `setExcluded`, `setAlias`, `addComment`, `deletePost`, `selectItem`, `setClosetTab` 등 | 상태를 바꾸는 함수. 함수 안에서 `emit()`까지 부릅니다. 필요한 함수가 없으면 여기에 추가합니다 (`docs/STATE_MANAGEMENT.md`) |
+| | `toggleLike`, `toggleFollow`, `deleteSaved`, `deletePlan`, `savePlan`, `saveHistory`, `setExcluded`, `setName`, `setMemo`, `addComment`, `deletePost`, `selectItem`, `setClosetTab` 등 | 상태를 바꾸는 함수. 함수 안에서 `emit()`까지 부릅니다. 필요한 함수가 없으면 여기에 추가합니다 (`docs/STATE_MANAGEMENT.md`) |
 | | `emit` | 다시 그리기. 화면 모듈 변수만 바꿨을 때, 그리고 `wearToday`·`saveLook`을 부른 뒤에 씁니다 |
 | | `registerModuleReset`, `clearMe` | 화면 모듈 변수를 로그아웃 때 처음 값으로 되돌리도록 등록, 로그아웃 때 전체 상태 초기화 |
 | | `byId`, `hexOf` | 옷 찾기, 옷 색 |
@@ -87,7 +87,6 @@
 | | `eun`, `iga`, `eulreul`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
 | | `matchText`, `fit` | 코디가 어울리는지 판단 |
 | | `wearToday`, `saveLook`, `deleteItem` | 입기, 코디 저장, 옷 삭제 (연결된 기록까지 정리) |
-| | `displayName` | 옷장에서 보여 줄 옷 이름 (별명이 있으면 별명) |
 | `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창 |
 | | `askPermission` | 사진·카메라·위치 접근 권한 묻기 |
 | `src/locate.tsx` | `autoLocate`, `locateFromWeather`, `applyRegion` | 위치 권한을 묻고 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기', 첫 설정) |

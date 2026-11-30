@@ -5,7 +5,7 @@
 - 기준 문서: `백엔드 구조 초안.md` (BE가 공유한 구조 초안). 그 문서의 내용만 BE 사실로 적고, 거기에 없는 것은 `계약 미확정`으로 표시합니다. 확정되지 않은 내용을 정해진 것처럼 쓰지 않습니다.
 - 인증(로그인)은 BE가 이미 구현한 `closet-service` 코드(`AuthController`, `SecurityConfig`)를 확인한 내용을 BE 사실로 적습니다. 인증은 이 문서의 [4장](#4-로그인과-인증-세션-쿠키)이 기준입니다.
 - 아직 합의하지 않은 항목은 맨 아래 [BE 확인 필요](#be-확인-필요) 표에 모았습니다. 정해지면 본문의 `미확정` 표시를 고칩니다.
-- 이 문서는 규칙입니다. 지금 `src/api/`에는 로그인 부분(`client.ts`, `error.ts`, `auth.ts`)만 구현되어 있고, 옷·추천 등 나머지는 아직 없습니다. 코드를 만들 때 이 문서를 따릅니다.
+- 이 문서는 규칙입니다. 지금 `src/api/`에는 로그인(`client.ts`, `error.ts`, `auth.ts`), 옷(`items.ts`: 사진 분석, 옷장 목록·상세·삭제), 내 지역(`region.ts`)이 구현되어 있고, 추천 등 나머지는 아직 없습니다. 코드를 만들 때 이 문서를 따릅니다.
 - `CLAUDE.md`의 "API 연동 방식은 정하는 중" 문구는 이 문서가 확정된 뒤에 고칩니다. 그전에는 로그인 외의 `fetch` 코드나 API 주소를 `src/`에 추가하지 않습니다.
 - 사용할 라이브러리는 [`LIBRARIES.md`](LIBRARIES.md)의 "도입 예정"을 참고하세요. 별도 라이브러리 없이 `fetch` 래퍼를 쓰는 것을 전제로 합니다.
 
@@ -16,8 +16,8 @@
 | 항목 | 상태 |
 | --- | --- |
 | 화면 데이터 | `seed.ts` → `store.ts`의 `S` (메모리). 새로고침하면 처음 상태로 돌아감 |
-| BE | 두 서비스(`closet-service`, `recommendation-service`)가 `GET /test`를 응답. `closet-service`에는 Google 로그인과 세션 인증(`/api/auth/me`, `/api/auth/logout`)이 구현되어 있음. 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회·삭제 API는 코드에 있지만 배포 전(아래 표). API 명세는 [`backend/docs/FE_API_HANDOFF.md`](../../backend/docs/FE_API_HANDOFF.md). 추천 API는 아직 없음 |
-| 프론트 `src/api/` | 로그인과 옷 사진 분석만 연결됨: `client.ts`(세션 쿠키·CSRF 요청, 가짜 데이터 스위치 `MOCK`·`mock`), `auth.ts`(로그인 확인·로그아웃·Google 로그인 주소), `items.ts`(사진 분석 `analyzeItemPhoto`), `error.ts`. 옷 확정·수정·목록·상세·삭제와 추천 API는 아직 연결 안 됨 |
+| BE | 두 서비스(`closet-service`, `recommendation-service`)가 `GET /test`를 응답. `closet-service`에는 Google 로그인과 세션 인증(`/api/auth/me`, `/api/auth/logout`)이 구현되어 있음. 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인됨(개발 서버 미확인). API 명세는 [`backend/docs/FE_API_HANDOFF.md`](../../backend/docs/FE_API_HANDOFF.md). 추천 API는 아직 없음 |
+| 프론트 `src/api/` | 로그인, 옷 사진 분석·확정 저장, 옷장 목록·상세·삭제·이름·메모 수정이 연결됨: `client.ts`(세션 쿠키·CSRF 요청, 가짜 데이터 스위치 `MOCK`·`mock`), `auth.ts`(로그인 확인·로그아웃·Google 로그인 주소), `items.ts`(사진 분석 `analyzeItemPhoto`, 확정 저장 `createItem`, 옷장 `getItems`·`getItem`·`deleteItem`·`updateItem`), `error.ts`. 추천 제외 변경(`PATCH`의 `recommend_yn`)과 추천 API는 아직 연결 안 됨 |
 
 그래서 이 문서의 방식은 두 가지를 동시에 만족해야 합니다.
 
@@ -30,7 +30,7 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 
 | 서비스 | 포트 | 담당 (BE 문서 기준) | 지금 있는 API | 다음 |
 | --- | --- | --- | --- | --- |
-| `closet-service` | 8081 | 옷장·의류 관련 API, 로그인·사용자 | `GET /test` (UTF-8 일반 텍스트), `GET /oauth2/authorization/google`, `GET /api/auth/me`, `PATCH /api/auth/me`, `POST /api/auth/logout` ([4장](#4-로그인과-인증-세션-쿠키)). 옷: `POST /api/closet/analyze`(multipart `image` 파일 1개), `POST /api/closet/items/{id}/confirm`, `PATCH /api/closet/items/{id}`, `GET /api/closet/preview?id=` ([5장](#5-이미지와-파일)). 배포 전: `GET /api/closet/items`(목록), `GET /api/closet/items/{id}`(상세), `DELETE /api/closet/items/{id}`(숨김 삭제). 프론트는 아직 연결 안 함 | 목록·상세·삭제 배포 (`backend/docs/FE_API_HANDOFF.md` 9~11장) |
+| `closet-service` | 8081 | 옷장·의류 관련 API, 로그인·사용자 | `GET /test` (UTF-8 일반 텍스트), `GET /oauth2/authorization/google`, `GET /api/auth/me`, `PATCH /api/auth/me`, `POST /api/auth/logout` ([4장](#4-로그인과-인증-세션-쿠키)). 옷: `POST /api/closet/analyze`(multipart `image` 파일 1개), `POST /api/closet/items/{id}/confirm`, `PATCH /api/closet/items/{id}`, `GET /api/closet/preview?id=` ([5장](#5-이미지와-파일)). `GET /api/closet/items`(목록), `GET /api/closet/items/{id}`(상세), `DELETE /api/closet/items/{id}`(숨김 삭제). 목록·상세는 개발 서버에서 확인됨, 삭제는 로컬에서만 확인됨(개발 서버 미확인). 프론트는 옷장 화면(`getItems`·`getItem`·`deleteItem`·`updateItem`)과 옷 등록(`analyzeItemPhoto`·`createItem`)에 연결함 | 삭제의 개발 서버 확인 (`backend/docs/FE_API_HANDOFF.md` 9~11장) |
 | `recommendation-service` | 8082 | 추천 관련 API | `GET /test` (UTF-8 일반 텍스트) | 업무 API 계약 미확정 |
 
 - 서비스가 **둘로 나뉘어 있고 포트가 다릅니다.** 게이트웨이(하나의 주소로 합쳐 주는 곳)가 BE 문서에 없으므로, 프론트는 서비스마다 주소를 따로 가진다고 가정합니다. 게이트웨이가 생기면 주소 환경 변수 하나로 합칩니다.
@@ -43,8 +43,8 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 
 | 프론트 데이터 (용어 사전) | 타입 | 담당 서비스 | API 연결 | 지금 데이터 |
 | --- | --- | --- | --- | --- |
-| 옷 (`Item`): 조회, 등록, 삭제, 추천 제외 | `Item` | `closet-service` | 등록(분석·확정)·수정(`PATCH`)은 배포됨. 목록·상세 조회·삭제와 추천 제외(`PATCH`의 `recommend_yn`)는 코드에 있고 배포 전 | 가짜 데이터 |
-| 옷 사진 분석(AI가 고른 값)과 확정 저장 (`Upload`) | `Item`, `Category` | `closet-service` (BE가 ML을 부름) | API 있음([5장](#5-이미지와-파일)). 프론트는 분석만 연결(`Upload` → `analyzeItemPhoto`), 확정 저장은 미연결 | `VITE_MOCK_CLOSET=true`면 `items.ts`의 가짜 분석 결과, 예시 사진은 화면 안의 가짜 결과 |
+| 옷 (`Item`): 조회, 등록, 삭제, 추천 제외 | `Item` | `closet-service` | 등록(분석·확정)·수정(`PATCH`)은 배포됨. 목록·상세 조회는 개발 서버에서 확인됨, 삭제는 로컬에서만 확인됨. 추천 제외(`PATCH`의 `recommend_yn`)는 코드에 있고 배포 전 | 옷장 화면은 목록·상세·삭제와 이름·메모 수정을, 옷 등록 화면은 분석·확정 저장을 서버로 부름(`VITE_MOCK_CLOSET=true`면 가짜 옷장). 홈·캘린더·추천은 가짜 데이터(`S.items`) |
+| 옷 사진 분석(AI가 고른 값)과 확정 저장 (`Upload`) | `Item`, `Category` | `closet-service` (BE가 ML을 부름) | API 있음([5장](#5-이미지와-파일)). 프론트는 분석(`Upload` → `analyzeItemPhoto`)과 확정 저장(`Upload` → `createItem`)을 연결 | `VITE_MOCK_CLOSET=true`면 `items.ts`의 가짜 분석 결과, 예시 사진은 화면 안의 가짜 결과 |
 | 추천 코디 (`Outfit`) | `Outfit` | `recommendation-service` | 계약 미확정 | `store.ts`의 규칙 + 가짜 데이터 |
 | 저장한 코디 (`Saved`) | `Saved` | 미정 | 담당 미정 | 가짜 데이터 |
 | 입은 기록 (`Hist`), 입을 계획 (`Plan`) | `Hist`, `Plan` | 미정 | 담당 미정 | 가짜 데이터 |
@@ -306,7 +306,7 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
 
 | 데이터 | 저장 위치 | 화면이 받는 방법 |
 | --- | --- | --- |
-| 옷 정보(이름, 종류, 세부 종류, 색, 스타일 등) | DB (`closet_items`) | 옷 사진 분석 응답(JSON)으로 받습니다. 저장한 옷은 목록(`GET /api/closet/items`, `id`·`name`·`preview_url`만)과 상세(`GET /api/closet/items/{id}`)로 다시 받습니다(배포 전) |
+| 옷 정보(이름, 종류, 세부 종류, 색, 스타일 등) | DB (`closet_items`) | 옷 사진 분석 응답(JSON)으로 받습니다. 저장한 옷은 목록(`GET /api/closet/items`, `id`·`name`·`preview_url`만)과 상세(`GET /api/closet/items/{id}`)로 다시 받습니다(개발 서버에서 확인됨) |
 | 옷 사진 파일 | Blob Storage (DB에는 파일 키만) | 분석 직후에는 응답의 `previewImg`(5분 동안만 열리는 SAS 주소), 확정한 뒤에는 `GET /api/closet/preview?id=`(주소가 아니라 이미지 자체, 세션 쿠키 필요) |
 
 - BE는 확정한 옷 사진의 주소를 따로 주지 않습니다. 그래서 `Item.img`는 `GET /api/closet/preview?id=` 경로로 만들면 됩니다. 같은 출처의 `/api`로 부르면 `<img>`도 세션 쿠키를 같이 보냅니다. Capacitor 앱에서는 `VITE_CLOSET_API_URL`을 앞에 붙인 전체 주소가 필요합니다.
@@ -330,7 +330,7 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
 | 단계 | 요청 함수(이름은 프론트가 정함) | 호출 API (`closet-service`) |
 | --- | --- | --- |
 | ①~④ 분석 | `analyzeItemPhoto(file)` | `POST /api/closet/analyze` |
-| ⑥ 확정 저장 | `createItem(input)` (확정에는 DRAFT의 `id`가 필요해서 모양을 다시 정해야 함) | `POST /api/closet/items/{id}/confirm` |
+| ⑥ 확정 저장 | `createItem(draftId, input)` (DRAFT의 `id`와 확인 창에서 고친 값을 받음) | `POST /api/closet/items/{id}/confirm` |
 | 저장한 뒤 고치기 | `updateItem(id, input)` | `PATCH /api/closet/items/{id}` |
 
 - 분석 응답에서 `sub_category`, `color`, `hex`는 `null`, `styles`는 빈 배열일 수 있습니다. 색을 고르지 못한 분석(`color: null`)은 확정할 때 `color`를 꼭 보내야 합니다.
@@ -413,7 +413,7 @@ try {
 - **날짜 형식이 섞여 있습니다.** `Item.lastWorn`, `Hist.date`, `Plan.date`는 `YYYY-MM-DD` 문자열(`data/dates.ts`)이고, `Saved.at`(예: '11월 26일')과 `Post.ago`·`Comment.ago`(예: '2시간 전')는 아직 화면 문구입니다. 서버가 ISO 8601 날짜를 주면 `src/api/` 안에서 `YYYY-MM-DD`로 바꿔 넣고, 화면 문구는 그릴 때 만듭니다.
 - **`Plan.date`는 `'2026-11-24'` 형식 문자열**(`dkey`)입니다. 서버가 같은 형식을 주는지 확인합니다.
 - **`Item.id`, `Post.id`는 숫자인데, `closet-service`는 옷 id를 문자열(bigint)로 줍니다.** `types.ts`를 바꿀지(팀 확인 필요), `src/api/` 안에서 숫자로 바꿀지 먼저 정합니다. 또한 `S.uid`, `S.sid`, `S.pid`는 새 id를 만들려고 임시로 쓰는 번호라서 서버가 id를 정해 주면 쓰지 않게 됩니다.
-- **옷 목록·상세·삭제 API는 코드에 있지만 아직 배포 전입니다.** 배포되면 4단계(`S.items`를 서버에서 불러오기)와 옷 삭제를 연결할 수 있습니다. 목록은 `id`·`name`·`preview_url`만 주므로, 옷장·홈에 필요한 나머지 칸(종류·색 등)은 상세 조회로 채우거나 BE에 목록 필드 추가를 요청해야 합니다. 삭제는 행을 지우지 않고 숨김(`disp_yn = 'N'`) 처리입니다.
+- **옷 목록·상세 조회는 개발 서버에서 확인되었고, 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인).** 옷장 화면에는 이미 연결했습니다. 홈·캘린더까지 4단계(`S.items`를 서버에서 불러오기)로 넘기려면, 목록은 `id`·`name`·`preview_url`만 주므로, 옷장·홈에 필요한 나머지 칸(종류·색 등)은 상세 조회로 채우거나 BE에 목록 필드 추가를 요청해야 합니다. 삭제는 행을 지우지 않고 숨김(`disp_yn = 'N'`) 처리입니다.
 - **로딩 상태가 새로 생깁니다.** 지금은 데이터가 처음부터 있어서 로딩 화면이 없습니다. "불러오는 중", "실패", "비어 있음" 세 경우를 화면마다 어떻게 보여 줄지 디자인과 정합니다. 가짜 데이터에도 `mock()`으로 300ms 지연을 주므로 서버 없이도 이 화면을 미리 볼 수 있습니다.
 - **새로고침하면 서버에서 다시 불러옵니다.** 지금처럼 처음 상태로 돌아가지 않으므로, 세션 쿠키가 남아 있어야 로그인 상태가 유지됩니다. 앱을 켤 때 `/api/auth/me`로 로그인 상태를 되찾습니다.
 

@@ -3,7 +3,7 @@
 // - 예전에는 사진마다 후보 3개를 고르게 했는데, 고르는 일이 사진 수만큼 늘어서 바꿨다.
 //   지금은 AI가 고른 값이 선택된 채로 창이 열리고, 사용자는 틀린 것만 눌러 바꾼 뒤 '다음 옷'을 누른다.
 // - 첫 사진의 분석이 끝나면 확인 창이 저절로 열린다. 다음 사진이 아직 분석 중이면 창 안에서 기다린다.
-// - 마지막 옷에서는 버튼이 '옷장에 N벌 넣기'로 바뀌고, 누르면 한꺼번에 옷장에 넣는다.
+// - 마지막 옷에서는 버튼이 '옷장에 N벌 넣기'로 바뀌고, 누르면 한꺼번에 서버에 확정 저장(createItem)하고 앱 옷장에도 넣는다.
 // - 무늬는 이 프로젝트에서 다루지 않는다. 고르는 칸이 없고 옷에도 저장하지 않는다.
 // 분석: 올린 사진은 서버의 옷 사진 분석 API(api/items.ts의 analyzeItemPhoto)로 한 장씩 차례로 보낸다 (runAnalysis).
 //   서버에는 원본이 아니라 Tile.file(1024×1024px로 줄인 JPEG)을 보낸다. 그래서 먼저 줄이고(resizeImage, src/image.ts) 줄인 뒤에 분석한다.
@@ -13,13 +13,14 @@
 //   다시 찍기·실패한 사진은 확인 창에서 빼거나 다시 찍고/다시 시도할 수 있고, 옷장에 넣을 때는 넣지 않는다.
 // - 분석은 이 화면이 열려 있을 때만 다음 사진으로 넘어간다: 화면을 나가면 보내던 한 장만 끝내고 멈추고,
 //   돌아오면 남은 사진을 이어서 분석한다.
-// - 아직 확정 저장(confirm API)은 연결하지 않았다. 옷장에 넣기는 지금처럼 앱 안에서만 넣고,
-//   서버에 DRAFT로 저장된 옷(Tile.draftId)은 확정 저장을 연결할 때 쓴다.
+// - 확정 저장(api/items.ts의 createItem, POST confirm): 분석만 하면 서버 DB에는 AI가 만든 이름이 임시(DRAFT)로 들어 있다.
+//   그래서 '옷장에 넣기'를 누를 때 서버에 DRAFT로 저장된 옷(Tile.draftId)마다 사용자가 확인 창에서 고친 이름·종류·색·메모를 보내 확정한다.
+//   서버 id가 없는 옷(예시 사진)은 서버에 보내지 않고 앱 안에만 넣는다. 저장에 실패한 옷은 옷장에 넣지 않고 확인 창에 남긴다 (putInCloset).
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { analyzeFailKind, analyzeItemPhoto } from '../api/items'
+import { analyzeFailKind, analyzeItemPhoto, createItem } from '../api/items'
 import type { AnalyzeFailKind } from '../api/items'
-import { errorText } from '../api/error'
+import { ApiError, errorText } from '../api/error'
 import { Back, CameraIc, RetryIc } from '../components/Icons'
 // MATERIALS(재질 목록)는 재질 칸을 숨기는 동안 쓰지 않아 빼 두었다. 재질 칸을 다시 보이게 할 때 아래 주석과 함께 되살린다
 import { CATS, COLORS, /* MATERIALS, */ SUBS, photo } from '../data/seed'
@@ -53,13 +54,14 @@ type Status = 'resizing' | 'waiting' | 'analyzing' | 'done' | 'retake' | 'failed
  * - hex: "사진에서 색 뽑기"를 했을 때만 있는 실제 색. 서버가 주는 hex는 지금 쓰지 않는다 (확정 저장을 연결할 때 정함)
  * - file: 서버로 보낼 사진 (1024×1024px JPEG, 남는 곳은 흰 여백). 예시 사진은 앱 안 이미지라 보낼 파일이 없어서 null
  * - draftId: 서버가 DRAFT로 저장한 옷의 id. 확정 저장(confirm)에 쓸 값이라 받아만 둔다. 예시 사진과 가짜 데이터는 서버 id가 아니다
- * - alias: 확인 창에서 붙인 별명 (선택, 12자까지). 비어 있으면 별명 없이 원래 이름으로 넣는다.
- *   옷장에 넣을 때 Item.alias가 된다. 서버 옷 API에는 아직 별명 칸이 없어서 앱 안에만 남는다 (11/27)
+ * - memo: 확인 창에서 쓴 메모 (선택, 50자까지). 비어 있으면 메모 없이 넣고, 옷장에 넣을 때 Item.memo가 된다.
+ * - isNamed: 사용자가 확인 창의 이름 칸에 직접 쓴 이름인지. true면 종류·세부 종류·색을 바꿔도 이름을 비우지 않는다 (resetName).
+ *   이름은 분석이 정한 것이든 직접 쓴 것이든 똑같이 name 하나다 (별명은 따로 없다)
  */
 type Tile = {
   id: number; img: string | null; file: Blob | null; status: Status; error: string | null; failKind: AnalyzeFailKind | null; draftId: string | null
   name: string | null; cat: Category | null; sub: string | null; color: string | null; material: string | null; hex: string | null
-  alias: string
+  isNamed: boolean; memo: string
 }
 
 // 가짜 분석 결과. 예시 사진(아래 DEMO_IDS)과 같은 순서. Figma 3. 옷 등록의 예시(1/6 면, 3/6 울, 6/6 데님)와 값을 맞췄다
@@ -93,8 +95,16 @@ let batchSeq = 0
 /** 예시 사진의 가짜 분석이 걸리는 시간(밀리초). 실제 분석처럼 '확인 중'이 잠깐 보이게 */
 const DEMO_ANALYZE_MS = 650
 
+/** 종류·세부 종류·색이 바뀌면 이름을 비워서, 옷장에 넣을 때 "색 세부 종류"로 새로 만든다 (분석이 정한 이름과 실제 값이 어긋나지 않게).
+ *  사용자가 직접 쓴 이름(isNamed)은 지우지 않는다 */
+function resetName(b: Tile) { if (!b.isNamed) b.name = null }
+
+/** 확인 창의 이름 칸에 보여 줄 이름: 정해진 이름, 없으면 옷장에 넣을 때 만들 "색 세부 종류" */
+const nameOf = (b: Tile) => b.name || [b.color, b.sub || b.cat].filter(Boolean).join(' ')
+
 /** 분석이 끝난 사진에 AI 값을 채운다. 예시 사진의 가짜 결과와 서버 결과 모두 여기로 넣는다 */
 function fill(b: Tile, p: Pred) {
+  b.isNamed = false
   b.name = p.name; b.cat = p.cat; b.sub = p.sub; b.color = p.color; b.material = p.material; b.hex = null
   b.status = 'done'; b.error = null; b.failKind = null
 }
@@ -255,7 +265,7 @@ async function startBatch(files: FileList | Blob[] | null) {
   const tiles: Tile[] = list.map((f, i) => ({
     id: ++S.uid, img: f ? null : photo(DEMO_IDS[i % DEMO_IDS.length]) || null, file: null,
     status: f ? 'resizing' : 'waiting', error: null, failKind: null, draftId: null, // 예시 사진은 줄일 것이 없어서 바로 차례를 기다린다
-    name: null, cat: null, sub: null, color: null, material: null, hex: null, alias: '',
+    name: null, cat: null, sub: null, color: null, material: null, hex: null, isNamed: false, memo: '',
   }))
   batch = tiles; cur = 0; autoOpened = false
   emit()
@@ -274,18 +284,46 @@ async function startBatch(files: FileList | Blob[] | null) {
  *  서버가 색을 못 고르면(color null) 사용자가 색을 골라야 넣을 수 있다 */
 const isSet = (b: Tile) => b.status === 'done' && !!b.cat && !!b.color
 
+/** 옷장에 넣는 중인지(서버에 확정 저장을 보내는 중). 넣는 동안은 확인 창의 버튼을 비활성화해서 같은 옷을 두 번 저장하지 않게 한다 (API_CONVENTION 3장).
+ *  화면 모듈 변수라서 로그아웃 때 처음 값으로 되돌린다 (registerModuleReset) */
+let isPutting = false
+
 /**
  * 정리한 사진을 모두 옷장에 넣는다. 확인 창의 마지막 옷에서 '옷장에 N벌 넣기'를 누르면 부른다.
- * 이름이 비어 있으면(값을 바꾼 경우) "색 세부 종류"로 새로 만든다. 넣은 사진은 batch에서 빼서, 다음 묶음을 받을 때 주소가 해제되지 않게 한다
+ * - 서버에 DRAFT로 저장된 옷(draftId)은 확정 저장(createItem)으로 사용자가 고친 이름·종류·색·메모를 서버에 남긴다.
+ *   안 하면 서버 DB에는 AI가 만든 이름이 그대로 남는다. 서버 id가 없는 옷(예시 사진)은 서버에 보내지 않고 앱 안에만 넣는다
+ * - 이름이 비어 있으면(값을 바꾼 경우) "색 세부 종류"로 새로 만든다 (nameOf). 색 코드(hex)는 사진에서 뽑았을 때만 있어서,
+ *   없으면 null로 보내 서버가 분석한 옛 색 코드가 바꾼 색과 어긋나게 남지 않게 한다
+ * - 저장에 성공한 옷만 앱 옷장에 넣고 batch에서 뺀다 (빼는 것은 다음 묶음을 받을 때 사진 주소가 해제되지 않게 하려는 것).
+ *   실패한 옷은 확인 창에 남겨 다시 '옷장에 넣기'를 누를 수 있게 한다. 로그인이 풀렸으면(401) 로그인 화면으로 보낸다
  */
-function putInCloset() {
+async function putInCloset() {
+  if (isPutting) return
   const take = batch.filter(isSet)
+  const seq = batchSeq
+  isPutting = true; emit()
+  const results = await Promise.allSettled(take.map((b) => b.draftId
+    ? createItem(b.draftId, { name: nameOf(b), cat: b.cat!, sub: b.sub, color: b.color!, hex: b.hex, memo: b.memo.trim() || null })
+    : Promise.resolve()))
+  isPutting = false
+  if (seq !== batchSeq) return // 저장하는 동안 로그아웃 등으로 묶음이 바뀌었다
+  const saved = take.filter((_, i) => results[i].status === 'fulfilled')
+  const failed = take.filter((_, i) => results[i].status === 'rejected')
+  const reasons = results.flatMap((r) => r.status === 'rejected' ? [r.reason] : [])
   // 홈의 선택은 ID 기반이므로 새 옷을 맨 앞에 넣어도 기존 선택이 유지된다
-  addItems(take.map((b) => ({
-    id: b.id, name: b.name || `${b.color} ${b.sub || b.cat}`, alias: b.alias.trim() || null, cat: b.cat!, sub: b.sub, color: b.color!, hex: b.hex, material: b.material,
+  addItems(saved.map((b) => ({
+    id: b.id, name: nameOf(b), memo: b.memo.trim() || null, cat: b.cat!, sub: b.sub, color: b.color!, hex: b.hex, material: b.material,
     rec: 0, tags: [], lastWorn: null, img: b.img || undefined, isNew: true, added: Date.now(),
   })))
-  batch = batch.filter((b) => !isSet(b))
+  batch = batch.filter((b) => !saved.includes(b))
+  if (failed.length) {
+    // 저장하지 못한 옷은 확인 창에 남기고, 그 옷부터 다시 보여 준다. 알림은 첫 실패의 이유를 쓴다 (errorText)
+    cur = Math.max(0, batch.indexOf(failed[0]))
+    if (reasons.some((e) => e instanceof ApiError && e.status === 401)) return loginForUpload()
+    toast(`${saved.length ? `${saved.length}벌만 옷장에 넣었어요. ` : ''}${failed.length}벌을 저장하지 못했어요. ${errorText(reasons[0])}`)
+    emit()
+    return
+  }
   cur = 0 // 남은 사진이 있으면 처음부터 이어서 확인. 그대로 두면 남은 장수보다 큰 번호가 남아 '이어서 확인하기 (6 / 1)'처럼 보였다
   closeAll()
   toast(`${take.length}벌을 옷장에 넣었어요`)
@@ -477,7 +515,7 @@ let colorPick: string | null = null
 registerModuleReset(() => {
   batchSeq++ // 보내던 분석의 결과가 늦게 와도 창을 열지 않게. 차례 돌리기는 batch가 비어 바로 끝난다
   batch.forEach((tile) => { if (tile.img?.startsWith('blob:')) URL.revokeObjectURL(tile.img) })
-  batch = []; cur = 0; autoOpened = false; onScreen = false; scanning = false; colorPick = null
+  batch = []; cur = 0; autoOpened = false; onScreen = false; scanning = false; colorPick = null; isPutting = false
 })
 /** 확인 창을 i번째 사진에서 연다. 창 안의 이전·다음 옷 버튼은 cur만 바꾸고 같은 창을 다시 그린다 */
 function openConfirm(i: number) {
@@ -505,7 +543,7 @@ function openColorTable(b: Tile) {
       <div className="row2 mt18">
         <button className="btn" onClick={closeModal}>취소</button>
         <button className="btn solid" onClick={() => {
-          if (colorPick && (colorPick !== b.color || b.hex)) { b.color = colorPick; b.hex = null; b.name = null; toast(`색을 ${colorPick}${euro(colorPick)} 바꿨어요`) }
+          if (colorPick && (colorPick !== b.color || b.hex)) { b.color = colorPick; b.hex = null; resetName(b); toast(`색을 ${colorPick}${euro(colorPick)} 바꿨어요`) }
           closeModal(); emit()
         }}>이 색으로 할게요</button>
       </div>
@@ -567,12 +605,12 @@ function Confirm() {
         <>
           <h4>종류</h4>
           {/* 종류를 바꾸면 세부 종류는 그 종류에 맞지 않으므로 비운다 (예: 상의 → 하의면 '셔츠'가 남으면 안 됨) */}
-          <div className="opts">{CATS.filter((c) => !HIDDEN_CATS.includes(c)).map((c) => <button key={c} className={`opt ${b.cat === c ? 'on' : ''}`} onClick={() => { if (b.cat !== c) { b.sub = null; b.name = null } b.cat = c; emit() }}>{c}</button>)}</div>
+          <div className="opts">{CATS.filter((c) => !HIDDEN_CATS.includes(c)).map((c) => <button key={c} className={`opt ${b.cat === c ? 'on' : ''}`} onClick={() => { if (b.cat !== c) { b.sub = null; resetName(b) } b.cat = c; emit() }}>{c}</button>)}</div>
           {/* 세부 종류: 고른 종류에 맞는 것만 보여 줌 (SUBS). 같은 상의라도 셔츠·니트·티셔츠는 코디가 달라서 따로 고른다 */}
           {b.cat && (
             <>
               <h4>세부 종류</h4>
-              <div className="opts">{SUBS[b.cat].map((x) => <button key={x} className={`opt ${b.sub === x ? 'on' : ''}`} onClick={() => { if (b.sub !== x) b.name = null; b.sub = x; emit() }}>{x}</button>)}</div>
+              <div className="opts">{SUBS[b.cat].map((x) => <button key={x} className={`opt ${b.sub === x ? 'on' : ''}`} onClick={() => { if (b.sub !== x) resetName(b); b.sub = x; emit() }}>{x}</button>)}</div>
             </>
           )}
           {/* Figma v4 3-9: 뽑은(또는 고른) 색과 이름만 보여 주고, 다른 색은 '색 바꾸기'로 18색 표 창을 열어 고른다 (11/27).
@@ -584,11 +622,17 @@ function Confirm() {
             <p>{b.hex ? <>사진에서 뽑은 색이에요<br />가장 가까운 이름은 <b>{b.color}</b></> : b.color ? <>고른 색이에요<br /><b>{b.color}</b></> : <>사진에서 색을 알아보지 못했어요<br />'색 바꾸기'로 골라 주세요</>}</p>
           </div>
           <button className="btn full mt8" onClick={() => openColorTable(b)}>색 바꾸기</button>
-          <button className="link scanlink" disabled={scanning} onClick={() => { scanning = true; emit(); scanColor(b, () => { scanning = false; b.name = null; emit() }) }}>{scanning ? '색을 뽑는 중이에요' : '사진에서 색 다시 뽑기'}</button>
-          {/* 별명 (11/27): 옷 등록 때부터 붙일 수 있게. 옷 크게 보기의 '별명 붙이기'와 같은 규칙(12자까지, 비우면 원래 이름).
-              입력할 때마다 다시 그리지 않도록 tile에 바로 넣기만 한다 (옷장에 넣을 때 읽음) */}
-          <label className="field2 alias-field"><span>별명 (선택)</span>
-            <input key={b.id} defaultValue={b.alias} maxLength={12} placeholder={`예: 최애 ${b.sub || b.cat || '옷'}`} onChange={(e) => { b.alias = e.target.value }} /></label>
+          <button className="link scanlink" disabled={scanning} onClick={() => { scanning = true; emit(); scanColor(b, () => { scanning = false; resetName(b); emit() }) }}>{scanning ? '색을 뽑는 중이에요' : '사진에서 색 다시 뽑기'}</button>
+          {/* 이름: 분석이 정한 이름이 채워져 있고, 직접 바꿔도 된다 (50자까지, 서버가 받는 길이). 비우면 옷장에 넣을 때 "색 세부 종류"로 만든다.
+              입력할 때마다 다시 그리지 않도록 tile에 바로 넣기만 한다 (옷장에 넣을 때 읽음).
+              종류·세부 종류·색을 바꾸면 분석이 정한 이름은 새로 만들어지므로 칸도 새로 그리도록 key에 그 값들을 넣는다.
+              이름 자체는 key에 넣지 않는다 (넣으면 타자를 칠 때마다 칸이 새로 그려져 입력이 끊긴다) */}
+          <label className="field2 alias-field"><span>이름</span>
+            <input key={`${b.id}|${b.cat}|${b.sub}|${b.color}`} defaultValue={nameOf(b)} maxLength={50}
+              onChange={(e) => { const v = e.target.value.trim(); b.name = v || null; b.isNamed = !!v }} /></label>
+          {/* 메모 (선택): 옷에 남겨 두고 싶은 말. 이름 칸과 같이 tile에 바로 넣기만 하고 옷장에 넣을 때 읽는다 (50자까지) */}
+          <label className="field2 alias-field"><span>메모 (선택)</span>
+            <input key={b.id} defaultValue={b.memo} maxLength={50} placeholder="예: 출근할 때 입기 좋음" onChange={(e) => { b.memo = e.target.value }} /></label>
           {/* 재질 칸: 화면에서 잠시 숨김 (2026-11-26). 다시 보이게 하려면 아래 주석을 풀고, 위 import의 MATERIALS도 되살린다.
               AI가 고른 재질 값(b.material)은 그대로 옷에 저장된다
           <h4>재질</h4>
@@ -597,9 +641,9 @@ function Confirm() {
         </>
       )}
       <div className="row2 one-btns">
-        <button className="btn" disabled={cur === 0} onClick={() => { cur--; emit() }}>이전</button>
-        <button className="btn solid" disabled={!canNext || (last && !setCount)} onClick={() => { if (last) putInCloset(); else { cur++; emit() } }}>
-          {last ? `옷장에 ${setCount}벌 넣기` : '다음 옷'}
+        <button className="btn" disabled={cur === 0 || isPutting} onClick={() => { cur--; emit() }}>이전</button>
+        <button className="btn solid" disabled={!canNext || (last && !setCount) || isPutting} onClick={() => { if (last) putInCloset(); else { cur++; emit() } }}>
+          {last ? (isPutting ? '저장하는 중이에요' : `옷장에 ${setCount}벌 넣기`) : '다음 옷'}
         </button>
       </div>
     </>

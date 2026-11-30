@@ -104,12 +104,6 @@ export const useApp = () => { useSyncExternalStore(subscribe, () => version); re
 export const byId = (id?: number | null) => (id ? S.items.find((i) => i.id === id) : undefined)
 /** 빈 값(null·undefined)을 걸러 내면서 타입도 좁힌다. `.filter(present)`로 쓰면 `as Item[]` 단언 없이 Item[]이 된다 (코드 리뷰 32번) */
 export const present = <T>(x: T | null | undefined): x is T => x != null
-/**
- * 옷장에서 보여 줄 옷 이름: 별명이 있으면 별명, 없으면 원래 이름.
- * 별명은 내 옷장에서 알아보기 쉽게 붙이는 이름이라 옷장 화면(카드·크게 보기)에서만 쓰고,
- * 홈·캘린더·커뮤니티는 다른 사람도 알아볼 수 있게 원래 이름(name)을 그대로 쓴다.
- */
-export const displayName = (it: Item) => it.alias || it.name
 /** 옷 색 코드: 사진에서 뽑은 색 → 색 이름의 기본 색 → 회색 순서 */
 export const hexOf = (it: Item) => it.hex || COLORS[it.color] || '#CCCCCC'
 /** 오늘을 포함해 S.RECENT일 안에 입은 옷인지 (안내 문구용. 추천에서 빼는 기준은 오늘을 뺀 isPast) */
@@ -542,7 +536,10 @@ export function deleteItem(it: Item) {
   changeSelection(() => removeItem(it))
 }
 export function setExcluded(it: Item, on: boolean) { changeSelection(() => { it.ex = on }) }
-export function setAlias(it: Item, value: string) { it.alias = value.trim() || null; emit() }
+/** 옷 메모 바꾸기. 메모는 비워도 되므로 공백뿐이면 메모를 지운다(null) */
+export function setMemo(it: Item, value: string) { it.memo = value.trim() || null; emit() }
+/** 옷 이름 바꾸기. 이름은 비울 수 없어서 공백뿐이면 바꾸지 않고 false를 돌려준다 */
+export function setName(it: Item, value: string) { const v = value.trim(); if (!v) return false; it.name = v; emit(); return true }
 export function deleteSaved(id: number) {
   const i = S.saved.findIndex((item) => item.id === id)
   if (i >= 0) { S.saved.splice(i, 1); emit() }
