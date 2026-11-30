@@ -1,15 +1,21 @@
 // 옷 크게 보기 창과 그 안에서 여는 창(별명 붙이기, 옷 삭제 확인).
+// lightbox는 앱 안의 옷(Item, 가짜 데이터)용이고, openClosetItem은 옷장 화면의 서버 옷(상세 API로 불러옴)용이다.
 // 창을 여는 함수만 있는 파일이다. 옷 사진 칸 컴포넌트(Ph.tsx)와 한 파일에 있으면 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다 (코드 리뷰 29번)
+import * as itemsApi from '../api/items'
+import type { ClosetDetail } from '../api/items'
+import { ApiError, errorText } from '../api/error'
+import { COLORS } from '../data/seed'
 import type { Item } from '../data/types'
-import { deleteItem, displayName, hexOf, iga, setAlias, setExcluded, worn } from '../store'
-import { closeAll, openModal, toast } from '../ui'
+import { toLogin } from '../nav'
+import { deleteItem, displayName, emit, hexOf, iga, setAlias, setExcluded, worn } from '../store'
+import { O, closeAll, openModal, toast } from '../ui'
 
 /** 사진 크게 보기 */
 export function lightbox(it: Item) {
   openModal(() => (
     <>
       {/* 누르는 곳이 아니라 보여 주기만 하는 사진이라 버튼이 아닌 div (코드 리뷰 34번). .ph의 확대 커서는 끈다 */}
-      <div className="ph big" style={{ cursor: 'default' }}>
+      <div className="ph big">
         {it.img && <img src={it.img} alt="" />}
         <span className="chip" style={{ background: hexOf(it) }} />
         <p className="lbl">{it.img ? '' : '사진 자리'}</p>
@@ -32,7 +38,7 @@ export function lightbox(it: Item) {
         }}>{it.ex ? '다시 추천받기' : '추천에서 빼기'}</button>
         <button className="btn solid" onClick={closeAll}>닫기</button>
       </div>
-      <button className="link danger" style={{ display: 'block', margin: '6px auto 0' }} onClick={() => confirmDelete(it)}>옷장에서 삭제</button>
+      <button className="link danger lb-del" onClick={() => confirmDelete(it)}>옷장에서 삭제</button>
     </>
   ), 'lb')
 }
@@ -71,6 +77,101 @@ function confirmDelete(it: Item) {
       <div className="row2 mt18">
         <button className="btn" onClick={() => lightbox(it)}>취소</button>
         <button className="btn solid danger" onClick={() => { deleteItem(it); closeAll(); toast('옷을 삭제했어요') }}>삭제</button>
+      </div>
+    </>
+  ))
+}
+
+/**
+ * 옷장 화면의 서버 옷 크게 보기. 상세 API(GET /api/closet/items/{id})로 불러와서 보여 준다.
+ * - 불러오는 동안은 '불러오는 중' 창을 띄운다. 그 사이 사용자가 창을 닫았거나 다른 창으로 바뀌었으면(O.modal이 달라짐) 결과를 버린다.
+ *   안 그러면 닫은 창이 갑자기 다시 열린다
+ * - 불러오지 못하면 창을 닫고 알림을 띄운다. 로그인이 풀렸으면(401) 알림 대신 로그인 화면으로 보낸다.
+ *   404(이미 없는 옷)면 옷장 목록도 다시 불러오도록 onGone을 부른다
+ * - onGone: 이 옷이 옷장에서 사라졌을 때(삭제 성공, 이미 없는 옷) 부른다. 옷장 화면이 목록을 다시 불러온다
+ */
+export function openClosetItem(id: string, onGone: () => void) {
+  const loading = () => <p className="sub">불러오는 중이에요</p>
+  openModal(loading, 'lb')
+  itemsApi.getItem(id).then((d) => {
+    if (O.modal === loading) showClosetDetail(d, onGone)
+  }).catch((e) => {
+    if (O.modal !== loading) return
+    if (goLoginIf401(e)) return
+    closeAll(); toast(errorText(e))
+    if (e instanceof ApiError && e.status === 404) onGone()
+  })
+}
+
+/** 로그인이 풀렸으면(401) 열려 있는 창을 닫고 로그인 화면으로 보낸 뒤 true를 돌려준다. 로그인이 끝나면 옷장으로 돌아온다 (API_CONVENTION 3장 "401").
+ *  창을 먼저 닫고 화면을 옮기는 순서는 다른 창 안의 버튼(설정 등)과 같다 */
+function goLoginIf401(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.status !== 401) return false
+  closeAll(); toLogin('/closet')
+  return true
+}
+
+/** 서버 옷의 이름(name 하나뿐이다). 앱에서 등록한 옷은 이름이 항상 있어서 대체 문구를 만들지 않는다.
+ *  명세상 null일 수 있어 타입은 그대로 두고, null이면 빈 글자로 둔다 */
+const closetName = (d: ClosetDetail) => d.name ?? ''
+
+/** 서버 옷 상세 창. 앱 안 옷(lightbox)과 달리 입은 기록·AI 추천 횟수가 없어서 서버가 주는 값만 보여 준다.
+ *  추천 제외를 바꾸는 API는 아직 연결하지 않아서 '추천에서 빼기' 버튼은 두지 않는다 */
+function showClosetDetail(d: ClosetDetail, onGone: () => void) {
+  // 칩 색: 옷의 색 코드 → 없으면 색 이름의 대표 색 → 없으면 선 색
+  const chip = d.hex || (d.color && COLORS[d.color]) || 'var(--line)'
+  openModal(() => (
+    <>
+      <div className="ph big">
+        {d.previewUrl && <img src={d.previewUrl} alt="" />}
+        <span className="chip" style={{ background: chip }} />
+        <p className="lbl">{d.previewUrl ? '' : '사진 자리'}</p>
+      </div>
+      <h3>{closetName(d)}</h3>
+      <dl>
+        {/* 이름은 위의 제목이다. 메모는 항상 보여 주고 값이 없으면 '없음'. 이름·메모 편집은 서버 수정 API(PATCH)를 연결할 때 붙인다 */}
+        <dt>메모</dt><dd>{d.memo || '없음'}</dd>
+        <dt>종류</dt><dd>{d.cat}{d.sub ? ` · ${d.sub}` : ''}</dd>
+        <dt>색</dt><dd>{d.color || '고르지 않음'}</dd>
+        {d.styles.length > 0 && <><dt>스타일</dt><dd>{d.styles.join(', ')}</dd></>}
+        {d.tags.length > 0 && <><dt>태그</dt><dd>{d.tags.join(', ')}</dd></>}
+        <dt>AI 추천</dt><dd>{d.isExcluded ? '추천에서 뺀 옷' : '추천에 포함'}</dd>
+      </dl>
+      <button className="btn solid full" onClick={closeAll}>닫기</button>
+      <button className="link danger lb-del" onClick={() => confirmDeleteClosetItem(d, onGone)}>옷장에서 삭제</button>
+    </>
+  ), 'lb')
+}
+
+/**
+ * 서버 옷 삭제 확인 창. 삭제 API(DELETE)가 성공하면 창을 닫고 onGone으로 목록을 다시 불러오게 한다.
+ * - 삭제 중에는 '삭제' 버튼을 비활성화한다. 또 누르면 같은 요청이 두 번 가서 두 번째는 404가 되기 때문이다 (API_CONVENTION 3장)
+ * - 로그인이 풀렸으면(401) 알림 대신 로그인 화면으로 보낸다
+ * - 이미 없는 옷(404)이면 실패가 아니라 '사라진 옷'이므로 같은 방식으로 정리한다
+ * - 그 밖의 실패는 창을 그대로 두고 알림만 띄워서 다시 누를 수 있게 한다
+ */
+function confirmDeleteClosetItem(d: ClosetDetail, onGone: () => void) {
+  let isBusy = false // 삭제 요청을 보내는 중인지. 창은 emit()으로 다시 그려야 버튼의 비활성화가 반영된다
+  const remove = async () => {
+    if (isBusy) return
+    isBusy = true; emit()
+    try {
+      await itemsApi.deleteItem(d.id)
+      closeAll(); toast('옷을 삭제했어요'); onGone()
+    } catch (e) {
+      isBusy = false; emit()
+      if (goLoginIf401(e)) return
+      if (e instanceof ApiError && e.status === 404) { closeAll(); toast('이미 없는 옷이에요'); onGone() }
+      else toast(errorText(e))
+    }
+  }
+  openModal(() => (
+    <>
+      <h3>이 옷을 삭제할까요?</h3>
+      <p className="sub">{d.name ? `${d.name}${iga(d.name)} ` : '이 옷이 '}옷장에서 사라져요. 되돌릴 수 없어요.</p>
+      <div className="row2 mt18">
+        <button className="btn" onClick={() => showClosetDetail(d, onGone)}>취소</button>
+        <button className="btn solid danger" disabled={isBusy} onClick={remove}>삭제</button>
       </div>
     </>
   ))

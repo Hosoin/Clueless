@@ -1,5 +1,6 @@
 // 옷(Item) 관련 요청 (closet-service). 규칙은 docs/API_CONVENTION.md 2장·5장 참고.
-// 지금은 옷 사진 분석 요청(POST /api/closet/analyze)만 있다.
+// 요청 함수: 옷 사진 분석(analyzeItemPhoto), 옷장 목록(getItems), 옷 상세(getItem), 옷 삭제(deleteItem).
+// 목록·상세·삭제는 이 파일 맨 아래 "옷장 목록·상세·삭제" 구역에 있다. 옷 사진 분석은 아래 설명 그대로다.
 //  - 요청: multipart/form-data, 'image' 칸에 사진 파일 1개. JPEG·PNG·WebP, 최대 10 MiB. 세션 쿠키와 CSRF 헤더가 필요하다
 //  - 응답: 200 { retake: true } (다시 찍기, 서버에 저장 안 함)
 //          또는 200 { id, previewImg, category, sub_category, color, hex, styles, name, retake: false } (DRAFT로 저장됨)
@@ -12,7 +13,7 @@
 import { CATS, COLORS, STYLES, SUBS } from '../data/seed'
 import type { Category } from '../data/types'
 import { fetchMe } from './auth'
-import { MOCK, closetFetch, mock } from './client'
+import { CLOSET_URL, MOCK, closetFetch, mock } from './client'
 import { ApiError } from './error'
 
 /** 가짜 데이터 상태(VITE_MOCK_CLOSET=true)에서 돌려줄 분석 결과. 부를 때마다 다음 것을 돌려준다.
@@ -198,4 +199,174 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
   try { raw = await res.json() } catch { raw = null } // 본문이 JSON이 아니면 아래에서 502로 처리
   if (!raw || typeof raw !== 'object') throw new ApiError(502, 'BAD_RESPONSE', '사진을 확인하지 못했어요. 잠시 후 다시 시도해 주세요')
   return toAnalysis(raw as AnalyzeResponse)
+}
+
+
+/* ================= 옷장 목록·상세·삭제 =================
+ * 모두 로그인 세션 쿠키로 본인을 식별한다 (user_id는 보내지 않는다). 본인의 확정(CONFIRMED)·삭제 안 한 옷만 대상이고,
+ * 사진 분석 직후의 DRAFT는 나오지 않는다. GET은 CSRF가 필요 없고, DELETE만 CSRF 헤더가 필요하다 (closetFetch가 붙인다).
+ *  - GET    /api/closet/items?category=&color=&recommend_yn=   옷장 목록 (최신 순)
+ *  - GET    /api/closet/items/{id}                              옷 상세
+ *  - DELETE /api/closet/items/{id}                              옷 삭제 (논리 삭제, 204 본문 없음)
+ * 서버 필드 이름은 이 파일 안에서 프론트 이름으로 바꾼다. 화면은 서버 필드 이름을 모른다 (API_CONVENTION 2장).
+ * 옷 id는 서버가 큰 숫자(bigint)로 만들어서 문자열로 주고받는다. 앱의 Item.id(숫자)와는 다른 옷이라 따로 쓴다 (옷장 화면 전용).
+ * 가짜 데이터 상태(VITE_MOCK_CLOSET=true)면 서버 대신 아래 mockCloset을 쓴다. */
+
+/** 옷장 목록의 옷 한 벌. 카드에는 사진과 이름만 보여 준다. name·previewUrl은 null일 수 있다 */
+export type ClosetListItem = { id: string; name: string | null; previewUrl: string | null }
+
+/** 옷장 목록. totalCount는 필터를 적용한 뒤의 개수다 (빈 결과는 404가 아니라 totalCount 0, items 빈 배열) */
+export type ClosetList = { totalCount: number; items: ClosetListItem[] }
+
+/** 옷장 목록 필터. 모두 선택이고 AND로 합친다. '전체'는 키를 아예 적지 않는다 (빈 값은 400)
+ *  - category: CATS의 값 (상의·덧입기·하의·아우터·원피스)
+ *  - color: 색 이름 (COLORS의 키, 예: 블랙). HEX가 아니다
+ *  - recommend: 'Y' 추천 포함 / 'N' 추천 제외(옷장의 '추천 제외' 탭). 안 적으면 둘 다 */
+export type ClosetFilter = { category?: Category; color?: string; recommend?: 'Y' | 'N' }
+
+/** 옷 상세. 목록에는 없는 값들이다. name·sub·color·hex·memo·previewUrl은 null일 수 있고 styles·tags는 빈 배열일 수 있다
+ *  - hex: 이 옷의 색 코드. 색 필터의 대표 색(COLORS)과 다를 수 있다
+ *  - isExcluded: 추천에서 뺀 옷(recommend_yn이 'N')인지 */
+export type ClosetDetail = {
+  id: string; name: string | null; cat: Category; sub: string | null; color: string | null; hex: string | null
+  styles: string[]; tags: string[]; memo: string | null; isExcluded: boolean; previewUrl: string | null
+}
+
+/** 목록·상세 요청의 시간 제한(밀리초). 백엔드가 응답하지 않아도 무한히 기다리지 않게 한다 */
+const CLOSET_TIMEOUT_MS = 15_000
+
+/** 옷장 요청이 실패했을 때 상태 코드별 문구. 서버가 본문 없이 상태 코드만 주므로 문구는 프론트가 정한다.
+ *  400은 잘못된 필터·빈 값·중복 값·잘못된 id 형식, 403은 DELETE의 CSRF 누락·불일치(인증 확인보다 먼저 올 수 있음),
+ *  404는 없거나 남의 옷·초안·이미 삭제된 옷, 503은 DB 오류다. 503을 '옷 0벌'로 보여 주지 않으려고 오류로 던진다 */
+const CLOSET_ERRORS: Record<number, [code: string, message: string]> = {
+  400: ['BAD_REQUEST', '요청이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요'],
+  401: ['UNAUTHORIZED', '로그인하면 내 옷장을 볼 수 있어요'],
+  403: ['CSRF', '요청을 보내지 못했어요. 새로고침한 뒤 다시 해 주세요'],
+  404: ['NOT_FOUND', '이미 없는 옷이에요'],
+  503: ['DB_UNAVAILABLE', '옷장을 불러오지 못했어요. 잠시 후 다시 시도해 주세요'],
+}
+
+/** 상태 코드로 ApiError를 만든다. 표에 없는 코드는 일반 문구 */
+const closetError = (status: number) => {
+  const [code, message] = CLOSET_ERRORS[status] ?? [`HTTP_${status}`, '옷장을 불러오지 못했어요']
+  return new ApiError(status, code, message)
+}
+
+/** 서버 응답이 약속과 다를 때 던지는 오류. 502와 같은 뜻이라 화면은 '잠시 후 다시' 안내를 보여 준다 */
+const badClosetResponse = () => new ApiError(502, 'BAD_RESPONSE', '옷장을 불러오지 못했어요. 잠시 후 다시 시도해 주세요')
+
+/** 사진 주소를 <img src>에 쓸 수 있게 만든다. 서버는 '/api/closet/preview?id=42' 같은 상대 경로를 주고,
+ *  같은 출처 프록시(개발 서버·nginx)에서는 그대로 쓰면 세션 쿠키가 같이 간다. 프록시가 없는 Capacitor 앱은 CLOSET_URL을 앞에 붙인다.
+ *  비어 있으면 null (화면이 대체 이미지를 보여 준다) */
+const previewSrc = (v: unknown): string | null => !isText(v) ? null : /^https?:\/\//.test(v) ? v : `${CLOSET_URL}${v}`
+
+/** 서버의 id는 문자열이지만 숫자로 올 때를 대비해 문자열로 맞춘다. 비어 있거나 다른 모양이면 null */
+const idText = (v: unknown): string | null => isText(v) ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : null
+
+/** 응답 본문을 JSON 객체로 읽는다. JSON이 아니거나 객체가 아니면 잘못된 응답으로 본다 */
+async function readObject(res: Response): Promise<Record<string, unknown>> {
+  let raw: unknown
+  try { raw = await res.json() } catch { raw = null }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw badClosetResponse()
+  return raw as Record<string, unknown>
+}
+
+/** 문자열만 남긴 배열. 배열이 아니면 빈 배열 */
+const textList = (v: unknown): string[] => Array.isArray(v) ? v.filter(isText) : []
+
+/** 가짜 데이터 상태에서 쓰는 옷장. 서버의 CONFIRMED 옷을 흉내 낸다. 삭제하면 여기서 빠지고, 새로고침하면 처음으로 돌아온다 */
+let mockCloset: ClosetDetail[] = [
+  { id: '104', name: '아이보리 니트', cat: '상의', sub: '니트', color: '아이보리', hex: '#F1E9D6', styles: ['미니멀'], tags: ['데일리'], memo: null, isExcluded: false, previewUrl: null },
+  { id: '103', name: '블랙 슬랙스', cat: '하의', sub: '슬랙스', color: '블랙', hex: '#1E2235', styles: ['클래식'], tags: [], memo: '출근할 때 입기 좋음', isExcluded: false, previewUrl: null },
+  { id: '102', name: '카멜 코트', cat: '아우터', sub: '코트', color: '카멜', hex: null, styles: [], tags: [], memo: null, isExcluded: true, previewUrl: null },
+  { id: '101', name: '화이트 셔츠', cat: '상의', sub: '셔츠', color: '화이트', hex: '#FFFDF7', styles: ['클래식'], tags: ['데일리'], memo: null, isExcluded: true, previewUrl: null },
+]
+
+/**
+ * 옷장 목록을 불러온다 (GET /api/closet/items). 최신 순(서버가 정함)이고, 필터는 모두 선택이다.
+ * - 한글 값은 URLSearchParams가 인코딩한다. 값이 비어 있으면 키를 적지 않는다 (서버는 빈 값·중복 키를 400으로 거절한다)
+ * - 빈 결과는 오류가 아니라 { totalCount: 0, items: [] }
+ * - 실패하면 ApiError를 던진다. 서버에 닿지 못하거나 시간이 지나도 응답이 없으면 status 0.
+ *   화면에 보여 줄 때는 errorText(api/error.ts)를 쓴다
+ */
+export async function getItems(filter: ClosetFilter = {}): Promise<ClosetList> {
+  if (MOCK.closet) {
+    const list = mockCloset.filter((m) => (!filter.category || m.cat === filter.category) && (!filter.color || m.color === filter.color)
+      && (!filter.recommend || m.isExcluded === (filter.recommend === 'N')))
+    return mock({ totalCount: list.length, items: list.map((m) => ({ id: m.id, name: m.name, previewUrl: m.previewUrl })) })
+  }
+
+  const query = new URLSearchParams()
+  if (filter.category) query.set('category', filter.category)
+  if (filter.color) query.set('color', filter.color)
+  if (filter.recommend) query.set('recommend_yn', filter.recommend)
+  const qs = query.toString()
+  const res = await closetFetch(`/api/closet/items${qs ? `?${qs}` : ''}`, { timeoutMs: CLOSET_TIMEOUT_MS })
+  if (!res.ok) throw closetError(res.status)
+
+  const raw = await readObject(res)
+  if (!Array.isArray(raw.items) || typeof raw.total_count !== 'number') throw badClosetResponse()
+  const items = raw.items.map((row: unknown) => {
+    const r = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>
+    const id = idText(r.id)
+    if (!id) throw badClosetResponse()
+    return { id, name: isText(r.name) ? r.name : null, previewUrl: previewSrc(r.preview_url) }
+  })
+  return { totalCount: raw.total_count, items }
+}
+
+/**
+ * 옷 한 벌의 상세를 불러온다 (GET /api/closet/items/{id}). id는 목록에서 받은 문자열을 그대로 쓴다.
+ * 없거나 남의 옷·초안·이미 삭제된 옷이면 ApiError(404)를 던진다. 그 밖의 실패는 getItems와 같다.
+ * 꼭 있어야 하는 값(id, 종류)이 없거나 틀리면 잘못된 응답(502)으로 본다. 나머지는 비어도 된다
+ */
+export async function getItem(id: string): Promise<ClosetDetail> {
+  if (MOCK.closet) {
+    const found = mockCloset.find((m) => m.id === id)
+    if (!found) throw closetError(404)
+    return mock({ ...found })
+  }
+
+  const res = await closetFetch(`/api/closet/items/${encodeURIComponent(id)}`, { timeoutMs: CLOSET_TIMEOUT_MS })
+  if (!res.ok) throw closetError(res.status)
+
+  const raw = await readObject(res)
+  const itemId = idText(raw.id)
+  if (!itemId || !isCategory(raw.category)) throw badClosetResponse()
+  return {
+    id: itemId,
+    name: isText(raw.name) ? raw.name : null,
+    cat: raw.category,
+    sub: isText(raw.sub_category) ? raw.sub_category : null,
+    color: isText(raw.color) ? raw.color : null,
+    // 색 코드는 #RRGGBB 모양일 때만 쓴다 (칩의 배경색으로 쓰므로 이상한 값을 막는다)
+    hex: isText(raw.color_hex) && /^#[0-9A-F]{6}$/i.test(raw.color_hex) ? raw.color_hex.toUpperCase() : null,
+    styles: textList(raw.styles),
+    tags: textList(raw.tags),
+    memo: isText(raw.memo) ? raw.memo : null,
+    isExcluded: raw.recommend_yn === 'N',
+    previewUrl: previewSrc(raw.preview_url),
+  }
+}
+
+/**
+ * 옷을 삭제한다 (DELETE /api/closet/items/{id}). 서버는 논리 삭제라 DB 행과 사진 파일은 지우지 않고, 옷장에서만 사라진다.
+ * - 성공하면 204(본문 없음)라서 json()을 부르지 않는다. 화면은 목록을 다시 불러온다
+ * - 403(CSRF 토큰 없음·틀림)이면 /api/auth/me로 토큰을 새로 받아 한 번만 다시 보낸다 (logout과 같은 방식). /me가 로그인 안 됨이면 401로 알린다
+ * - 이미 없는 옷이면 ApiError(404)를 던진다. 화면은 이것도 '사라진 옷'으로 보고 목록을 다시 불러온다
+ */
+export async function deleteItem(id: string): Promise<void> {
+  if (MOCK.closet) {
+    if (!mockCloset.some((m) => m.id === id)) throw closetError(404)
+    mockCloset = mockCloset.filter((m) => m.id !== id)
+    return mock(undefined)
+  }
+
+  const send = () => closetFetch(`/api/closet/items/${encodeURIComponent(id)}`, { method: 'DELETE', timeoutMs: CLOSET_TIMEOUT_MS })
+  let res = await send()
+  if (res.status === 403) {
+    if (!(await fetchMe())) throw closetError(401) // 토큰을 받으러 갔더니 로그인이 풀려 있음
+    res = await send()
+  }
+  if (res.status !== 204 && !res.ok) throw closetError(res.status)
 }
