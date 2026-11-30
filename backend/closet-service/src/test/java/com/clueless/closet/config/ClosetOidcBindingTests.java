@@ -15,6 +15,10 @@ import com.clueless.closet.repository.UserRepository;
 import com.clueless.closet.repository.UserRepository.LoginUser;
 import com.clueless.closet.repository.UserRepository.UserProfile;
 import com.clueless.closet.service.ClosetOidcUser;
+import com.clueless.closet.service.forecastSevice;
+import com.clueless.closet.service.forecastSevice.DailyTemperature;
+import com.clueless.closet.service.forecastSevice.Forecast;
+import com.clueless.closet.service.forecastSevice.ForecastResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -102,6 +106,9 @@ class ClosetOidcBindingTests {
 
     @MockitoBean
     private UserRepository users;
+
+    @MockitoBean
+    private forecastSevice forecasts;
 
     @TestBean(enforceOverride = true)
     private JwtDecoderFactory<ClientRegistration> oidcIdTokenDecoderFactory;
@@ -332,6 +339,24 @@ class ClosetOidcBindingTests {
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "X-User-ID"))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(users);
+    }
+
+    @Test
+    void weatherForecastCanBeReadWithoutLogin() throws Exception {
+        when(forecasts.getForecast(97, 74)).thenReturn(new ForecastResponse(97, 74, "20261130", "1400",
+                "Asia/Seoul", List.of(new Forecast("2026-11-30T15:00:00+09:00", 18.0, 0, 0, 1, 70, 5.8)),
+                List.of(new DailyTemperature("2026-11-30", 8.0, 18.0, true))));
+
+        mvc.perform(get("/api/weather").param("nx", "97").param("ny", "74"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().string(containsString("\"nx\":97")))
+                .andExpect(content().string(containsString("\"dailyTemperatures\"")))
+                .andExpect(content().string(containsString("\"minTemperature\":8.0")))
+                .andExpect(content().string(containsString("\"maxTemperature\":18.0")))
+                .andExpect(content().string(containsString("\"partial\":true")))
+                .andExpect(content().string(containsString("\"temperature\":18.0")))
+                .andExpect(content().string(containsString("\"forecastAt\":\"2026-11-30T15:00:00+09:00\"")));
     }
 
     private String readCsrfToken(MockHttpSession session) throws Exception {

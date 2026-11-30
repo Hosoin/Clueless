@@ -39,7 +39,6 @@ public class forecastSevice {
     private static final int MAX_PAGES = 10;
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration CACHE_TTL = Duration.ofMinutes(10);
-    
 
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3))
@@ -49,11 +48,7 @@ public class forecastSevice {
     private final String serviceKey;
     private final Map<String, CachedForecast> cache = new ConcurrentHashMap<>();
 
-    public forecastSevice(@Value(
-        // "${KMA_SERVICE_KEY:}"
-        /*임시 하드코딩*/
-        "6bd2e18a6877f2b38911e86d3114e40c44aa21324e769348aeddf69e87773fc1"
-    ) String serviceKey, ObjectMapper mapper) {
+    public forecastSevice(@Value("${KMA_SERVICE_KEY:}") String serviceKey, ObjectMapper mapper) {
         this.serviceKey = serviceKey;
         this.json = mapper.reader();
     }
@@ -82,6 +77,7 @@ public class forecastSevice {
 
     private ForecastResponse requestForecast(int nx, int ny, BaseTime baseTime) {
         TreeMap<LocalDateTime, ForecastValues> grouped = new TreeMap<>();
+        TreeMap<LocalDate, DailyTemperatureValues> dailyTemperatures = new TreeMap<>();
         int totalCount = -1;
 
         for (int page = 1; page <= MAX_PAGES; page++) {
@@ -110,10 +106,10 @@ public class forecastSevice {
             int itemCount;
             if (itemNode.isArray()) {
                 itemCount = itemNode.size();
-                itemNode.forEach(item -> addItem(grouped, item));
+                itemNode.forEach(item -> addItem(grouped, dailyTemperatures, item));
             } else if (itemNode.isObject()) {
                 itemCount = 1;
-                addItem(grouped, itemNode);
+                addItem(grouped, dailyTemperatures, itemNode);
             } else {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Weather provider returned an invalid response");
             }
@@ -123,7 +119,7 @@ public class forecastSevice {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Weather provider returned incomplete forecast data");
             }
             if (page * ROWS_PER_PAGE >= totalCount) {
-                return toResponse(nx, ny, baseTime, grouped);
+                return toResponse(nx, ny, baseTime, grouped, dailyTemperatures);
             }
         }
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Weather forecast response exceeds the page limit");
@@ -159,15 +155,40 @@ public class forecastSevice {
         }
     }
 
-    private static void addItem(TreeMap<LocalDateTime, ForecastValues> grouped, JsonNode item) {
+    private static void addItem(TreeMap<LocalDateTime, ForecastValues> grouped,
+            TreeMap<LocalDate, DailyTemperatureValues> dailyTemperatures, JsonNode item) {
         try {
+            LocalDate forecastDate = LocalDate.parse(item.path("fcstDate").asText(), BASE_DATE_FORMAT);
+            String category = item.path("category").asText();
+            String value = item.path("fcstValue").asText();
+            if ("TMN".equals(category) || "TMX".equals(category)) {
+                DailyTemperatureValues daily = dailyTemperatures.computeIfAbsent(forecastDate,
+                        ignored -> new DailyTemperatureValues());
+                if ("TMN".equals(category)) {
+                    daily.minTemperature = decimal(value);
+                } else {
+                    daily.maxTemperature = decimal(value);
+                }
+                return;
+            }
+
             LocalDateTime forecastAt = LocalDateTime.parse(
                     item.path("fcstDate").asText() + item.path("fcstTime").asText(),
                     DateTimeFormatter.ofPattern("yyyyMMddHHmm"));
-            String value = item.path("fcstValue").asText();
             ForecastValues forecast = grouped.computeIfAbsent(forecastAt, ignored -> new ForecastValues());
-            switch (item.path("category").asText()) {
-                case "TMP" -> forecast.temperature = decimal(value);
+            switch (category) {
+                case "TMP" -> {
+                    forecast.temperature = decimal(value);
+                    Double temperature = forecast.temperature;
+                    if (temperature != null) {
+                        DailyTemperatureValues daily = dailyTemperatures.computeIfAbsent(forecastDate,
+                                ignored -> new DailyTemperatureValues());
+                        daily.hourlyMinTemperature = daily.hourlyMinTemperature == null
+                                ? temperature : Math.min(daily.hourlyMinTemperature, temperature);
+                        daily.hourlyMaxTemperature = daily.hourlyMaxTemperature == null
+                                ? temperature : Math.max(daily.hourlyMaxTemperature, temperature);
+                    }
+                }
                 case "POP" -> forecast.precipitationProbability = integer(value);
                 case "PTY" -> forecast.precipitationType = integer(value);
                 case "SKY" -> forecast.sky = integer(value);
@@ -181,7 +202,8 @@ public class forecastSevice {
     }
 
     private static ForecastResponse toResponse(int nx, int ny, BaseTime baseTime,
-            TreeMap<LocalDateTime, ForecastValues> grouped) {
+            TreeMap<LocalDateTime, ForecastValues> grouped,
+            TreeMap<LocalDate, DailyTemperatureValues> dailyTemperatureValues) {
         List<Forecast> forecasts = new ArrayList<>(grouped.size());
         grouped.forEach((time, values) -> forecasts.add(new Forecast(
                 time.atZone(KOREA_ZONE).format(FORECAST_TIME_FORMAT),
@@ -191,8 +213,17 @@ public class forecastSevice {
                 values.sky,
                 values.humidity,
                 values.windSpeed)));
+        List<DailyTemperature> dailyTemperatures = new ArrayList<>(dailyTemperatureValues.size());
+        dailyTemperatureValues.forEach((date, values) -> {
+            boolean partial = values.minTemperature == null || values.maxTemperature == null;
+            Double minTemperature = values.minTemperature != null
+                    ? values.minTemperature : values.hourlyMinTemperature;
+            Double maxTemperature = values.maxTemperature != null
+                    ? values.maxTemperature : values.hourlyMaxTemperature;
+            dailyTemperatures.add(new DailyTemperature(date.toString(), minTemperature, maxTemperature, partial));
+        });
         return new ForecastResponse(nx, ny, baseTime.date().format(BASE_DATE_FORMAT), baseTime.time(),
-                KOREA_ZONE.getId(), forecasts);
+                KOREA_ZONE.getId(), forecasts, dailyTemperatures);
     }
 
     private static BaseTime latestBaseTime() {
@@ -232,9 +263,18 @@ public class forecastSevice {
         private Double windSpeed;
     }
 
+    private static final class DailyTemperatureValues {
+        private Double minTemperature;
+        private Double maxTemperature;
+        private Double hourlyMinTemperature;
+        private Double hourlyMaxTemperature;
+    }
+
     public record ForecastResponse(int nx, int ny, String baseDate, String baseTime, String timezone,
-            List<Forecast> forecasts) { }
+            List<Forecast> forecasts, List<DailyTemperature> dailyTemperatures) { }
 
     public record Forecast(String forecastAt, Double temperature, Integer precipitationProbability,
             Integer precipitationType, Integer sky, Integer humidity, Double windSpeed) { }
+
+    public record DailyTemperature(String date, Double minTemperature, Double maxTemperature, boolean partial) { }
 }
