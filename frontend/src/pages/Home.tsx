@@ -15,7 +15,8 @@ import {
   isExtra, isPast, isSavedLook, isWornToday, enableExtra, restoreHomeSelection, selectItem, setFresh, setHomeView, layersFor, lists, matchText, present, registerModuleReset, rowKey, saveLook, showsOutfit, stepFit, useApp,
   wearComboToday, wearList, wearToday, worn, wornKey, wornNote, iga, eun, euro, type Combo, type RowKey,
 } from '../store'
-import { autoLocate } from '../locate'
+import { sidoEnglish } from '../api/region'
+import { autoLocate, locateNow } from '../locate'
 import { closeAll, openSheet, showIn, toast } from '../ui'
 
 declare global {
@@ -73,6 +74,8 @@ export default function Home() {
   const isChosen = S.chosenKey === comboKey(c)
   const next = EXTRA.find((k) => !S.on[k] && L[k].length)
   const isAvatar = S.view === 'avatar'
+  // 제목 옆에 보여 줄 위치(시/도 영어 이름). 아바타 보기이거나 지역을 모르면(또는 목록에 없는 이름이면) null이라 숨긴다
+  const place = !isAvatar && S.region ? sidoEnglish(S.region) : null
   // 추천 이유: 돌리는 중 → 안내, 추천 코디 그대로 → (스타일을 골랐으면 스타일 문구, 아니면 추천 이유), 직접 바꿨으면 → 어울림 판단
   const why = S.spinning ? '옷장을 돌려 오늘의 코디를 찾는 중이에요' : same ? (pickedStyle ? styleReason(pickedStyle) : o.reason) : m.t
   const setView = (v: typeof S.view) => { setHomeView(v); scrRef.current?.scrollTo(0, 0) }
@@ -102,11 +105,13 @@ export default function Home() {
     <section className="screen on" id="s-home" ref={scrRef}>
       <div id="h-fold" className="pad">
         <div className="hhead">
-          <div className="h1row">
+          <div className={`h1row ${place ? 'hloc-row' : ''}`}>
             {isAvatar ? <h1>My <i>Avatar</i></h1> : <h1>Today’s <i>Look</i></h1>}
             {/* 아바타 보기에서는 '닫기'로 사진 보기로 돌아간다 */}
             {isAvatar && <button className="link" onClick={() => setView('rows')}>닫기</button>}
-            {/* 제목 옆 위치('in Seoul')는 없앴다. 지역은 위쪽 날씨 칸이 맡는다 (locate.tsx) */}
+            {/* 위치('in Seoul'): 내 지역(S.region)의 시/도를 영어로. 작고 누운 얇은 글씨 + 밑줄(눌러서 바꿀 수 있다는 표시).
+                누르면 위치를 다시 맞춘다 (locate.tsx의 locateNow). 지역을 모르면 숨기고, 위쪽 날씨 칸의 '위치 켜기'가 그 역할을 맡는다 */}
+            {place && <button className="hloc" aria-label={`현재 위치 ${place}, 눌러서 내 위치로 다시 맞추기`} onClick={() => { void locateNow() }}>in {place}</button>}
             {/* 추천 방식 표시('요즘 유행대로'): 화면에서 잠시 숨김 (11/27). 설정의 추천 방식 줄과 함께 숨겼다
             {!isAvatar && <span className="hmode">{S.pref.mode === 'taste' ? '내 취향대로' : '요즘 유행대로'}</span>} */}
           </div>

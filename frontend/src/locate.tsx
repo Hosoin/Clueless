@@ -1,13 +1,14 @@
 // 내 지역(시/도·시/군/구)과 그 지역 날씨를 맞추는 공통 함수. 여러 화면이 같이 쓴다.
 //  - autoLocate: 앱에 들어와 홈이 처음 그려질 때 (Home.tsx). 앱을 켤 때마다 한 번이고, 탭을 옮겼다 돌아와서는 다시 하지 않는다
-//  - locateFromWeather: 지역을 아직 모를 때 위쪽 날씨 칸의 '위치 켜기' 버튼 (Layout.tsx)
+//  - locateNow: 위치를 지금 다시 맞춘다. 지역을 모를 때 위쪽 날씨 칸의 '위치 켜기'(Layout.tsx), 홈 제목 옆 'in Seoul'(Home.tsx)을 누를 때
 //  - applyRegion: 지역을 정했을 때 S.region에 넣고 그 지역 날씨를 불러온다 (첫 설정 Onboard.tsx도 씀)
 // 위치 권한 흐름 (실제 동의는 브라우저·폰의 위치 권한 창에서 받는다. 앱 안내 창은 이유를 알리는 창일 뿐이다, ui.tsx askPermission)
 //  · 아직 허용하지 않음(prompt): 앱 안내 창 → '허용'을 누르면 브라우저·폰 위치 권한 창 → 시/군/구 이름(api/region.ts)
 //    앱 안내 창에서 '허용 안 함'을 눌러도 다음에 앱을 켜면 다시 묻는다
 //  · 막아 둠(denied): 브라우저가 더는 묻지 않으므로, 설정에서 켜는 방법을 알리는 창을 띄운다
 //  · 이미 허용함(granted): 홈에서는 창 없이 조용히 지역과 날씨를 맞춘다
-// 예전 홈 제목 옆 'in Seoul'(주요 도시 11곳 중 가장 가까운 곳)은 없앴다. 시/군/구를 BE로 보내야 해서 지역은 S.region 하나로 정한다.
+// 시/군/구를 BE로 보내야 해서 지역은 S.region 하나로 정한다. 홈 제목 옆 'in Seoul'도 S.region의 시/도를 영어로 보여 준다
+// (예전에는 주요 도시 11곳 중 가장 가까운 곳을 따로 골랐다).
 // 컴포넌트와 함수를 한 파일에서 같이 내보내지 않는 규칙에 따라, 여기에는 창을 여는 함수만 두고 컴포넌트는 내보내지 않는다
 import { RegionError, fetchRegion, regionLabel, type Region } from './api/region'
 import { fetchWeather } from './api/weather'
@@ -80,8 +81,9 @@ export async function autoLocate() {
   askPermission('location', () => { void readRegion(false) }, WHY)
 }
 
-/** 위쪽 날씨 칸의 '위치 켜기'를 눌렀을 때. 막아 뒀으면 켜는 방법을, 아니면 앱 안내 창 → 위치 권한 창 순서로 묻는다 */
-export async function locateFromWeather() {
+/** 위쪽 날씨 칸의 '위치 켜기'나 홈 제목 옆 'in Seoul'을 눌렀을 때. 막아 뒀으면 켜는 방법을, 아니면 앱 안내 창 → 위치 권한 창 순서로 묻는다.
+ *  이미 허용해 뒀으면 브라우저는 다시 묻지 않고 바로 위치를 줘서, 다른 곳으로 옮긴 뒤 다시 맞출 때도 쓴다 */
+export async function locateNow() {
   if (locating) return
   if (!('geolocation' in navigator)) return toast('이 기기에서는 위치를 쓸 수 없어요')
   if (await locPermState() === 'denied') return openLocationBlocked()
