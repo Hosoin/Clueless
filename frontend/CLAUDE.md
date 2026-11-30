@@ -64,6 +64,7 @@
 | 최근 입은 옷 | `isPast`, `S.RECENT` | 어제부터 `S.RECENT`일(기본 3일, 설정에서 3·7·14일) 안에 입은 옷. 추천에서 뺌 |
 | 오래 안 입은 옷 | `forgotten` | 90일 넘게 안 입었거나 한 번도 안 입은 옷 |
 | 추천에서 뺀 옷 | `Item.ex` | 사용자가 추천 제외를 켠 옷 |
+| 메모 | `Item.memo`, `setMemo` | 사용자가 옷에 남기는 짧은 글(50자까지). 서버 옷의 `memo`와 같은 칸 |
 | 유행 | `Trend`, `TRENDS`, `trendOf` | 트렌드 키워드와 옷의 `tags`를 비교 |
 | 글 | `Post` | 커뮤니티에 올린 코디 글 |
 | 따라 입기 | `setCombo` | 커뮤니티 글의 옷 조합을 홈 화면 줄에 맞춤 |
@@ -77,7 +78,7 @@
 | 위치 | 이름 | 용도 |
 | --- | --- | --- |
 | `src/store.ts` | `useApp`, `S` | 상태 읽기. 화면에서 `S`를 직접 고치지 않습니다 |
-| | `toggleLike`, `toggleFollow`, `deleteSaved`, `deletePlan`, `savePlan`, `saveHistory`, `setExcluded`, `setName`, `addComment`, `deletePost`, `selectItem`, `setClosetTab` 등 | 상태를 바꾸는 함수. 함수 안에서 `emit()`까지 부릅니다. 필요한 함수가 없으면 여기에 추가합니다 (`docs/STATE_MANAGEMENT.md`) |
+| | `toggleLike`, `toggleFollow`, `deleteSaved`, `deletePlan`, `savePlan`, `saveHistory`, `setExcluded`, `setName`, `setMemo`, `addComment`, `deletePost`, `selectItem`, `setClosetTab` 등 | 상태를 바꾸는 함수. 함수 안에서 `emit()`까지 부릅니다. 필요한 함수가 없으면 여기에 추가합니다 (`docs/STATE_MANAGEMENT.md`) |
 | | `emit` | 다시 그리기. 화면 모듈 변수만 바꿨을 때, 그리고 `wearToday`·`saveLook`을 부른 뒤에 씁니다 |
 | | `registerModuleReset`, `clearMe` | 화면 모듈 변수를 로그아웃 때 처음 값으로 되돌리도록 등록, 로그아웃 때 전체 상태 초기화 |
 | | `byId`, `hexOf` | 옷 찾기, 옷 색 |

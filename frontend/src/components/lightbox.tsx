@@ -7,7 +7,7 @@ import { ApiError, errorText } from '../api/error'
 import { COLORS } from '../data/seed'
 import type { Item } from '../data/types'
 import { toLogin } from '../nav'
-import { deleteItem, emit, hexOf, iga, setExcluded, setName, worn } from '../store'
+import { deleteItem, emit, hexOf, iga, setExcluded, setMemo, setName, worn } from '../store'
 import { O, closeAll, openModal, toast } from '../ui'
 
 /** 사진 크게 보기 */
@@ -22,7 +22,8 @@ export function lightbox(it: Item) {
       </div>
       <h3>{it.name}</h3>
       <dl>
-        <dt>이름</dt><dd>{it.name}<button className="link alias-edit" onClick={() => editName(it)}>바꾸기</button></dd>
+        <dt>이름</dt><dd>{it.name}<button className="link alias-edit" onClick={() => editName(it)}>변경</button></dd>
+        <dt>메모</dt><dd>{it.memo || '없음'}<button className="link alias-edit" onClick={() => editMemo(it)}>변경</button></dd>
         <dt>종류</dt><dd>{it.cat}</dd>
         <dt>색</dt><dd>{it.color}{it.hex ? ' (사진에서 뽑은 색)' : ''}</dd>
         <dt>마지막</dt><dd>{worn(it)}</dd>
@@ -58,6 +59,29 @@ function editName(it: Item) {
         <button className="btn solid" onClick={() => {
           if (!setName(it, draft)) return toast('이름을 입력해 주세요')
           toast('이름을 바꿨어요'); lightbox(it)
+        }}>저장</button>
+      </div>
+    </>
+  ))
+}
+
+/**
+ * 메모 붙이기·바꾸기 창. 50자까지. 비우고 저장하면 메모를 지운다(이름과 달리 메모는 없어도 된다).
+ * 취소·저장 뒤에는 크게 보기로 돌아간다. 입력하는 동안에는 draft 변수에만 담아 두고, 저장할 때 한 번 반영한다.
+ */
+function editMemo(it: Item) {
+  let draft = it.memo || ''
+  openModal(() => (
+    <>
+      <h3>메모</h3>
+      <p className="sub">이 옷에 대해 남겨 두고 싶은 말을 적어요. 비우면 메모가 지워져요</p>
+      <label className="field2 alias-field"><span>메모</span>
+        <input defaultValue={draft} maxLength={50} placeholder="예: 출근할 때 입기 좋음" autoFocus onChange={(e) => { draft = e.target.value }} /></label>
+      <div className="row2">
+        <button className="btn" onClick={() => lightbox(it)}>취소</button>
+        <button className="btn solid" onClick={() => {
+          setMemo(it, draft)
+          toast(draft.trim() ? '메모를 저장했어요' : '메모를 지웠어요'); lightbox(it)
         }}>저장</button>
       </div>
     </>

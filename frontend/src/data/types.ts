@@ -6,6 +6,7 @@ export type Category = '상의' | '덧입기' | '하의' | '아우터' | '원피
 export type Item = {
   id: number
   name: string // 이름 (예: 아이보리 오버핏 니트). 분석이 정한 이름이든 사용자가 바꾼 이름이든 똑같이 name 하나만 쓴다
+  memo?: string | null // 메모: 사용자가 옷에 남기는 짧은 글 (50자까지). 서버 옷의 memo와 같은 칸. 없으면 없음·null
   cat: Category
   sub?: string | null // 세부 종류 (티셔츠·셔츠·니트·코트 등). SUBS의 값. 모르면 없음
   color: string // COLORS의 키

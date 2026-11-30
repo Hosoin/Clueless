@@ -527,6 +527,8 @@ export function deleteItem(it: Item) {
   changeSelection(() => removeItem(it))
 }
 export function setExcluded(it: Item, on: boolean) { changeSelection(() => { it.ex = on }) }
+/** 옷 메모 바꾸기. 메모는 비워도 되므로 공백뿐이면 메모를 지운다(null) */
+export function setMemo(it: Item, value: string) { it.memo = value.trim() || null; emit() }
 /** 옷 이름 바꾸기. 이름은 비울 수 없어서 공백뿐이면 바꾸지 않고 false를 돌려준다 */
 export function setName(it: Item, value: string) { const v = value.trim(); if (!v) return false; it.name = v; emit(); return true }
 export function deleteSaved(id: number) {

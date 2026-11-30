@@ -53,13 +53,14 @@ type Status = 'resizing' | 'waiting' | 'analyzing' | 'done' | 'retake' | 'failed
  * - hex: "사진에서 색 뽑기"를 했을 때만 있는 실제 색. 서버가 주는 hex는 지금 쓰지 않는다 (확정 저장을 연결할 때 정함)
  * - file: 서버로 보낼 사진 (1024×1024px JPEG, 남는 곳은 흰 여백). 예시 사진은 앱 안 이미지라 보낼 파일이 없어서 null
  * - draftId: 서버가 DRAFT로 저장한 옷의 id. 확정 저장(confirm)에 쓸 값이라 받아만 둔다. 예시 사진과 가짜 데이터는 서버 id가 아니다
+ * - memo: 확인 창에서 쓴 메모 (선택, 50자까지). 비어 있으면 메모 없이 넣고, 옷장에 넣을 때 Item.memo가 된다.
  * - isNamed: 사용자가 확인 창의 이름 칸에 직접 쓴 이름인지. true면 종류·세부 종류·색을 바꿔도 이름을 비우지 않는다 (resetName).
  *   이름은 분석이 정한 것이든 직접 쓴 것이든 똑같이 name 하나다 (별명은 따로 없다)
  */
 type Tile = {
   id: number; img: string | null; file: Blob | null; status: Status; error: string | null; failKind: AnalyzeFailKind | null; draftId: string | null
   name: string | null; cat: Category | null; sub: string | null; color: string | null; material: string | null; hex: string | null
-  isNamed: boolean
+  isNamed: boolean; memo: string
 }
 
 // 가짜 분석 결과. 예시 사진(아래 DEMO_IDS)과 같은 순서. Figma 3. 옷 등록의 예시(1/6 면, 3/6 울, 6/6 데님)와 값을 맞췄다
@@ -263,7 +264,7 @@ async function startBatch(files: FileList | Blob[] | null) {
   const tiles: Tile[] = list.map((f, i) => ({
     id: ++S.uid, img: f ? null : photo(DEMO_IDS[i % DEMO_IDS.length]) || null, file: null,
     status: f ? 'resizing' : 'waiting', error: null, failKind: null, draftId: null, // 예시 사진은 줄일 것이 없어서 바로 차례를 기다린다
-    name: null, cat: null, sub: null, color: null, material: null, hex: null, isNamed: false,
+    name: null, cat: null, sub: null, color: null, material: null, hex: null, isNamed: false, memo: '',
   }))
   batch = tiles; cur = 0; autoOpened = false
   emit()
@@ -290,7 +291,7 @@ function putInCloset() {
   const take = batch.filter(isSet)
   // 홈의 선택은 ID 기반이므로 새 옷을 맨 앞에 넣어도 기존 선택이 유지된다
   addItems(take.map((b) => ({
-    id: b.id, name: b.name || `${b.color} ${b.sub || b.cat}`, cat: b.cat!, sub: b.sub, color: b.color!, hex: b.hex, material: b.material,
+    id: b.id, name: b.name || `${b.color} ${b.sub || b.cat}`, memo: b.memo.trim() || null, cat: b.cat!, sub: b.sub, color: b.color!, hex: b.hex, material: b.material,
     rec: 0, tags: [], lastWorn: null, img: b.img || undefined, isNew: true, added: Date.now(),
   })))
   batch = batch.filter((b) => !isSet(b))
@@ -600,6 +601,9 @@ function Confirm() {
           <label className="field2 alias-field"><span>이름</span>
             <input key={`${b.id}|${b.cat}|${b.sub}|${b.color}`} defaultValue={nameOf(b)} maxLength={50}
               onChange={(e) => { const v = e.target.value.trim(); b.name = v || null; b.isNamed = !!v }} /></label>
+          {/* 메모 (선택): 옷에 남겨 두고 싶은 말. 이름 칸과 같이 tile에 바로 넣기만 하고 옷장에 넣을 때 읽는다 (50자까지) */}
+          <label className="field2 alias-field"><span>메모 (선택)</span>
+            <input key={b.id} defaultValue={b.memo} maxLength={50} placeholder="예: 출근할 때 입기 좋음" onChange={(e) => { b.memo = e.target.value }} /></label>
           {/* 재질 칸: 화면에서 잠시 숨김 (2026-11-26). 다시 보이게 하려면 아래 주석을 풀고, 위 import의 MATERIALS도 되살린다.
               AI가 고른 재질 값(b.material)은 그대로 옷에 저장된다
           <h4>재질</h4>
