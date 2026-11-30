@@ -9,6 +9,12 @@
   --danger:#A12A2A; /* 삭제처럼 되돌릴 수 없는 일에만 쓰는 빨강 (proto.css의 .danger 글씨색과 같은 값) */
 }
 body{background:var(--frame)}
+/* 모바일(폭 500px 이하)은 폰 틀 없이 화면 전체를 쓰니 뒤 바탕도 앱 색(아이보리)이어야 한다. proto.css에 이 규칙이 있었는데
+   바로 위 body{background:var(--frame)}가 뒤에 로드되어 덮어써서, 모바일에서도 검은 바탕(--frame)이 남았다.
+   그래서 하단 탭·위쪽 줄처럼 스크롤 칸이 아닌 곳을 잡고 끌어 문서가 늘어나면(iOS 고무줄 효과) 바깥의 검은 바탕이 드러났다 */
+@media (max-width:500px){body{background:var(--ivory)}}
+/* 문서 자체는 끌어도 늘어나지 않게 한다. 스크롤은 화면(.screen, 이미 overscroll-behavior:contain) 안에서만 일어난다 */
+html,body{overscroll-behavior:none}
 .phone{background:var(--ivory);box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 10px #0c0c0c,0 0 0 11px #2a2a2a}
 
 /* 위: 날짜 · 가운데 워드마크 · 날씨
@@ -135,6 +141,12 @@ h1 i{font-style:italic}
 /* 아래로 내려 탭이 숨으면(nav.hide) 버튼 줄도 탭 자리까지 내려온다(위 여백만큼 음수). 탭이 없으니 아래 안전 영역(노치)만큼 띄운다 */
 #app:has(nav.hide) .hdock3{bottom:calc(var(--navh) * -1);padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
 @media (prefers-reduced-motion:reduce){.hdock3{transition:none}}
+/* 커뮤니티 글 보기의 '내 옷으로 따라 입기' 줄(.stick, 기본 모양은 proto.css): 홈의 .hdock3처럼 아래로 내려 탭이 숨으면(nav.hide) 줄도 탭 자리까지 내려온다.
+   기본은 bottom:-24px로 탭 바로 위에 붙는데, 탭이 숨어도 그대로 있으면 탭이 있던 자리(--navh)가 빈 채로 뒷화면(댓글)이 줄 아래로 비쳐 보였다.
+   그래서 탭 높이(--navh)만큼 더 내리고, 탭이 없으니 아래 안전 영역(노치)만큼 띄운다. 탭이 오르내리는 속도(.28s)에 맞춰 같이 움직인다 */
+.stick{transition:bottom .28s ease}
+#app:has(nav.hide) .stick{bottom:calc(-24px - var(--navh));padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px))}
+@media (prefers-reduced-motion:reduce){.stick{transition:none}}
 /* 두 버튼은 폭이 반반(둘 다 flex:1, 11/30 피드백). 색은 [스타일 추천]이 흰 바탕, [다음 추천 코디]가 먹색 */
 .hdock3 .stylebtn{flex:1;min-width:0;margin:0;height:56px;min-height:56px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;background:var(--paper);border-color:var(--line);color:var(--ink)}
 .hdock3 .stylebtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
