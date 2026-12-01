@@ -208,10 +208,25 @@ html.winscroll .stick{bottom:var(--navh)}
 .lc-head .layerlink{min-height:32px;padding:0;font-size:12px;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 /* 아바타 칸: 예전에는 첫 화면 높이에 맞춰 늘렸지만, 카드 줄로 바뀌며 화면 높이를 고정하지 않아서 높이를 직접 준다 */
 #s-home .astage{flex:none;height:440px!important;min-height:0;margin-top:14px;border-color:var(--line);border-radius:16px;background:var(--paper);overflow:hidden}
-#s-home .arows{margin-top:8px;border-top:1px solid var(--line)}
-#s-home .arow{padding:2px 0}
-/* 아바타 보기의 줄 이름 칸: '아우터 빼기'가 한 줄에 들어가게 넓힘 (디자인 2-3) */
-#s-home .arow .k{width:70px;display:flex;align-items:center;gap:4px}
+/* 아바타 보기 (12/1 시안): 흰 카드 안에 왼쪽 아바타 칸(점선), 오른쪽 옷 사진 줄(96px). 아바타 칸은 오른쪽 줄 높이만큼 늘어난다 */
+#s-home .avcard{display:flex;gap:12px;margin-top:14px;padding:12px;background:var(--paper);border-radius:20px}
+#s-home .avcard .astage{flex:1;height:auto!important;min-height:420px;margin:0;border:1.5px dashed var(--line);border-radius:16px;background:var(--ivory)}
+.avcol{flex:none;width:96px;display:flex;flex-direction:column;gap:10px}
+/* 옷 사진 칸: 정사각 사진 + 아래 종류 이름. 색 점(chip)은 사진만 보이게 숨긴다 */
+.avpc{display:flex;flex-direction:column;align-items:center;gap:4px;padding:0;border:none;background:none;color:var(--ink)}
+.avpc .ph{width:96px;height:96px;border-radius:12px;overflow:hidden}
+.avpc .ph img{width:100%;height:100%;object-fit:cover}
+.avpc .chip{display:none}
+.avpc .k{font-size:13px;font-weight:500}
+.avpc:disabled{opacity:.5}
+/* 겹쳐 입기 칸: 사진 칸과 같은 크기의 회색 칸에 + 와 글자 */
+.avadd .ph{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--ph2)}
+.avadd svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5}
+.avadd b{font-size:12px;font-weight:500}
+/* 아바타를 못 그릴 때 자리 표시: 사람 모양 선 아이콘 + '아바타 자리' (proto.css의 '.astage svg' 절대 위치를 풀어 가운데에 둔다) */
+.astage .avph{display:flex;flex-direction:column;align-items:center;gap:12px;align-self:center;margin:auto}
+.astage .avph svg{position:static!important;width:44px!important;height:60px!important;fill:none;stroke:var(--soft);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;opacity:.45}
+.astage .avph p{margin:0;font-size:13px;color:var(--soft)}
 /* 스타일 칩 줄: 'STYLE · 원하는 스타일로 추천받기' 아래 가로로 넘기는 칩 (디자인 2-1·2-2) */
 .hstyle-k{margin:14px 0 0;font-size:11px;letter-spacing:.08em;color:var(--soft)}
 #s-home .scroller.hstyle{margin-top:8px}
@@ -221,7 +236,9 @@ html.winscroll .stick{bottom:var(--navh)}
 /* My Avatar 제목 줄: 제목 34px, 오른쪽 '닫기' (디자인 2-3) */
 #s-home .avhead{align-items:center}
 #s-home .avhead h1{font-size:34px}
-.avsub{margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--soft)}
+/* 아바타 카드 바로 아래 [이 코디로 입을래요] */
+.avcard + .hdock2{margin-top:16px}
+.avcard + .hdock2 .btn{min-height:52px;border-radius:14px}
 
 /* 프로필 사진 */
 .avatar,.uav{overflow:hidden}
