@@ -51,8 +51,8 @@ public class ClosetItemController {
             return result(HttpStatus.UNAUTHORIZED).build();
         }
         try {
-            return result(HttpStatus.OK).body(items.list(principal.userId(), filter(request, "category"),
-                    filter(request, "color"), filter(request, "recommend_yn")));
+            return result(HttpStatus.OK).body(items.list(principal.userId(), queryParameter(request, "category"),
+                    queryParameter(request, "color"), queryParameter(request, "recommend_yn"), queryParameter(request, "sort")));
         } catch (DataAccessException | TransactionException ex) {
             return result(HttpStatus.SERVICE_UNAVAILABLE).build();
         } catch (ResponseStatusException ex) {
@@ -60,7 +60,7 @@ public class ClosetItemController {
         }
     }
 
-    private static String filter(HttpServletRequest request, String name) {
+    private static String queryParameter(HttpServletRequest request, String name) {
         String[] values = request.getParameterValues(name);
         if (values == null) {
             return null;

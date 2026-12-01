@@ -9,6 +9,7 @@ CREATE TABLE public.user_info (
     auth_provider text NOT NULL,
     provider_user_id text NOT NULL,
     preferred_styles text[] NOT NULL DEFAULT '{}',
+    sex text CONSTRAINT user_info_sex_chk CHECK (sex IN ('MALE', 'FEMALE')),
     status text NOT NULL DEFAULT 'ACTIVE',
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),

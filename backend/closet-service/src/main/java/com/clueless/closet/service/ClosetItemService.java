@@ -11,7 +11,7 @@ import tools.jackson.databind.JsonNode;
 public interface ClosetItemService {
     Set<String> CATEGORIES = Set.of("상의", "덧입기", "하의", "아우터", "원피스");
 
-    ItemList list(long userId, String category, String color, String recommendYn);
+    ItemList list(long userId, String category, String color, String recommendYn, String sort);
 
     ItemDetail detail(long userId, long itemId);
 
@@ -29,5 +29,6 @@ public interface ClosetItemService {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record ItemDetail(String id, String name, String category, @JsonProperty("sub_category") String subcategory,
             String color, @JsonProperty("color_hex") String colorHex, String[] styles, String[] tags, String memo,
-            @JsonProperty("recommend_yn") String recommendYn, @JsonProperty("preview_url") String previewUrl) { }
+            @JsonProperty("recommend_yn") String recommendYn, @JsonProperty("preview_url") String previewUrl,
+            long wearCount) { }
 }

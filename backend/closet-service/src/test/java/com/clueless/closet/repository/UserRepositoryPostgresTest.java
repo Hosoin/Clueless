@@ -44,6 +44,7 @@ class UserRepositoryPostgresTest {
                     user_name text, nick_name text, email text,
                     auth_provider text NOT NULL, provider_user_id text NOT NULL,
                     preferred_styles text[] NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ACTIVE',
+                    sex text CONSTRAINT user_info_sex_chk CHECK (sex IN ('MALE', 'FEMALE')),
                     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
                     UNIQUE (auth_provider, provider_user_id)
                 )
@@ -113,18 +114,19 @@ class UserRepositoryPostgresTest {
         var subject = "profile-update-first";
         long id = users.findOrCreate("google", subject, "First", null).id();
         long other = users.findOrCreate("google", "profile-update-other", "Other", null).id();
-        sql.update("UPDATE public.user_info SET updated_at = '2000-01-01T00:00:00Z' WHERE id = ?", id);
+        sql.update("UPDATE public.user_info SET sex = 'FEMALE', updated_at = '2000-01-01T00:00:00Z' WHERE id = ?", id);
         var before = userRow(id);
         var otherBefore = userRow(other);
         var styles = List.of("클래식", "미니멀");
         try (var executor = Executors.newSingleThreadExecutor()) {
             var pending = transaction.execute(status -> {
-                assertThat(users.updateProfile(id, "새'닉", null)).isTrue();
-                var concurrent = executor.submit(() -> users.updateProfile(id, null, styles));
+                assertThat(users.updateProfile(id, "새'닉", null, "MALE")).isTrue();
+                var concurrent = executor.submit(() -> users.updateProfile(id, null, styles, "MALE"));
                 awaitBlockedQuery("UPDATE public.user_info%");
                 return concurrent;
             });
             assertThat(pending.get(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(userRow(id)).containsEntry("sex", "MALE");
             assertThat(userRow(id).get("updated_at")).isNotEqualTo(before.get("updated_at"));
         }
         assertThat(users.findOrCreate("google", subject, "Ignored", "backfilled@example.invalid"))
@@ -132,17 +134,20 @@ class UserRepositoryPostgresTest {
         assertThat(users.findProfileById(id)).contains(new UserRepository.UserProfile(
                 id, "First", "새'닉", "backfilled@example.invalid", styles));
         assertThat(userRow(other)).isEqualTo(otherBefore);
-        assertThat(users.updateProfile(-1, "없는닉", List.of())).isFalse();
+        assertThat(users.updateProfile(-1, "없는닉", List.of(), "FEMALE")).isFalse();
     }
 
     @Test
-    void emptyPreferencesClearStylesWithoutReplacingTheNicknameAndCanBeRepeated() {
+    void sexOnlyPreservesOtherFieldsAndEmptyPreferencesStillClearStyles() {
         long id = users.findOrCreate("google", "empty-preferences", "Member", null).id();
-        assertThat(users.updateProfile(id, "새로운닉", List.of("페미닌"))).isTrue();
-        assertThat(users.updateProfile(id, null, List.of())).isTrue();
-        assertThat(sql.queryForObject("SELECT cardinality(preferred_styles) FROM public.user_info WHERE id = ?",
-                Integer.class, id)).isZero();
-        assertThat(users.updateProfile(id, null, List.of())).isTrue();
+        assertThat(userRow(id)).containsEntry("sex", null);
+        assertThat(users.updateProfile(id, "새로운닉", List.of("페미닌"), "MALE")).isTrue();
+        assertThat(users.updateProfile(id, null, null, "FEMALE")).isTrue();
+        assertThat(userRow(id)).containsEntry("sex", "FEMALE");
+        assertThat(users.findProfileById(id)).contains(
+                new UserRepository.UserProfile(id, "Member", "새로운닉", null, List.of("페미닌")));
+        assertThat(users.updateProfile(id, null, List.of(), "FEMALE")).isTrue();
+        assertThat(users.updateProfile(id, null, List.of(), "FEMALE")).isTrue();
         assertThat(users.findProfileById(id)).contains(
                 new UserRepository.UserProfile(id, "Member", "새로운닉", null, List.of()));
     }
@@ -195,7 +200,7 @@ class UserRepositoryPostgresTest {
 
     private static Map<String, Object> userRow(long id) {
         return sql.queryForMap("""
-                SELECT auth_provider, provider_user_id, status, user_name, email, nick_name, updated_at,
+                SELECT auth_provider, provider_user_id, status, user_name, email, nick_name, sex, updated_at,
                     u::text AS row_contents, xmin::text AS row_version
                 FROM public.user_info AS u WHERE id = ?
                 """, id);
