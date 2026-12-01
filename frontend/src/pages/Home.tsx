@@ -18,6 +18,7 @@ import {
 import { sidoEnglish } from '../api/region'
 import { autoLocate, locateNow } from '../locate'
 import { closeAll, openSheet, showIn, toast } from '../ui'
+import { scrollToTop } from '../scrollMode'
 
 declare global {
   interface Window { renderAvatar?: (el: HTMLElement, outfit: unknown) => void }
@@ -79,7 +80,8 @@ export default function Home() {
   const place = !isAvatar && S.region ? sidoEnglish(S.region) : null
   // 추천 이유: 돌리는 중 → 안내, 추천 코디 그대로 → (스타일을 골랐으면 스타일 문구, 아니면 추천 이유), 직접 바꿨으면 → 어울림 판단
   const why = S.spinning ? '옷장을 돌려 오늘의 코디를 찾는 중이에요' : same ? (pickedStyle ? styleReason(pickedStyle) : o.reason) : m.t
-  const setView = (v: typeof S.view) => { setHomeView(v); scrRef.current?.scrollTo(0, 0) }
+  // 보기를 바꾸면 맨 위로. 기기에 따라 화면 칸 또는 페이지 전체를 올린다 (scrollMode.ts)
+  const setView = (v: typeof S.view) => { setHomeView(v); scrollToTop(scrRef.current) }
   // 룩북과 아바타 보기에서 같이 쓰는 '이 코디로 입을래요' 버튼.
   // 돌아가는 중(S.spinning)에도 막는다. 안 막으면 지나가던 아무 코디나 오늘 입은 기록과 chosenKey에 남고,
   // 돌기가 끝나 줄이 추천 코디로 바뀐 뒤에도 캘린더에는 틀린 코디가 그대로 남는다 (코드 리뷰 11/27 1번)

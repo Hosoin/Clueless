@@ -19,6 +19,20 @@ html,body{overscroll-behavior:none}
    독립 실행에서는 웹 화면이 상태 표시줄 바로 아래에서 시작해 화면 맨 아래까지 이어지는데(iPhone 17 Pro 실측: screen 874, innerHeight 812, 100vh 874·100dvh 812,
    안전 영역 위 0·아래 34), 100%로 높이를 정하면 하단 탭이 화면 맨 아래에 닿지 못하고 그 아래가 비었다. 고정하면 웹 화면을 정확히 채운다 */
 @media (max-width:500px){.phone{position:fixed;top:0;right:0;bottom:0;left:0;width:auto;height:auto}}
+/* 모바일 브라우저(홈 화면 앱 아님)는 페이지 전체가 스크롤된다: <html class="winscroll">일 때만 (붙이는 조건은 scrollMode.ts).
+   아이폰 Safari·앱 안 브라우저는 페이지 전체가 스크롤될 때만 위쪽 주소창·아래 버튼 막대를 접는데, 위처럼 폰 틀을 고정하고
+   .screen만 스크롤하면 막대가 계속 펼쳐져 화면 위아래 약 190pt가 비어 보였다 (iPhone 실측 12/1: 화면 852 중 앱 높이 663).
+   - 폰 틀·화면 칸의 고정 높이와 스크롤을 풀어 내용 길이만큼 늘어나게 한다. 짧은 화면도 창 높이는 채운다(min-height)
+   - 가로 넘침은 hidden 대신 clip으로 자른다. hidden은 그 칸을 다시 스크롤 칸으로 만들어 sticky가 창 기준으로 붙지 않는다
+   - 위쪽 날짜·로고 줄은 sticky로 맨 위에, 하단 탭과 알림·창·카메라는 fixed로 창에 붙인다 (예전에는 폰 틀 기준 absolute)
+   - 창이 열려 있는 동안에는 뒤 페이지가 스크롤되지 않게 막는다 */
+html.winscroll,html.winscroll body{height:auto}
+html.winscroll #root{height:auto;display:block}
+html.winscroll .phone{position:relative;inset:auto;height:auto;min-height:100vh;min-height:100dvh;overflow:visible;overflow-x:clip}
+html.winscroll .screen{flex:1 0 auto;overflow:visible;overflow-x:clip}
+html.winscroll .top{position:sticky;top:0;z-index:21}
+html.winscroll nav,html.winscroll .toast,html.winscroll .scrim,html.winscroll .sheet,html.winscroll .modal,html.winscroll .cam{position:fixed}
+html.winscroll:has(.scrim.on){overflow:hidden}
 .phone{background:var(--ivory);box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 10px #0c0c0c,0 0 0 11px #2a2a2a}
 
 /* 위: 날짜 · 가운데 워드마크 · 날씨
@@ -149,6 +163,10 @@ h1 i{font-style:italic}
 /* 아래로 내려 탭이 숨으면(nav.hide) 버튼 줄도 탭 자리까지 내려온다(위 여백만큼 음수). 탭이 없으니 아래 안전 영역(노치)만큼 띄운다 */
 #app:has(nav.hide) .hdock3{bottom:calc(var(--navh) * -1);padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
 @media (prefers-reduced-motion:reduce){.hdock3{transition:none}}
+/* 페이지 전체 스크롤(html.winscroll)에서는 sticky 기준선이 창 바닥이라(안쪽 여백이 빠지지 않음) 탭 높이만큼 직접 띄우고,
+   탭이 숨으면 창 바닥(0)까지 내려온다 */
+html.winscroll .hdock3{bottom:var(--navh)}
+html.winscroll #app:has(nav.hide) .hdock3{bottom:0}
 /* 커뮤니티 글 보기의 '내 옷으로 따라 입기' 줄(.stick, 기본 모양은 proto.css): 아래로 내려 탭이 숨으면(nav.hide) 줄도 탭 자리까지 내려온다.
    탭이 숨어도 줄이 그대로 있으면 탭이 있던 자리(--navh)가 빈 채로 뒷화면(댓글)이 줄 아래로 비쳐 보였다.
    줄은 sticky라서 bottom 값을 바꾸는 방식으로는 탭과 같이 움직이지 못했다: 스크롤이 끝에 가까우면 줄이 자기 영역 아래로 더 내려가지 못하고,
@@ -158,6 +176,10 @@ h1 i{font-style:italic}
 .stick{transition:transform .28s ease}
 #app:has(nav.hide) .stick{transform:translateY(var(--navh))}
 @media (prefers-reduced-motion:reduce){.stick{transition:none}}
+/* 페이지 전체 스크롤(html.winscroll): 기본 bottom:-24px은 화면 칸 아래 여백(--navh + 24px)을 뺀 선 기준이라 결국 탭 윗끝에 붙었다.
+   창 바닥 기준에서는 같은 자리(탭 윗끝)가 되도록 탭 높이만큼 띄운다.
+   탭이 숨을 때 내려오는 transform(위)은 그대로 쓴다 */
+html.winscroll .stick{bottom:var(--navh)}
 /* 두 버튼은 폭이 반반(둘 다 flex:1, 11/30 피드백). 색은 [스타일 추천]이 흰 바탕, [다음 추천 코디]가 먹색 */
 .hdock3 .stylebtn{flex:1;min-width:0;margin:0;height:56px;min-height:56px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;background:var(--paper);border-color:var(--line);color:var(--ink)}
 .hdock3 .stylebtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}

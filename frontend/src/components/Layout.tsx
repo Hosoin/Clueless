@@ -11,6 +11,7 @@ import { S, acceptServerSession, emit, rollDay, setLoginBack, useApp } from '../
 import { closeAll, toast } from '../ui'
 import { Overlays } from './Overlays'
 import { setNav } from '../nav'
+import { isWinScroll, viewHeight } from '../scrollMode'
 import { RainIc, SunIc, TabIcon } from './Icons'
 
 // 하단 탭 순서: [캘린더][옷장][홈(가운데)][커뮤니티][MY]
@@ -87,17 +88,22 @@ export function Layout() {
     })
       .finally(() => { setReady(true); emit() })
   }, [nav, pathname])
-  useEffect(() => { closeAll(); setNavHide(false); lastY.current = 0; if (phone.current) phone.current.scrollTop = 0 }, [pathname])
-  useEffect(() => { // 아래로 내리면 탭을 숨기고, 위로 올리거나 맨 위에 오면 다시 보여 줌 (scroll은 버블링이 안 돼서 캡처로 받음)
+  // 화면을 옮기면 창을 닫고 탭을 다시 보이고 맨 위로. 페이지 전체가 스크롤되는 기기(모바일 브라우저, scrollMode.ts)는 문서도 맨 위로 올린다
+  useEffect(() => { closeAll(); setNavHide(false); lastY.current = 0; if (phone.current) phone.current.scrollTop = 0; if (isWinScroll()) window.scrollTo(0, 0) }, [pathname])
+  useEffect(() => { // 아래로 내리면 탭을 숨기고, 위로 올리거나 맨 위에 오면 다시 보여 줌
     const p = phone.current; if (!p) return
-    const on = (e: Event) => {
-      const el = e.target as HTMLElement; if (!el.classList?.contains('screen')) return
+    const check = (el: HTMLElement) => {
       const y = el.scrollTop, d = y - lastY.current
-      const atEnd = y + el.clientHeight >= el.scrollHeight - 4 // 맨 아래에선 탭을 다시 보여 줌 (탭 자리로 비워 둔 여백이 빈칸으로 남지 않게)
+      const atEnd = y + viewHeight(el) >= el.scrollHeight - 4 // 맨 아래에선 탭을 다시 보여 줌 (탭 자리로 비워 둔 여백이 빈칸으로 남지 않게)
       if (y < 24 || d < -6 || atEnd) setNavHide(false); else if (d > 6) setNavHide(true)
       lastY.current = y
     }
-    p.addEventListener('scroll', on, true); return () => p.removeEventListener('scroll', on, true)
+    // 화면 칸(.screen)이 스크롤될 때: scroll은 버블링이 안 돼서 폰 틀에서 캡처로 받는다 (컴퓨터·홈 화면 앱)
+    const onScreen = (e: Event) => { const el = e.target as HTMLElement; if (el.classList?.contains('screen')) check(el) }
+    // 페이지 전체가 스크롤될 때: 문서의 scroll은 window로 온다 (모바일 브라우저, scrollMode.ts)
+    const onWindow = () => { const el = document.scrollingElement as HTMLElement | null; if (el && isWinScroll()) check(el) }
+    p.addEventListener('scroll', onScreen, true); window.addEventListener('scroll', onWindow, { passive: true })
+    return () => { p.removeEventListener('scroll', onScreen, true); window.removeEventListener('scroll', onWindow) }
   }, [])
   // 화면 아래 여백과 홈 높이 계산에 쓰도록 탭 높이를 CSS 변수 --navh로 알려 주고, 바뀌면 'navh' 이벤트를 보낸다 (홈이 높이를 다시 맞춤).
   // 실행 조건에 ready가 있어야 한다: 이미 로그인된 상태로 앱을 열면 첫 화면은 로딩 화면이라 탭(<nav>)이 없고,
