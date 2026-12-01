@@ -472,7 +472,9 @@ function Camera({ onClose, onFail }: { onClose: (shots: Blob[]) => void; onFail:
           setCount((n) => n + 1)
           if (flash.current) { flash.current.style.opacity = '.8'; setTimeout(() => { if (flash.current) flash.current.style.opacity = '0' }, 80) }
         }} />
-        <span style={{ minWidth: 56, textAlign: 'right', color: 'var(--ivory)', fontSize: 13 }}>{count ? count + '장' : ''}</span>
+        {/* 카메라 화면은 다크 모드에서도 검은 바탕이라 글자색을 변수(--ivory) 대신 밝은색으로 고정한다 (.cam .x와 같은 색).
+            변수를 쓰면 다크 모드에서 글자가 어두워져 검은 바탕에 묻혔다 */}
+        <span style={{ minWidth: 56, textAlign: 'right', color: '#FAF7EF', fontSize: 13 }}>{count ? count + '장' : ''}</span>
       </div>
     </div>
   )
