@@ -41,7 +41,12 @@ export default function Settings() {
   const [loggingOut, setLoggingOut] = useState(false) // 로그아웃 요청 중인지 (버튼 연타 막기)
   // 다크 모드 스위치가 켜져 있는지. 실제 값은 theme.ts가 기기에 저장하고, 이 화면은 스위치 모양만 맞춘다
   const [dark, setDark] = useState(() => loadTheme() === 'dark')
-  const toggleDark = () => { const on = !dark; setTheme(on ? 'dark' : 'light'); setDark(on); toast(`다크 모드를 ${on ? '켰어요' : '껐어요'}`) }
+  // 홈 화면 앱에서는 setTheme이 페이지를 새로 불러오므로(맨 위 상태 표시줄 색을 맞추려고, theme.ts) 알림을 띄우지 않는다
+  const toggleDark = () => {
+    const on = !dark
+    if (setTheme(on ? 'dark' : 'light')) return
+    setDark(on); toast(`다크 모드를 ${on ? '켰어요' : '껐어요'}`)
+  }
   // 숨김: 알림 스위치 상태 (알림 블록을 되살릴 때 푼다)
   // const [noti, setNoti] = useState(true), [cnoti, setCnoti] = useState(true)
   // 추천 방식(취향대로·유행대로) 바꾸기: 아래 줄을 숨겨 둔 동안 쓰지 않는다. 다시 쓸 때 이 줄과 import의 setPreferenceMode를 되살린다
