@@ -16,6 +16,16 @@ spring:
   sql:
     init:
       mode: never
+springdoc:
+  # API 문서: Caddy 한 주소 뒤에서 두 서비스가 겹치지 않게 /swagger/outfits/ 아래에 둔다. 기본 꺼짐 (운영에서 켜지 않음)
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: /swagger/outfits/api-docs
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: /swagger/outfits/ui.html
+  paths-to-match: /api/**
+  paths-to-exclude: /api/internal/**
 server:
   port: 8082
 ---
