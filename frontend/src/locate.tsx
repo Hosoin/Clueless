@@ -6,13 +6,15 @@
 //  · 아직 허용하지 않음(prompt): 앱 안내 창 → '허용'을 누르면 브라우저·폰 위치 권한 창 → 시/군/구 이름(api/region.ts)
 //  · 막아 둠(denied): 브라우저가 더는 묻지 않으므로, 설정에서 켜는 방법을 알리는 창을 띄운다
 //  · 이미 허용함(granted): 홈에서는 창 없이 조용히 지역과 날씨를 맞춘다
-// 앱을 켤 때 묻는 횟수 줄이기 (12/1 요청: 껐다 켤 때마다 권한 창이 떠서 불편함)
-//  아이폰 Safari·홈 화면 앱은 한 번 허용해도 브라우저가 'granted'로 기억하지 않아 앱을 켤 때마다 다시 묻는다. 그래서 앱이 직접 횟수를 줄인다.
-//  · 홈이 저절로 묻는 것(autoLocate)은 1시간에 한 번만 한다 (ASK_EVERY_MS). 사용자가 창에 답했을 때('허용'·'허용 안 함'·'확인')부터 잰다.
-//    답하지 않고 닫혔으면(화면이 바뀜 등) 다음에 켤 때 다시 묻는다. 그 사이에 다시 켜면 묻지 않고,
-//    1시간 안에 맞춰 둔 지역·날씨가 있으면 그것을 그대로 보여 준다 (기기에 남기는 건 시/군/구 이름과 날씨뿐, 위치·격자는 남기지 않음)
-//  · 앱 안내 창에서 한 번 '허용'을 눌렀으면 다음부터는 안내 창 없이 바로 위치를 읽는다 (필요하면 브라우저 권한 창만 뜬다)
-//  · 사용자가 직접 '위치 켜기'·'in Seoul'을 누른 것(locateNow)은 시간과 상관없이 바로 묻는다
+// 처음 한 번만 묻기 (12/1 요청: 껐다 켤 때마다 권한 창이 떠서 불편함)
+//  아이폰 Safari·홈 화면 앱은 한 번 허용해도 브라우저가 'granted'로 기억하지 않아, 예전에는 앱을 켤 때마다 앱 안내 창이 다시 떴다.
+//  그래서 앱이 '답했는지'를 기기에 기억한다.
+//  · 홈이 저절로 묻는 것(autoLocate)은 처음 접속 때 한 번뿐이다. 사용자가 창에 답하면('허용'·'허용 안 함'·'확인') 다시는 저절로 묻지 않는다.
+//    답하지 않고 닫혔으면(화면이 바뀜 등) 답한 게 아니라서 다음에 켤 때 다시 묻는다
+//  · '허용'을 눌렀으면 그 뒤로는 앱을 켤 때마다 창 없이 알아서 위치를 읽어 지역·날씨를 맞춘다.
+//    다만 폰이 위치 허용을 기억하지 않는 기기(아이폰 Safari 등)는 브라우저·폰 자체 권한 창이 뜰 수 있다. 이 창은 앱이 막을 수 없다
+//  · 위치를 읽는 동안에는 1시간 안에 맞춰 둔 지역·날씨를 먼저 보여 준다 (기기에 남기는 건 시/군/구 이름과 날씨뿐, 위치·격자는 남기지 않음)
+//  · '허용 안 함'을 눌렀거나 막아 뒀으면 다시 묻지 않는다. 위쪽 '위치 켜기'·홈 'in Seoul'을 직접 누르면(locateNow) 그때 묻는다
 //  · 로그아웃하면 이 기록을 모두 지워, 다음 사람에게는 처음처럼 묻는다
 // 시/군/구를 BE로 보내야 해서 지역은 S.region 하나로 정한다. 홈 제목 옆 'in Seoul'도 S.region의 시/도를 영어로 보여 준다
 // (예전에는 주요 도시 11곳 중 가장 가까운 곳을 따로 골랐다).
@@ -29,24 +31,26 @@ let locating = false
 let autoTried = false
 registerModuleReset(() => {
   locating = false; autoTried = false
-  try { [ASKED_AT, ALLOWED, LAST].forEach((k) => localStorage.removeItem(k)) } catch { /* 저장소를 못 쓰면 지울 것도 없음 */ }
+  try { [ANSWERED, ALLOWED, LAST].forEach((k) => localStorage.removeItem(k)) } catch { /* 저장소를 못 쓰면 지울 것도 없음 */ }
 })
 
-/** 홈이 저절로 위치 권한을 묻는 간격: 1시간 */
-const ASK_EVERY_MS = 60 * 60 * 1000
-/** 기기에 남기는 값의 이름 (localStorage). 마지막으로 저절로 물은 시각 / 앱 안내 창에서 '허용'을 누른 적 있는지 / 마지막으로 맞춘 지역·날씨와 그 시각 */
-const ASKED_AT = 'clueless.locAskedAt', ALLOWED = 'clueless.locAllowed', LAST = 'clueless.lastRegion'
+/** 지난 지역·날씨를 먼저 보여 줄 수 있는 시간: 1시간 (그보다 오래된 날씨는 틀릴 수 있어 쓰지 않는다) */
+const LAST_FOR_MS = 60 * 60 * 1000
+/** 기기에 남기는 값의 이름 (localStorage). 위치 창에 답한 적 있는지 / 앱 안내 창에서 '허용'을 누른 적 있는지 / 마지막으로 맞춘 지역·날씨와 그 시각.
+ *  'clueless.locAsked'는 예전 다른 뜻으로 쓰던 이름이라(아래에서 지움) 겹치지 않게 새 이름을 쓴다 */
+const ANSWERED = 'clueless.locAnswered', ALLOWED = 'clueless.locAllowed', LAST = 'clueless.lastRegion'
 /** 저장소 읽기·쓰기. 사생활 보호 모드 등으로 못 쓰면 읽기는 null, 쓰기는 그냥 넘어간다 (그때는 예전처럼 앱을 켤 때마다 묻는다) */
 const load = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
 const save = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* 못 쓰면 다음에 다시 묻는다 */ } }
-/** 저절로 물은 시각을 지금으로 남긴다 (여기서부터 1시간 동안은 저절로 묻지 않는다) */
-const markAsked = () => save(ASKED_AT, String(Date.now()))
+/** 위치 창에 답했다고 남긴다 (이제 홈이 저절로 묻지 않는다) */
+const markAnswered = () => save(ANSWERED, '1')
 /** 지금 홈 화면인지 (HashRouter라 주소의 # 뒤를 본다) */
 const onHome = () => ['', '/'].includes(location.hash.replace(/^#/, ''))
 /** 지금으로부터 1시간 안의 시각인지 */
-const withinHour = (at: number) => Number.isFinite(at) && Date.now() - at >= 0 && Date.now() - at < ASK_EVERY_MS
+const withinHour = (at: number) => Number.isFinite(at) && Date.now() - at >= 0 && Date.now() - at < LAST_FOR_MS
 
-/** 1시간 안에 맞춰 둔 지역·날씨가 있으면 화면에 다시 넣는다 (위치를 새로 읽지 않으므로 권한 창도 뜨지 않는다) */
+/** 1시간 안에 맞춰 둔 지역·날씨가 있으면 화면에 먼저 넣는다. 위치를 새로 읽는 동안 '위치 켜기'·처음 날씨가 보이지 않게,
+ *  또 폰 권한 창에서 거절해 위치를 못 읽었을 때도 지난 값이 남게 한다 */
 function restoreLast() {
   try {
     const last = JSON.parse(load(LAST) ?? 'null') as { at: number; region: typeof S.region; weather: typeof S.weather } | null
@@ -115,8 +119,8 @@ const WHY = '오늘 날씨에 맞는 코디를 추천하려고 지금 계신 지
 const askWithWhy = (onAnswer?: () => void) => askPermission('location', () => { save(ALLOWED, '1'); onAnswer?.(); void readRegion(false) }, WHY, onAnswer)
 
 /** 홈이 처음 그려질 때 한 번 부른다 (앱을 켤 때마다).
- *  허용해 둔 상태(granted)면 창 없이 조용히 지역을 맞춘다. 그 밖에는 1시간에 한 번만 묻고, 그 사이에는 묻지 않고 지난 지역·날씨를 보여 준다.
- *  물을 때: 막아 뒀으면 켜는 방법을, 안내 창에서 허용한 적이 있으면 안내 창 없이 바로 위치를, 처음이면 안내 창을 띄운다 */
+ *  허용해 둔 상태(브라우저가 granted로 알려 주거나, 앱 안내 창에서 '허용'을 누른 적 있음)면 창 없이 알아서 지역·날씨를 맞춘다.
+ *  아직 답한 적이 없을 때만 묻는다: 막아 뒀으면 켜는 방법을, 처음이면 앱 안내 창을 띄운다. 답한 뒤에는 다시 묻지 않는다 */
 export async function autoLocate() {
   if (autoTried || locating || !('geolocation' in navigator)) return
   autoTried = true
@@ -124,19 +128,20 @@ export async function autoLocate() {
   // 앱을 열면 로그인 확인 중에 홈이 잠깐 그려졌다가 로그인 화면으로 넘어갈 수 있다. 그때 띄운 창은 화면이 바뀌며 바로 닫혀서
   // 사용자는 보지도 못한다. 홈을 떠났으면 묻지 않고, 다음에 홈이 그려질 때 다시 확인한다
   if (!onHome()) { autoTried = false; return }
-  if (state === 'granted') return readRegion(true)
-  if (withinHour(Number(load(ASKED_AT)))) return restoreLast()
-  if (state === 'denied') return openLocationBlocked(markAsked)
-  if (load(ALLOWED)) { markAsked(); return readRegion(true) }
-  askWithWhy(markAsked)
+  // 허용해 뒀으면: 지난 값을 먼저 보여 주고 조용히 새로 맞춘다 (나중에 폰 설정에서 막았으면 위치를 못 읽고 조용히 끝난다)
+  if (state === 'granted' || load(ALLOWED)) { restoreLast(); return readRegion(true) }
+  if (load(ANSWERED)) return // '허용 안 함'·막아 둠에 이미 답했으면 다시 묻지 않는다
+  if (state === 'denied') return openLocationBlocked(markAnswered)
+  askWithWhy(markAnswered)
 }
 
-/** 위쪽 날씨 칸의 '위치 켜기'나 홈 제목 옆 'in Seoul'을 눌렀을 때 (1시간 제한 없이 바로). 막아 뒀으면 켜는 방법을, 아니면 앱 안내 창 → 위치 권한 창 순서로 묻는다.
+/** 위쪽 날씨 칸의 '위치 켜기'나 홈 제목 옆 'in Seoul'을 눌렀을 때 (사용자가 직접 눌렀으니 앞서 거절했어도 다시 묻는다).
+ *  막아 뒀으면 켜는 방법을, 안내 창에서 허용한 적이 있으면 바로 위치를, 아니면 앱 안내 창 → 위치 권한 창 순서로 묻는다.
  *  이미 허용해 뒀으면 브라우저는 다시 묻지 않고 바로 위치를 줘서, 다른 곳으로 옮긴 뒤 다시 맞출 때도 쓴다 */
 export async function locateNow() {
   if (locating) return
   if (!('geolocation' in navigator)) return toast('이 기기에서는 위치를 쓸 수 없어요')
   if (await locPermState() === 'denied') return openLocationBlocked()
   if (load(ALLOWED)) return readRegion(false) // 안내 창에서 허용한 적이 있으면 이유는 이미 알렸으니 바로 위치를 읽는다
-  askWithWhy(markAsked) // 직접 눌러 답했어도 1시간 동안은 저절로 다시 묻지 않는다
+  askWithWhy(markAnswered)
 }
