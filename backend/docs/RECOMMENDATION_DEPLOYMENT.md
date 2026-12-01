@@ -9,14 +9,15 @@
 추천 서비스는 `backend/recommendation-service/src/main/resources/application.yml`의 설정에 따라 DB TLS 연결에 다음 값을 사용한다.
 
 - `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`
+- `ML_API_URL`, `ML_API_KEY`, `SPRING_PROFILES_ACTIVE` (옷장 서비스와 같은 값)
 - `DB_CA_CERT`는 컨테이너 안의 `/run/certs/db-ca.crt`로 설정된다. Compose는 `./certs/ca.crt`를 읽기 전용으로 마운트한다.
 - `CLOSET_API_BASE_URL`은 추천 컨테이너에서 접근 가능한 주소여야 한다. 기본값은 같은 Compose 네트워크의 `http://closet-service:8081`이며, `localhost`를 쓰면 추천 컨테이너 자신을 가리키므로 사용하지 않는다.
 
 Compose는 `backend/.env`의 DB 변수로 보간한다. `.env`의 비밀번호와 인증서는 Git에 추가하거나 이미지에 복사하지 않는다. CA 경로는 컨테이너 내부 경로를 사용하고, `certs/ca.crt` 파일이 존재해야 한다.
 
-현재 추천 코드에는 옷장 API 호출 구현이 없으므로 `CLOSET_API_BASE_URL`은 런타임에 전달되지만 아직 소비되지 않는다. 실제 호출 연결은 배포 작업과 별도인 추천 API 구현 범위다.
+추천 API(#103)는 `CLOSET_API_BASE_URL`의 `POST /api/internal/session/verify`로 로그인 세션을 확인하고 `/api/weather`로 날씨를 받는다. 이 경로는 #103의 closet-service 변경에 들어 있으므로 **closet-service도 #103이 포함된 이미지로 배포**해야 한다.
 
-현재 추천 서비스 소스는 ML 설정을 읽거나 ML API를 호출하지 않으므로 이번 배포에 필요한 ML 환경변수는 없다. 추후 추천 코드가 ML을 실제로 호출할 때 코드에서 사용하는 URL·인증 키 변수를 별도로 정의하고 필요한 서비스에만 전달한다. 옷장 서비스의 ML 키를 무조건 추천 컨테이너에 복사하지 않는다.
+추천 API(#103)는 ML `POST /v1/outfits/recommend`를 부르므로 `ML_API_URL`, `ML_API_KEY`가 필요하다. 옷장 서비스와 같은 ML 서버·같은 서버 간 키이므로 `backend/.env`의 값을 그대로 보간한다. ML은 VM 내부 HTTP(`http://172.16.0.4:8000`)라 `SPRING_PROFILES_ACTIVE=dev`이고 주소가 정확히 이 값일 때만 허용된다. 없거나 다르면 추천 요청이 `503 ML_UNAVAILABLE`로 끝난다.
 
 ## 최초 빌드와 기동
 
