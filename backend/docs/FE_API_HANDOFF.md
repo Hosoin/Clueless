@@ -6,7 +6,7 @@
 - **추가 계약(미배포 로컬 변경):** 아래 표준 18색 정규화·목록 GET·`recommend_yn` PATCH 확장과 의류 상세 GET·DELETE는 기존 배포 공유 범위와 별개이며, 로컬 계약이다. 원격 DB 적용·배포는 확인되지 않았다. DB 기본값은 `"Y"`이고 기존 DB에는 마이그레이션 `004_closet_item_recommend_yn.sql`이 필요하다.
 - API 목록·스키마 근거: 기존 공유 본문은 `71902ca`의 `backend/README.md`, `closet-service`의 controllers, `SecurityConfig`, `ClosetDraftService`, `GarmentAnalysisClient`, `ClosetItemService` 및 구현체.
 - `204 No Content` 응답에는 본문이 없으므로 `response.json()`을 호출하지 않는다.
-- 인증: 세션 쿠키 사용 → 로그인 후 `GET /api/auth/me` → 응답 `X-CSRF-TOKEN` 값을 모든 POST/PATCH/DELETE(로그아웃 포함)의 요청 헤더로 전달. 로그인·재로그인 등 세션 변경 후 `/me`를 다시 호출해 토큰을 갱신한다.
+- 인증: 세션 쿠키 사용 → 로그인 후 `GET /api/auth/me` → 응답 `X-CSRF-TOKEN` 값을 모든 POST/PUT/PATCH/DELETE(로그아웃 포함)의 요청 헤더로 전달. 로그인·재로그인 등 세션 변경 후 `/me`를 다시 호출해 토큰을 갱신한다.
 - 예시의 `Cookie` 헤더는 HTTP 프로토콜 설명용이다. 브라우저 JS에서 직접 설정하지 않고 쿠키 자동 전송(`credentials: 'include'` 등) 또는 프록시로 동일 세션을 유지한다.
 - FE 세션 전달·동일 오리진 프록시 구성은 미확정. 직접 cross-origin 호출이 모두 허용된 것은 아니다(현재 로컬 CORS는 `/me`와 confirm/PATCH 중심).
 - 아래 전문은 필수 항목 위주 예시이며 ID·세션·토큰·URL·바이너리는 예시/placeholder다. 실제 쿠키, CSRF 토큰, OAuth code/state, SAS URL, 사진, 서버 비밀키를 로그·메신저·커밋에 공유하지 않는다.
@@ -333,6 +333,178 @@ Cache-Control: no-store
 - `400`: 빈 값(`?category=`), 허용하지 않는 값 또는 같은 필터를 여러 번 전달한 경우.
 - `401`: 유효한 로그인 세션 없음. `GET /api/auth/me`로 세션 상태를 확인한다.
 - `503`: DB 조회 또는 트랜잭션 오류. 조회 결과가 비어 있는 `200` 응답과 구분한다.
+
+## 12. 캘린더 조회 (미배포 로컬 계약)
+
+`closet-service` 기본 포트 **8081**의 GET API다. 로그인 세션 쿠키가 필요하며 `X-CSRF-TOKEN`은 필요하지 않다. 아래는 로컬 계약이며 별도 배포·실제 FE 연결 검증은 수행하지 않았다.
+
+### 월 조회
+
+`GET /api/calendar?month=YYYY-MM` · 예: `http://localhost:8081/api/calendar?month=2026-12`
+
+응답 구조는 `{month, days:[{date, status, previewUrl}]}`다. `date`는 `YYYY-MM-DD`, `status`는 **Asia/Seoul(KST) 기준** 오늘과 과거면 `WORN`, 미래면 `PLANNED`다. 별도 착용 확정 여부를 뜻하지 않는다. FE가 브라우저 시간대로 다시 판정하지 않는다. 빈 월은 `200`과 아래 응답을 반환한다.
+
+```json
+{"month":"2026-12","days":[]}
+```
+
+예를 들어 오늘이 KST 12월 1일일 때, 1일에는 사진이 있는 상의가 있고 3일에는 사진이 없으면 다음처럼 표시한다.
+
+```json
+{"month":"2026-12","days":[{"date":"2026-12-01","status":"WORN","previewUrl":"/api/closet/preview?id=3"},{"date":"2026-12-03","status":"PLANNED","previewUrl":null}]}
+```
+
+각 날짜의 `previewUrl`은 대표 이미지 경로 **한 개**다. 이미지가 있는 구성 중 **상의 → 원피스 → 기타**, 같은 우선순위에서는 의류 `id ASC`로 선택한다. 이미지가 없으면 `null`이며 해당 날짜 자체는 `days`에서 제거하지 않는다.
+
+### 날짜 상세
+
+`GET /api/calendar/{date}` · 예: `http://localhost:8081/api/calendar/2026-12-01`
+
+응답 구조는 `{date, status, items:[{id, name, category, previewUrl}]}`다. `id`는 문자열이다. API는 저장된 **전체 구성**을 반환한다. FE의 상의/하의 우선 **최대 2개 표시**는 화면 규칙이지 API 응답 제한이 아니다.
+
+두 응답의 `previewUrl`은 이미지 바이트나 SAS URL이 아니라 기존 세션 보호 경로 `/api/closet/preview?id={id}`이며, 이미지 참조가 없거나 현재 옷장에서 미리 볼 수 없는 의류라면 `null`이다. FE는 이 상대 경로를 **closet-service origin**에 붙이고 같은 세션 쿠키가 전달되게 한다. 추천 서비스(8082) origin에 붙이지 않는다. 실제 이미지 GET의 `404` 가능성 및 cross-origin 쿠키·CORS는 별도 확인 대상이다.
+
+- `401`: 유효한 로그인 세션 없음.
+- `400`: 잘못된 월/날짜 형식 또는 유효하지 않은 월/날짜.
+- `404`: 상세 조회할 본인의 활성 날짜 기록 없음. 빈 월 조회의 `200`과 구분한다.
+
+## 13. 캘린더 등록·전체 교체 (미배포 로컬 계약)
+
+`PUT /api/calendar/{date}` · **closet-service `http://localhost:8081`** 기준이다. 미배포 계약이며 배포 서버·실제 FE 연결 검증 완료를 뜻하지 않는다. 본인의 로그인 세션 쿠키와 **같은 세션의** `GET /api/auth/me` 응답에서 받은 `X-CSRF-TOKEN`을 보내고, `Content-Type: application/json`을 사용한다. `user_id`는 보내지 않는다. 로컬 FE(`http://localhost:5173`)에서 직접 호출하면 `credentials: 'include'`를 사용한다. 배포 환경에서는 동일 오리진/프록시 구성을 확인한다.
+
+### 요청 규칙
+
+- `{date}`는 유효한 날짜 `yyyy-MM-dd`(예: `2026-12-01`)다. 오늘/과거/미래 상태 판정은 조회와 동일한 **Asia/Seoul(KST)** 기준이다.
+- JSON 객체에는 **`savedOutfitId` 또는 `closetItemIds` 중 정확히 하나만** 보낸다. 저장 코디 선택은 `{"savedOutfitId":"42"}`, 옷장 직접 선택은 `{"closetItemIds":["3","4"]}`처럼 보낸다. 두 필드 혼용·둘 다 생략·알 수 없는 필드는 금지한다.
+- 모든 ID는 **양의 BIGINT 범위 정수**(`1`~`9223372036854775807`) 또는 해당 값을 표현하는 **십진 문자열(권장)**이다. JS 정밀도 손실을 피하려면 ID를 문자열로 유지한다. 문자열은 부호·공백·앞자리 0 없이 보낸다. 빈 값·음수·0·소수는 허용하지 않는다.
+- `closetItemIds`는 본인의 확정 의류 ID로 된 비어 있지 않은 배열이다. 일부만 수정하더라도 **남길 ID를 모두** 보낸다. 중복은 허용하지 않으며, 빈 배열은 삭제가 아니다.
+- 숨긴 의류는 직접 새로 추가할 수 없지만 그 날짜에 이미 있으면 유지할 수 있다. `savedOutfitId`로 배정하면 저장 조합에 있던 본인의 숨긴 확정 의류도 복사된다.
+- 같은 날 본인의 활성 구성이 없으면 등록하고, 있으면 요청한 구성으로 **전체 교체**한다(부분 추가/병합 아님). 원본 추천 결과와 저장 코디는 변경하지 않는다.
+
+### 응답
+
+- `204 No Content`: 등록/전체 교체 성공. **본문 없음**(`response.json()` 호출 금지). 이후 GET으로 조회한다.
+- `400`: 잘못된 날짜·JSON·필드 조합·ID 형식, 빈 배열 또는 중복 ID 등 요청 규칙 위반.
+- `401`: 인증된 활성 회원을 확인할 수 없음. CSRF 검사가 먼저 실패하면 `403`을 받을 수 있다.
+- `403`: CSRF 토큰 누락/불일치 등 접근 거부. 본인 로그인 세션과 동일한 토큰인지 확인한다.
+- `404`: 본인이 사용할 수 있는 저장 코디/의류 등 대상 없음.
+- `409`: 저장 코디 구성이 비었거나 사용할 수 없는 아이템을 포함해 그 조합을 그대로 복사할 수 없음.
+- `413`: JSON 본문이 64 KiB를 초과함. `415`: `Content-Type`이 `application/json`이 아님.
+- `503`: DB 처리 실패. 교체 도중 실패하면 이전 구성은 유지된다.
+
+### Postman: PUT → GET
+
+Postman Cookie Jar에 **본인 로그인 세션**을 유지하고, 같은 `http://localhost:8081`의 `/api/auth/me`에서 받은 토큰을 사용한다. 아래 ID는 실제 본인 의류 ID로 바꾼다.
+
+1. `PUT http://localhost:8081/api/calendar/2026-12-01` — Headers: `Content-Type: application/json`, `X-CSRF-TOKEN: <같은 세션의 토큰>` / Body → raw → JSON:
+   ```json
+   {"closetItemIds":["3","4"]}
+   ```
+   기대 응답: `204`, 빈 본문. 저장 코디로 등록하려면 본문 전체를 `{"savedOutfitId":"42"}`로 교체한다.
+2. 같은 쿠키로 `GET http://localhost:8081/api/calendar/2026-12-01` — 본문·CSRF 헤더 불필요. `200`의 `{date, status, items}`에서 **전체 구성**을 확인한다. 월 표시 확인은 `GET http://localhost:8081/api/calendar?month=2026-12`로 한다. 조회 응답·이미지 경로 계약은 기존 [12. 캘린더 조회](#12-캘린더-조회-미배포-로컬-계약)를 따른다.
+
+## 14. 캘린더 날짜 삭제 (미배포 로컬 계약)
+
+`DELETE /api/calendar/{date}` — **closet-service `http://localhost:8081`**의 미배포 계약이다. 실제 URL에는 중괄호 없이 유효한 날짜(`yyyy-MM-dd`)를 넣는다. 본인의 로그인 세션 쿠키와 **같은 세션의** `GET /api/auth/me` 응답에서 받은 `X-CSRF-TOKEN` 헤더가 필요하며, **Body는 없음**이다. 배포·실제 FE 연결 검증 완료를 뜻하지 않는다.
+
+```http
+DELETE /api/calendar/2026-12-01 HTTP/1.1
+Host: localhost:8081
+Cookie: JSESSIONID=<session>
+X-CSRF-TOKEN: <같은 세션의 토큰>
+
+```
+
+- `204 No Content`: 삭제 성공. **본문 없음**(`response.json()` 호출 금지).
+- `400`: 잘못된 날짜 형식 또는 유효하지 않은 날짜.
+- `401`: 인증된 활성 회원을 확인할 수 없음. CSRF 검사가 먼저 실패하면 `403`을 받을 수 있다.
+- `403`: CSRF 토큰 누락/불일치 등 접근 거부.
+- `404`: 해당 날짜에 본인의 활성 기록 없음. 타인 기록만 있는 경우·기삭제·재호출도 동일하다.
+- `503`: DB 또는 트랜잭션 처리 실패. 정상 삭제(`204`)와 구분한다.
+
+삭제는 **로그인 회원과 지정 날짜에 한정한 소프트 삭제**다. 다른 날짜 기록·저장 코디·추천 선택 및 횟수·옷 원본은 보존한다. 삭제한 날짜는 이후 PUT으로 재등록할 수 있다.
+
+### Postman: DELETE → 조회 → 재등록
+
+본인 세션을 Cookie Jar에 유지하고 같은 `http://localhost:8081/api/auth/me`에서 토큰을 받는다. 본인의 활성 기록이 있는 날짜를 사용한다.
+
+1. `DELETE http://localhost:8081/api/calendar/2026-12-01` — Headers: `X-CSRF-TOKEN: <같은 세션의 토큰>` / Body → **none**. 기대: `204`, 빈 본문.
+2. `GET http://localhost:8081/api/calendar/2026-12-01` — 기대: `404`.
+3. `GET http://localhost:8081/api/calendar?month=2026-12` — 기대: `200`, `days`에서 해당 날짜 제외.
+4. 같은 날짜에 [13. 캘린더 등록·전체 교체](#13-캘린더-등록전체-교체-미배포-로컬-계약)의 PUT을 유효한 본인 구성으로 요청 — 기대: `204`, 이후 상세 GET `200`으로 재등록 확인.
+
+## 15. 저장 코디 목록 조회 (미배포 로컬 계약)
+
+`GET /api/saved-outfits` · **closet-service `http://localhost:8081`** 기준이다. 본인의 로그인 세션 쿠키가 필요하며 **CSRF 헤더·날짜 파라미터·요청 본문·`user_id`는 불필요**하다. 로컬 FE에서 직접 호출하면 `credentials: 'include'`를 사용한다. 배포·실제 FE 연결 검증 완료를 뜻하지 않는다.
+
+### 응답과 표시 규칙
+
+성공은 `200`이며 다음 구조를 반환한다. ID는 JS 정밀도 손실을 피하도록 문자열로 유지하고, `savedAt`은 **ISO 8601 UTC 시각**이다. 아래 값은 형식 예시다.
+
+```json
+{
+  "outfits": [
+    {
+      "savedOutfitId": "42",
+      "savedAt": "2026-12-01T01:30:00Z",
+      "items": [
+        {"id": "3", "name": "흰 티셔츠", "category": "상의", "previewUrl": "/api/closet/preview?id=3"},
+        {"id": "4", "name": "검정 바지", "category": "하의", "previewUrl": null}
+      ]
+    }
+  ]
+}
+```
+
+- 저장 코디는 **`saved_at DESC, outfit_id DESC` 최신순**이다. 같은 추천에서 나온 코디라도 별도로 저장했다면 각각 다른 `savedOutfitId`로 반환한다.
+- 각 `items`는 **상의·하의 그룹을 먼저**, 그다음 나머지 구성 순이며 각 그룹 안에서는 의류 **`id ASC`**다. 상의가 하의보다 먼저라는 별도 순서는 아니다. **전체 구성을 반환하며 2개 제한이 아니다.**
+- 타인 소유 의류와 `DRAFT`는 노출하지 않는다. 본인의 숨긴 **`CONFIRMED` 의류는 구성에 남지만 `previewUrl`은 `null`**이다.
+- `previewUrl`은 코디 대표 URL이 아니라 **각 item의 세션 보호 상대 경로**(`/api/closet/preview?id={id}`)다. 이미지가 없거나 미리 볼 수 없으면 `null`이다. FE는 closet-service origin(8081)에 붙이고 동일 세션 쿠키를 전달한다. 추천 서비스(8082)로 보내지 않는다.
+- 빈 목록은 `200`과 `{"outfits":[]}`다. `401`은 유효한 회원 세션이 없음, `503`은 DB 조회 실패다. 장애를 빈 목록으로 처리하지 않는다.
+
+`savedOutfitId`는 자동 생성되는 UNIQUE bigint `saved_outfits.outfit_id`의 문자열이다. 내부 PK `saved_outfits.id`와 구분하고 숫자로 변환하지 않는다. PUT·DELETE 경로와 캘린더 배정도 이 외부 ID를 사용한다. 신구 앱/DB는 호환되지 않으므로 전환 시 기존 클라이언트 ID 캐시를 무효화하고 목록을 다시 조회한다. 배포 순서는 [DB 전환 절차](OUTFIT_API.md#5-db-계약-및-반영-주의)를 따른다.
+
+### Postman: GET → 날짜 배정 PUT
+
+1. Cookie Jar에 본인 세션을 유지하고 `GET http://localhost:8081/api/saved-outfits`를 요청한다. Body는 **none**, CSRF 헤더는 불필요하다.
+2. 응답에서 선택한 `savedOutfitId`(예: `"42"`)를 문자열 그대로 사용한다. 같은 세션의 `/api/auth/me`에서 받은 토큰으로 `PUT http://localhost:8081/api/calendar/2026-12-03`을 호출한다. Headers: `Content-Type: application/json`, `X-CSRF-TOKEN: <같은 세션의 토큰>` / Body:
+   ```json
+   {"savedOutfitId":"42"}
+   ```
+   기대 응답은 `204`, 빈 본문이다. 이후 `GET /api/calendar/2026-12-03`으로 확인한다. 날짜와 CSRF는 **배정 PUT**에 필요한 값이지 목록 GET의 입력이 아니다. 전체 교체·오류 계약은 [§13](#13-캘린더-등록전체-교체-미배포-로컬-계약)을 따른다.
+
+저장 코디 자체의 생성·전체 교체·삭제는 아래 §16을 따른다. 추천 선택은 `selected_yn` 및 KST 오늘 캘린더만 갱신하며 저장 목록에 자동 추가하지 않는다. 저장 목록 신규 생성은 명시적 POST로만 수행한다.
+
+## 16. 저장 코디 생성·전체 교체·삭제 (미배포 로컬 계약)
+
+**closet-service `http://localhost:8081`** 기준이다. 모든 쓰기 요청에는 본인의 로그인 세션 쿠키와 같은 세션의 `X-CSRF-TOKEN`이 필요하다. 토큰은 `/api/auth/me`에서 확인하고, 로컬 FE 직접 호출 시 `credentials: 'include'`를 사용한다. 개발서버·실제 FE 연동은 미검증이며 배포 완료를 뜻하지 않는다.
+
+| 동작 | 요청 | 성공 |
+|---|---|---|
+| 활성 날짜의 현재 구성 저장 | `POST /api/saved-outfits` · `{"calendarDate":"2026-12-02"}` | `201` · `{"savedOutfitId":"42"}` |
+| 기존 저장 코디 구성 전체 교체 | `PUT /api/saved-outfits/42` · `{"closetItemIds":["3","4"]}` | `204`, 빈 본문 |
+| 기존 저장 코디 물리 삭제 | `DELETE /api/saved-outfits/42` · **본문 없음** | `204`, 빈 본문 |
+
+위 ID와 날짜는 형식 예시다. POST·PUT은 `Content-Type: application/json`이며 JSON은 표에 지정한 필드만 정확히 보낸다. `user_id`, 추천 출처, `savedAt` 등을 추가하지 않는다. 잘못된 입력은 `400`, 본문 크기 초과는 `413`, 지원하지 않는 Content-Type은 `415`다. 세션·CSRF 오류는 기존 인증 계약을 따른다.
+
+### 저장·수정·삭제 경계
+
+- **POST:** 활성 캘린더 날짜의 현재 구성을 매 요청 별도의 새 저장 코디로 생성한다. 같은 날짜·구성을 다시 보내도 새 ID가 생기며 중복 요청을 합치지 않는다. 응답을 받지 못했다고 자동 재전송하면 같은 조합이 한 번 더 저장될 수 있다. FE에서는 저장 요청 중 버튼을 비활성화하고 재시도 전 목록을 확인한다. 활성 날짜가 없으면 `404`, 빈 구성이나 타인·미확정 의류가 섞여 전체를 복사할 수 없으면 `409`다. 추천 출처는 저장하지 않는다(`source_request_id` 컬럼 제거).
+- **PUT:** 본인의 기존 저장 코디만 수정하며 없으면 새로 만들지 않는다. `closetItemIds`로 구성 전체를 교체하되 저장 ID·`savedAt`은 유지한다. 남길 의류 ID 전체를 보내고, 빈 배열·중복 ID는 `400`이다. 본인의 숨긴 `CONFIRMED` 의류는 **해당 저장 코디에 이미 포함된 것만** 유지할 수 있다. 타인 소유·없는 코디/의류, 초안 또는 새로 추가하려는 숨긴 의류는 `404`다.
+- **DELETE:** 본인의 저장 코디와 그 구성만 물리 삭제한다. 재삭제는 `404`다. 캘린더 배정, 추천 원본 및 옷장 의류를 삭제하는 API가 아니다.
+- 추천 선택·재선택은 저장 목록을 생성·수정·삭제하지 않는다. 기존 저장 행은 그대로 유지하며 편집본을 덮어쓰거나 삭제한 저장 코디를 복구하지 않는다. 추천 출처 저장·보존 계약은 없으며 `source_request_id`는 제거된다.
+
+### Postman 확인 순서
+
+1. Cookie Jar에 본인 세션을 유지한다. `/api/auth/me`에서 같은 세션의 CSRF 토큰을 받아 모든 POST·PUT·DELETE에 `X-CSRF-TOKEN`을 설정한다.
+2. 활성 날짜 `2026-12-02`에 대해 표의 POST를 JSON으로 보내 `201`과 문자열 `savedOutfitId`를 확인한다. 같은 요청을 한 번 더 보내 서로 다른 ID로 저장되는지 확인한다.
+3. 반환 ID에 표의 PUT을 보내 `204`·빈 본문을 확인한다. `GET /api/saved-outfits`로 구성 전체 교체와 ID·`savedAt` 유지 여부를 확인한다.
+4. 삭제 전 `GET /api/calendar/2026-12-02`와 저장 목록에서 캘린더 구성·다른 저장 코디를 기록한다. 대상 ID에 DELETE를 **Body → none**으로 보내 `204`·빈 본문을 확인하고, 재삭제 `404` 및 목록에서 대상 제거를 확인한다.
+5. DELETE 후 `GET /api/calendar/2026-12-02`와 월 조회 `GET /api/calendar?month=2026-12`를 다시 호출해 캘린더가 유지되는지 확인한다. 삭제 대상과 별개의 저장 코디·옷장 의류도 유지되는지 확인한다. GET에는 CSRF 헤더가 필요하지 않다.
+
+6. 추천 선택 API를 같은 추천으로 다시 호출한 뒤 KST 오늘 캘린더만 해당 추천 구성으로 바뀌고, 저장 목록은 추가·수정되지 않으며 삭제한 저장도 복구되지 않는지 확인한다. 저장을 원하면 활성 캘린더 날짜로 POST를 별도 호출하고 전체 구성과 새 ID를 확인한다. DB 검증에서는 `source_request_id` 제거와 구성 FK가 `saved_outfits.outfit_id`를 참조하는지 별도로 확인한다.
+
+위 순서는 검증 절차이며 개발서버·FE에서 수행 완료했다는 기록이 아니다.
 
 ## 남은 범위
 
