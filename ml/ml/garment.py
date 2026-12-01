@@ -19,6 +19,7 @@ from ml.background import (
     BackgroundRemover,
     crop_with_fallback,
     mask_fill,
+    trim_screen_bars,
 )
 from ml.background import MODEL as BG_MODEL
 from ml.colors import suggest_colors
@@ -134,7 +135,7 @@ class GarmentClassifier:
 
     def analyze(self, image: Image.Image) -> tuple[dict, Image.Image, np.ndarray]:
         """반환: (확인 카드용 결과, 흰 배경 정사각 크롭, 512차원 임베딩). CLI와 API가 같이 쓴다."""
-        image = image.convert("RGB")
+        image = trim_screen_bars(image.convert("RGB"))  # 휴대폰 화면 캡처면 검은 띠를 먼저 자른다
         rgb = np.array(image)
         mask = self.remover.mask(image)
         used, crop = crop_with_fallback(rgb, mask)  # 배경 제거 실패면 원본 전체 (조각 대신)
