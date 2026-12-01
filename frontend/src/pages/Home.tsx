@@ -136,7 +136,10 @@ export default function Home() {
         </div>
         {!isAvatar ? (
           <>
+          {/* 옷장에 옷이 한 벌도 없으면(새 사용자, 빈 데이터) 상의·하의 줄을 나눠 '옷이 없어요'를 두 번 보여 주지 않고
+              카드 안에 '옷이 없어요' 한 줄만 둔다 (12/1 요청). 옷이 있는데 어떤 줄만 비면 지금처럼 줄마다 보여 준다 */}
           <div className={`lookcard ${S.spinning ? 'spinning' : ''}`}>
+            {!S.items.length ? <p className="empty">옷이 없어요</p> : <>
             <div className="lc-head">
               <span className="lc-badge">{S.spinning ? '맞추는 중' : same ? `추천 코디 ${S.oi + 1} / ${S.outfits.length}` : '직접 맞춘 코디'}</span>
               {/* 겹쳐 입기: 줄을 하나 더하는 일이라 자주 누르지 않아서 카드 위에 작은 글자 버튼으로 둔다.
@@ -144,6 +147,7 @@ export default function Home() {
               {next && <button className="link layerlink" disabled={S.spinning} onClick={() => { const first = L[next][0]; if (first) selectItem(next, first.id) }}>+ 겹쳐 입기</button>}
             </div>
             {order.map((k) => piece(k))}
+            </>}
           </div>
           {/* 카드 바로 아래: 11/26 화면과 같은 두 버튼. 맞추기·스타일 버튼은 하단 고정 줄로 옮겼다 */}
           <div className="hdock2">
