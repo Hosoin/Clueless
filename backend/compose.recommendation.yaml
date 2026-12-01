@@ -2,6 +2,7 @@ services:
   recommendation-service:
     image: clueless-recommendation:REPLACE_WITH_IMAGE_TAG
     pull_policy: never
+    restart: unless-stopped
     environment:
       DB_HOST: ${DB_HOST:?DB_HOST is required}
       DB_PORT: ${DB_PORT:?DB_PORT is required}
@@ -9,9 +10,11 @@ services:
       DB_USER: ${DB_USER:?DB_USER is required}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
       DB_CA_CERT: /run/certs/db-ca.crt
-      # 코드가 실제로 이 설정을 사용할 때만 추가
-      # CLOSET_API_BASE_URL: http://closet-service:8081
+      CLOSET_API_BASE_URL: ${CLOSET_API_BASE_URL:-http://closet-service:8081}
     volumes:
       - ./certs/ca.crt:/run/certs/db-ca.crt:ro
-    ports:
-      - "127.0.0.1:8082:8082"
+
+networks:
+  default:
+    external: true
+    name: clueless-closet-dev_default
