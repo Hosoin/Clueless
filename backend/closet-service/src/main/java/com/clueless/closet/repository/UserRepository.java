@@ -52,16 +52,18 @@ public class UserRepository {
                 .optional();
     }
 
-    public boolean updateProfile(long id, String nickName, List<String> preferredStyles) {
+    public boolean updateProfile(long id, String nickName, List<String> preferredStyles, String sex) {
         return jdbc.sql("""
                 UPDATE public.user_info
                 SET nick_name = COALESCE(:nickName, nick_name),
                     preferred_styles = COALESCE(CAST(:preferredStyles AS text[]), preferred_styles),
+                    sex = :sex,
                     updated_at = now()
                 WHERE id = :id
                 """)
                 .param("id", id).param("nickName", nickName, Types.VARCHAR)
                 .param("preferredStyles", preferredStyles == null ? null : preferredStyles.toArray(String[]::new), Types.ARRAY)
+                .param("sex", sex, Types.VARCHAR)
                 .update() == 1;
     }
 
