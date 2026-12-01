@@ -71,3 +71,6 @@
 /* 일요일 빨강, 삭제 빨강 글씨: 어두운 바탕에서 읽히는 밝은 빨강 */
 :root[data-theme="dark"] .calgrid .wd.sun,
 :root[data-theme="dark"] .danger{color:#EC8A8A}
+/* 빨간 바탕 버튼(삭제 확인 창의 [삭제]): 위 .danger 규칙이 글씨까지 바탕과 같은 밝은 빨강으로 바꿔 '삭제'가 사라졌다 (12/1).
+   글씨를 어두운 바탕색으로 둬 밝은 빨강 위에서 읽히게 한다 (대비 약 6.7:1) */
+:root[data-theme="dark"] .btn.solid.danger{color:var(--ivory)}
