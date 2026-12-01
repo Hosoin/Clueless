@@ -19,7 +19,7 @@ import { openClosetItem } from '../components/lightbox'
 import { confirmBulkDelete } from '../components/closetBulk'
 import { CATS, COLORS } from '../data/seed'
 import type { Category } from '../data/types'
-import { S, setClosetColor, setClosetSort, setClosetTab, setClosetView, useApp } from '../store'
+import { S, registerTabReset, setClosetColor, setClosetSort, setClosetTab, setClosetView, useApp } from '../store'
 import { toLogin } from '../nav'
 import { toast } from '../ui'
 
@@ -105,6 +105,8 @@ export default function Closet() {
   }
   /** 정렬 드롭다운이 펼쳐졌는지. 고르거나 바깥(가림막)을 누르면 닫힌다 */
   const [sortOpen, setSortOpen] = useState(false)
+  // 하단 [옷장] 탭을 다시 누르면(store.ts resetTab) 선택 모드와 정렬 목록도 닫는다. 거르기·탭은 resetTab이 S에서 되돌린다
+  useEffect(() => registerTabReset('/closet', () => { setSelecting(false); setSel(new Set()); setSortOpen(false) }), [])
   /** 정렬 드롭다운: 지금 정렬 이름과 아래 화살표 버튼. 누르면 바로 아래로 기준 목록이 펼쳐진다.
    *  '내 옷'에서만 보인다(추천 제외 목록은 정렬하지 않음). 선택 모드에서는 개수 줄 오른쪽을 [전체 선택][취소]가 쓰므로 숨긴다 */
   const sortMenu = view === 'items' && !selecting && (

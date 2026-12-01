@@ -92,6 +92,16 @@ let version = 0 // emit()마다 1씩 늘어나는 값. useApp이 이 값으로 �
 const subs = new Set<() => void>() // 다시 그려야 할 화면들 (useApp이 등록)
 const moduleResetters = new Set<() => void>()
 export const registerModuleReset = (reset: () => void) => { moduleResetters.add(reset); return () => moduleResetters.delete(reset) }
+
+/** 하단 탭 주소 → 그 탭을 다시 누를 때 부를 되돌리기 함수들. 화면 모듈 변수(캘린더의 보던 달 등)나
+ *  화면 안의 상태(옷장의 선택 모드 등)처럼 S 밖에 있어서 resetTab이 직접 못 바꾸는 것을 화면이 여기에 등록한다.
+ *  돌려주는 함수를 부르면 등록이 풀린다 (컴포넌트가 사라질 때 useEffect 정리 함수로 부른다) */
+const tabResetters = new Map<string, Set<() => void>>()
+export function registerTabReset(tab: string, reset: () => void) {
+  const set = tabResetters.get(tab) ?? new Set<() => void>()
+  set.add(reset); tabResetters.set(tab, set)
+  return () => { set.delete(reset) }
+}
 /** 상태 변경 후 ID 기반 홈 선택을 정리하고 구독 중인 화면을 다시 그린다. */
 export const emit = () => { reconcileHomeSelection(); version++; subs.forEach((f) => f()) }
 /** 화면을 subs에 등록하고, 화면이 사라질 때 빼는 함수를 돌려준다 (useSyncExternalStore 규칙) */
@@ -436,6 +446,26 @@ export function enableExtra(k: ExtraKey, enabled: boolean) {
 }
 export function setFresh(enabled: boolean) { changeSelection(() => { S.fresh = enabled }) }
 export function setHomeView(view: typeof S.view) { S.view = view; emit() }
+
+/**
+ * 하단 탭을 누르면 그 탭의 기본 화면으로 되돌린다 (Layout.tsx의 하단 탭 버튼, 12/1).
+ * 새로고침이 아니라 그 탭의 '보기 상태'만 처음 값으로 돌린다. 옷·코디·기록 같은 데이터와
+ * 홈에서 맞춰 둔 코디(S.pick)는 그대로 둔다.
+ * - 캘린더: 달력 보기 (보던 달·고른 날은 Calendar.tsx가 등록한 함수가 이번 달·오늘로)
+ * - 옷장: 내 옷, 종류 전체, 모든 색, 최근 넣은 순 (선택 모드·정렬 목록은 Closet.tsx가 등록한 함수가 닫음)
+ * - 홈: 코디 추천 화면(아바타 보기 끝냄)
+ * - 커뮤니티: 인기 탭, 챌린지 글만 보기 끔
+ * - MY: 내 게시물 탭
+ */
+export function resetTab(tab: string) {
+  if (tab === '/calendar') S.kView = 'cal'
+  else if (tab === '/closet') { S.cView = 'items'; S.cTab = '전체'; S.cColor = null; S.cSort = 0 }
+  else if (tab === '/') S.view = 'rows'
+  else if (tab === '/community') { S.cmTab = '인기'; S.chOnly = false }
+  else if (tab === '/my') S.myTab = 'posts'
+  tabResetters.get(tab)?.forEach((reset) => reset())
+  emit()
+}
 export function restoreHomeSelection(picks: Record<RowKey, number | null>, on: Record<ExtraKey, boolean>) {
   S.pick = { ...picks }; S.on = { ...on }
 }
