@@ -31,7 +31,11 @@ load_env("AOAI_")
 PROMPT_VERSION = "v3"
 SIZE = "1024x1024"  # 옷장 격자가 정사각이라 정사각으로 (크롭도 정사각)
 QUALITY = "medium"
-MIN_SIMILARITY = 0.80  # shortcut: 원본 크롭과 결과(배경 제거 후)의 FashionCLIP 코사인 유사도 기준. 직접 찍은 사진으로 다시 맞춘다
+# 품질 기준 (12/1, fruits 35장: 정상 15 + 어려운 실사진 15 + 색을 바꾸게 한 실패 5)
+# 정상은 유사도 0.766~0.947·색 차이 1~9, 색 바꿈 실패는 유사도 0.64~0.85(유사도로는 일부 놓침)·색 차이 63~93
+# shortcut: 작은 로고가 다른 브랜드로 바뀐 경우(유사도 0.795, 색 차이 7)는 두 기준으로 못 잡는다
+MIN_SIMILARITY = 0.75  # 원본 크롭과 결과의 FashionCLIP 코사인 유사도 (일부만 찍혀 다른 옷을 지어낸 경우 0.70)
+MAX_COLOR_SHIFT = 25.0  # 옷 픽셀 중앙값 색의 Lab 거리(ΔE). 색이 바뀌면 60 이상
 PRICE_PER_M = {"text": 5.0, "image_in": 8.0, "image_out": 30.0}  # gpt-image-2.5-sunburst Global 단가 ($/1M 토큰)
 
 COLOR_EN = {"화이트": "white", "아이보리": "ivory", "베이지": "beige", "카멜": "camel", "브라운": "brown", "블랙": "black", "차콜": "charcoal",
@@ -207,6 +211,23 @@ def cost_usd(usage: dict) -> float:
                   + usage.get("output_tokens", 0) * PRICE_PER_M["image_out"]) / 1e6, 5)
 
 
+def color_shift(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:
+    """원본 크롭과 결과의 옷 색 차이 (옷 픽셀 중앙값 색의 Lab 거리). 크면 색이 바뀐 것."""
+    from ml.vocab import _lab
+
+    def median_lab(img: Image.Image) -> np.ndarray | None:
+        img = img.convert("RGB")
+        px = np.array(img)[clf.remover.mask(img)]
+        return _lab(np.median(px, axis=0)) if len(px) else None
+
+    a, b = median_lab(crop), median_lab(garment_on_white)
+    return 0.0 if a is None or b is None else float(np.linalg.norm(a - b))
+
+
+def passed(sim: float, shift: float) -> bool:
+    return sim >= MIN_SIMILARITY and shift <= MAX_COLOR_SHIFT
+
+
 def similarity(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:
     """원본 크롭과 결과(배경을 지우고 흰 배경에 둔 옷)의 FashionCLIP 코사인 유사도."""
     a, b = clf.embed(crop.convert("RGB")), clf.embed(garment_on_white.convert("RGB"))
@@ -254,8 +275,8 @@ def main() -> None:
         dst = out_dir / f"{a.image.stem}_{v}.webp"
         dst.write_bytes(to_webp(shown))
         (out_dir / f"{a.image.stem}_{v}_avatar.png").write_bytes(to_rgba_png(garment))
-        sim = similarity(clf, crop, white)
-        print(f"{v}: {dst} | 설명 \"{desc}\" | 유사도 {sim:.3f} ({'통과' if sim >= MIN_SIMILARITY else '실패'}) | ${cost_usd(usage):.4f}")
+        sim, shift = similarity(clf, crop, white), color_shift(clf, crop, white)
+        print(f"{v}: {dst} | 설명 \"{desc}\" | 유사도 {sim:.3f} 색 차이 {shift:.1f} ({'통과' if passed(sim, shift) else '실패'}) | ${cost_usd(usage):.4f}")
 
 
 if __name__ == "__main__":
