@@ -135,8 +135,9 @@ const PERM = {
   camera: { title: '카메라에 접근하려고 해요', why: '옷을 바로 찍어 올리려면 카메라에 접근해야 해요.', deny: '접근을 허용해야 사진을 올릴 수 있어요' },
   location: { title: '위치 정보에 접근하려고 해요', why: '오늘 날씨에 맞는 코디를 추천하려고 해요. 시/군/구까지만 쓰고 정확한 위치는 저장하지 않아요.', deny: '위치를 허용하지 않아도 계속할 수 있어요' },
 } as const
-/** 권한을 묻는 창을 띄우고, 허용하면 go를 부른다. 이미 허용했으면 묻지 않고 바로 go. why를 주면 기본 설명 대신 보여 준다 */
-export function askPermission(kind: keyof typeof PERM, go: () => void, why?: string) {
+/** 권한을 묻는 창을 띄우고, 허용하면 go를 부른다. 이미 허용했으면 묻지 않고 바로 go. why를 주면 기본 설명 대신 보여 준다.
+ *  onDeny: '허용 안 함'을 눌렀을 때 부른다 (바깥을 눌러 닫거나 화면이 바뀌어 닫힌 것은 답한 게 아니라서 부르지 않는다) */
+export function askPermission(kind: keyof typeof PERM, go: () => void, why?: string, onDeny?: () => void) {
   if (granted.has(kind)) return go()
   const p = PERM[kind]
   openModal(() => (
@@ -144,7 +145,7 @@ export function askPermission(kind: keyof typeof PERM, go: () => void, why?: str
       <h3>‘Clueless’에서 {p.title}</h3>
       <p className="sub">{why || p.why}</p>
       <div className="row2 mt18">
-        <button className="btn" onClick={() => { closeModal(); toast(p.deny) }}>허용 안 함</button>
+        <button className="btn" onClick={() => { closeModal(); toast(p.deny); onDeny?.() }}>허용 안 함</button>
         <button className="btn solid" onClick={() => { granted.add(kind); closeModal(); go() }}>허용</button>
       </div>
     </>
