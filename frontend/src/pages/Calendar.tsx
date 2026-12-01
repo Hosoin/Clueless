@@ -10,7 +10,7 @@ import { PhPair, Thumbs } from '../components/Ph'
 import { CATS } from '../data/seed'
 import type { Hist, Look } from '../data/types'
 import {
-  S, TODAY0, agoOf, byId, dayLabel, dkey, deletePlan, deleteSaved, emit, hexOf, isRecent, isWornToday, lookIds, matchText, planOn, present, registerModuleReset, rowKey, saveHistory, saveLook, savePlan, setCalendarView, useApp, wearToday, wornNote, wornOn,
+  S, TODAY0, agoOf, byId, dayLabel, dkey, deletePlan, deleteSaved, emit, hexOf, isRecent, isWornToday, lookIds, matchText, planOn, present, registerModuleReset, registerTabReset, rowKey, saveHistory, saveLook, savePlan, setCalendarView, useApp, wearToday, wornNote, wornOn,
 } from '../store'
 import { closeAll, closeModal, openModal, openSheet, slideToEnd, toast } from '../ui'
 
@@ -20,7 +20,10 @@ const WD = ['일', '월', '화', '수', '목', '금', '토']
 let calMonth = new Date(TODAY0.getFullYear(), TODAY0.getMonth(), 1), calSel = new Date(TODAY0)
 /** calSel·calMonth를 정할 때의 오늘. 자정이 지나 TODAY0가 바뀌었는지 알아보려고 둔다 */
 let calDay = dkey(TODAY0)
-registerModuleReset(() => { calMonth = new Date(TODAY0.getFullYear(), TODAY0.getMonth(), 1); calSel = new Date(TODAY0); calDay = dkey(TODAY0) })
+/** 보던 달·고른 날을 이번 달·오늘로. 로그아웃할 때와, 하단 [캘린더] 탭을 다시 누를 때(store.ts resetTab) 부른다 */
+const resetCalendar = () => { calMonth = new Date(TODAY0.getFullYear(), TODAY0.getMonth(), 1); calSel = new Date(TODAY0); calDay = dkey(TODAY0) }
+registerModuleReset(resetCalendar)
+registerTabReset('/calendar', resetCalendar)
 /** 앱을 켜 둔 채 날짜가 바뀌었으면(store.ts의 rollDay) 오늘을 고르고 있던 경우에만 새 오늘과 그 달로 옮긴다.
  *  다른 날을 골라 두었으면 그대로 둔다. 같은 날에 다시 불러도 아무것도 바꾸지 않는다 (코드 리뷰 19번) */
 function followToday() {

@@ -14,7 +14,7 @@ import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
 import {
   EXTRA, K, NAME, S, temp, applyOutfit, beginHomeSpin, byId, comboKey, current, emit, finishHomeSpin, firstFresh, fit, frameHomeSpin, hexOf,
-  isExtra, isPast, isSavedLook, isWornToday, enableExtra, restoreHomeSelection, selectItem, setFresh, setHomeView, layersFor, lists, matchText, present, registerModuleReset, rowKey, saveLook, showsOutfit, stepFit, useApp,
+  isExtra, isPast, isSavedLook, isWornToday, enableExtra, restoreHomeSelection, selectItem, setFresh, setHomeView, layersFor, lists, matchText, present, registerModuleReset, registerTabReset, rowKey, saveLook, showsOutfit, stepFit, useApp,
   wearComboToday, wearList, wearToday, worn, wornKey, wornNote, iga, eun, euro, type Combo, type RowKey,
 } from '../store'
 import { sidoEnglish } from '../api/region'
@@ -72,6 +72,8 @@ export default function Home() {
   useEffect(() => { void autoLocate() }, [])
   // 스타일 목록(위로 펼쳐지는 창)이 열려 있는지. 열려 있는 동안 Esc로 닫는다. 화면을 나가면 컴포넌트와 함께 사라져 닫힌 채로 돌아온다
   const [styleOpen, setStyleOpen] = useState(false)
+  // 하단 [홈] 탭을 다시 누르면(store.ts resetTab) 펼친 스타일 목록도 닫는다. 아바타 보기는 resetTab이 S.view로 끝낸다
+  useEffect(() => registerTabReset('/', () => setStyleOpen(false)), [])
   useEffect(() => {
     if (!styleOpen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setStyleOpen(false) }

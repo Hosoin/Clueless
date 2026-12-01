@@ -7,11 +7,11 @@ import { fetchMe } from '../api/auth'
 import { errorText } from '../api/error'
 import { regionLabel } from '../api/region'
 import { locateNow } from '../locate'
-import { S, acceptServerSession, emit, rollDay, setLoginBack, useApp } from '../store'
+import { S, acceptServerSession, emit, resetTab, rollDay, setLoginBack, useApp } from '../store'
 import { closeAll, toast } from '../ui'
 import { Overlays } from './Overlays'
 import { setNav } from '../nav'
-import { isWinScroll, viewHeight } from '../scrollMode'
+import { isWinScroll, scrollToTop, viewHeight } from '../scrollMode'
 import { RainIc, SunIc, TabIcon } from './Icons'
 
 // 하단 탭 순서: [캘린더][옷장][홈(가운데)][커뮤니티][MY]
@@ -56,6 +56,16 @@ export function Layout() {
   }, [])
   const loginOn = pathname === '/login' || pathname === '/onboard'
   const tab = tabOf(pathname)
+  /** 하단 탭 누르기: 지금 어디에 있든 그 탭의 기본 화면으로 간다 (12/1).
+   *  새로고침하지 않고, 열린 창을 닫고(closeAll) 그 탭의 보기 상태만 처음 값으로 돌린 뒤(store.ts resetTab) 탭 주소로 옮긴다.
+   *  예: 홈의 아바타 보기에서 [홈] → 코디 추천 화면, 설정에서 [MY] → MY의 내 게시물.
+   *  옷·코디·기록 데이터와 홈에서 맞춰 둔 코디는 그대로다. 같은 화면이면 맨 위로 올린다 */
+  const goTab = (to: string) => {
+    closeAll()
+    resetTab(to)
+    if (pathname !== to) nav(to)
+    else scrollToTop(phone.current?.querySelector('.screen') ?? null)
+  }
   const started = useRef(false)
   const phone = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
@@ -147,7 +157,7 @@ export function Layout() {
       {!loginOn && (
         <nav id="nav" ref={navRef} className={navHide ? 'hide' : ''}>
           {TABS.map((t) => (
-            <button key={t.to} className={tab === t.to ? 'on' : ''} onClick={() => nav(t.to)}>
+            <button key={t.to} className={tab === t.to ? 'on' : ''} onClick={() => goTab(t.to)}>
               <TabIcon name={t.icon} />{t.label}
             </button>
           ))}
