@@ -4,6 +4,7 @@
 
 - 앱: Clueless. 내 옷장의 옷으로 오늘의 코디를 추천하고, 입은 기록을 남기고, 커뮤니티에서 코디를 공유하는 모바일 앱입니다.
 - 스택: Vite + React + TypeScript, Capacitor (웹과 폰 앱을 같은 코드로 만듭니다)
+- 상태관리: 서버 데이터는 TanStack Query(`src/queries/`), 화면 상태는 Zustand(`src/stores/`). 자세한 것은 `docs/STATE_MANAGEMENT.md`
 - 단계: 프로토타입. 로그인(`src/api/auth.ts`)과 옷(`src/api/items.ts`), 날씨(`src/api/weather.ts`)만 백엔드와 연결되어 있고, 나머지 데이터는 `src/data/seed.ts`의 가짜 데이터로 동작합니다. 옷 사진 분석과 확정 저장은 옷 등록 화면(`Upload.tsx`)에, 옷 목록·상세·삭제와 이름·메모 수정·추천 제외 변경은 옷장 화면(`Closet.tsx`)과 옷 크게 보기에 연결했습니다. `VITE_MOCK_CLOSET=true`면 분석·확정 저장·옷장도 가짜 데이터로 동작합니다.
 - 폴더 구조와 실행 명령어는 @README.md 를, 저장소 전체 구조는 루트 `README.md`를 참고합니다.
 
@@ -40,7 +41,7 @@
 
 - 새로 만들기 전에 아래 [재사용할 것](#재사용할-것)과 기존 화면에서 같은 기능이 있는지 먼저 찾습니다.
 - 파일 3개 이상을 고치거나 화면 구조를 바꾸는 작업은 수정 계획을 먼저 보여 주고 확인받은 뒤 진행합니다.
-- 다음은 먼저 묻고 진행합니다: 의존성 추가·제거, 파일 삭제, `src/data/types.ts`의 타입 변경, `store.ts`의 상태 구조 변경, 가짜 데이터(`seed.ts`) 수정.
+- 다음은 먼저 묻고 진행합니다: 의존성 추가·제거, 파일 삭제, `src/data/types.ts`의 타입 변경, 저장소(`src/stores/`)의 상태 구조 변경, 가짜 데이터(`seed.ts`) 수정.
 - 작업이 끝나면 `npm run lint`와 `npm run build`를 실행하고, 사람이 화면에서 무엇을 확인하면 되는지 알려 줍니다.
 
 ## 용어 사전
@@ -61,16 +62,16 @@
 | 입은 기록 | `Hist` | 날짜(`date`, `YYYY-MM-DD`)에 입은 옷 id 목록 |
 | 마지막으로 입은 날 | `Item.lastWorn` | 입은 기록에서 계산한 날짜(`YYYY-MM-DD`). `null` = 아직 안 입음 |
 | 입을 계획 | `Plan` | 날짜(`date`)에 입을 옷 id 목록 |
-| 최근 입은 옷 | `isPast`, `S.RECENT` | 어제부터 `S.RECENT`일(기본 3일, 설정에서 3·7·14일) 안에 입은 옷. 추천에서 뺌 |
+| 최근 입은 옷 | `isPast`, `recentDays` | 어제부터 `recentDays`일(기본 3일, 설정에서 3·7·14일, `useSettingsStore`) 안에 입은 옷. 추천에서 뺌 |
 | 오래 안 입은 옷 | `forgotten` | 90일 넘게 안 입었거나 한 번도 안 입은 옷 |
 | 추천에서 뺀 옷 | `Item.ex` | 사용자가 추천 제외를 켠 옷 |
-| 메모 | `Item.memo`, `setMemo` | 사용자가 옷에 남기는 짧은 글(50자까지). 서버 옷의 `memo`와 같은 칸 |
+| 메모 | `Item.memo`, `setItemMemo` | 사용자가 옷에 남기는 짧은 글(50자까지). 서버 옷의 `memo`와 같은 칸 |
 | 유행 | `Trend`, `TRENDS`, `trendOf` | 트렌드 키워드와 옷의 `tags`를 비교 |
 | 글 | `Post` | 커뮤니티에 올린 코디 글 |
 | 따라 입기 | `setCombo` | 커뮤니티 글의 옷 조합을 홈 화면 줄에 맞춤 |
-| 첫 설정 | `Onboard`, `S.ob` | 추천 방식(유행·취향), 스타일, 내 지역, 닉네임 고르기 |
-| 내 지역 | `S.region`, `fetchRegion`, `regionLabel`, `toGrid` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음. 날씨·코디 추천 요청에는 같은 위치를 바꾼 기상청 격자(`Grid`, nx·ny)를 쓰고, 격자는 `S`에 두지 않고 이 기기(localStorage `clueless.grid`)에만 남김(`locate.tsx`의 `loadGrid`). 정하는 흐름은 `locate.tsx` |
-| 오늘 날씨 | `S.weather`, `fetchWeather`, `temp()` | 내 지역의 날씨(지금·최저·최고 기온, 하늘). 위쪽 날씨 칸과 겹쳐 입기 문구가 읽음. `GET /api/weather?nx&ny`(기상청 단기예보)로 받음, `VITE_MOCK_WEATHER=true`면 가짜 (`api/weather.ts`) |
+| 첫 설정 | `Onboard`, `ob` (`useSessionStore`) | 추천 방식(유행·취향), 스타일, 내 지역, 닉네임 고르기 |
+| 내 지역 | `region`, `grid` (`useSessionStore`), `fetchRegion`, `regionLabel`, `toGrid` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음. 날씨·코디 추천 요청에는 같은 위치를 바꾼 기상청 격자(`Grid`, nx·ny)를 쓰고, 격자는 세션 저장소와 이 기기(localStorage `clueless.grid`, `locate.tsx`의 `loadGrid`)에 둠. 정하는 흐름은 `locate.tsx` |
+| 오늘 날씨 | `useWeather`, `fetchWeather` | 내 지역의 날씨(지금·최저·최고 기온, 하늘). 위쪽 날씨 칸과 겹쳐 입기 문구가 읽음. `GET /api/weather?nx&ny`(기상청 단기예보)로 받아 TanStack Query 캐시에 둠(`queries/weather.ts`), `VITE_MOCK_WEATHER=true`면 가짜 (`api/weather.ts`) |
 
 ## 재사용할 것
 
@@ -78,21 +79,23 @@
 
 | 위치 | 이름 | 용도 |
 | --- | --- | --- |
-| `src/store.ts` | `useApp`, `S` | 상태 읽기. 화면에서 `S`를 직접 고치지 않습니다 |
-| | `toggleLike`, `toggleFollow`, `deleteSaved`, `deletePlan`, `savePlan`, `saveHistory`, `setExcluded`, `setName`, `setMemo`, `addComment`, `deletePost`, `selectItem`, `setClosetTab` 등 | 상태를 바꾸는 함수. 함수 안에서 `emit()`까지 부릅니다. 필요한 함수가 없으면 여기에 추가합니다 (`docs/STATE_MANAGEMENT.md`) |
-| | `emit` | 다시 그리기. 화면 모듈 변수만 바꿨을 때, 그리고 `wearToday`·`saveLook`을 부른 뒤에 씁니다 |
-| | `registerModuleReset`, `clearMe` | 화면 모듈 변수를 로그아웃 때 처음 값으로 되돌리도록 등록, 로그아웃 때 전체 상태 초기화 |
-| | `byId`, `hexOf` | 옷 찾기, 옷 색 |
+| `src/queries/` | `useItems`, `useCalendarMonth`, `useSavedOutfits`, `useWeather` 등 | 서버 데이터 읽기 (TanStack Query). 같은 쿼리 키면 요청은 한 번만 간다 (`docs/STATE_MANAGEMENT.md`) |
+| | `useDeleteItem`, `useUpdateItem`, `useSetExcluded`, `useSetCalendarDay`, `useRecommend` 등 | 서버 데이터 바꾸기 (`useMutation`). 성공하면 관련 캐시를 무효화해 다시 받는다 |
+| | `itemChangeFailed`, `EXCLUDE_TOAST` | 서버 옷 변경 실패 알림(404면 창 닫기), 추천 제외 알림 문구 (`queries/items.ts`) |
+| `src/stores/` | `useViewStore`, `useHomeStore`, `useSessionStore`, `useSettingsStore`, `useUploadStore`, `useClockStore`, `useUiStore` | 화면 상태 저장소 (Zustand). 필요한 값만 골라 읽는다: `useViewStore((s) => s.cTab)` |
+| | `useMockStore` | API가 아직 없는 가짜 데이터 (홈 코디 줄의 옷, 입은 기록, 커뮤니티). 값을 바꾸는 함수(`toggleLike`, `addComment`, `saveLook` 등)도 여기 있다 |
+| | `useHomeCombo` | 홈 줄 계산 결과 (줄마다 놓일 옷, 실제 선택, 지금 코디) (`stores/home.ts`) |
+| `src/actions.ts` | `clearMe`, `resetTab`, `rollDay`, `wearToday`, `deleteSeedItem`, `setCombo`, `updateMyProfile` | 저장소 여러 곳을 함께 바꾸는 일 (로그아웃 정리, 하단 탭 다시 누르기, 입은 기록 + 홈 표시 등) |
+| `src/rules.ts` | `findItem`, `hexOf` | 옷 찾기, 옷 색 |
 | | `worn`, `wornNote`, `dayLabel`, `daysSince` | "어제 입음" 같은 날짜 문구, 오늘까지 며칠 지났는지 |
 | | `eun`, `iga`, `eulreul`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
-| | `matchText`, `fit` | 코디가 어울리는지 판단 |
-| | `wearToday`, `saveLook`, `deleteItem` | 입기, 코디 저장, 옷 삭제 (연결된 기록까지 정리) |
-| `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창 |
+| | `matchText`, `fit`, `isPast` | 코디가 어울리는지 판단, 최근 입은 옷인지 |
+| `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창. 창 내용은 컴포넌트로 그려져서 안에서 훅을 쓸 수 있다 |
 | | `askPermission` | 사진·카메라·위치 접근 권한 묻기 |
 | | `showIn` | 화면 안에서만 스크롤해 요소를 가운데로 |
 | `src/locate.tsx` | `autoLocate`, `locateNow`, `applyRegion` | 위치 권한을 묻고 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기'·홈 'in Seoul'을 누를 때, 첫 설정) |
 | `src/nav.ts` | `go`, `toLogin`, `openPost` | 창 안의 버튼 등 컴포넌트 밖에서 화면 이동 |
-| `src/components/` | `Ph`, `lightbox` (`lightbox.tsx`) | 옷 사진 칸, 사진 크게 보기 |
+| `src/components/` | `Ph`, `lightbox`, `openClosetItem` (`lightbox.tsx`) | 옷 사진 칸, 사진 크게 보기 (가짜 옷 / 서버 옷). 창 내용은 `ClosetModals.tsx` |
 | | `PhPair`, `Thumbs` (`Ph.tsx`) | 코디 썸네일 줄(`.pair`), 작은 썸네일 묶음(`.thumbs`) |
 | | `Face` | 프로필 동그라미. `photo`를 주면 저장 전 사진을 미리 보여 줌 |
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
@@ -136,13 +139,13 @@
 | 화면(페이지) 파일 | `PascalCase.tsx`, 화면 하나 = 파일 하나, `export default` | `pages/Closet.tsx`, `pages/Onboard.tsx` |
 | 공통 컴포넌트 파일 | `PascalCase.tsx`, 이름 있는 export | `components/Layout.tsx`, `components/WriteSheet.tsx` |
 | 컴포넌트 이름 | 파일명과 같은 `PascalCase` | `Layout`, `TabIcon` |
-| 컴포넌트가 아닌 모듈 | 소문자 `camelCase.ts(x)` | `store.ts`, `nav.ts`, `ui.tsx`, `sheets.tsx`, `components/lightbox.tsx`, `data/seed.ts` |
+| 컴포넌트가 아닌 모듈 | 소문자 `camelCase.ts(x)` | `rules.ts`, `actions.ts`, `nav.ts`, `ui.tsx`, `sheets.tsx`, `stores/view.ts`, `queries/items.ts`, `components/lightbox.tsx`, `data/seed.ts` |
 | 컴포넌트와 함수를 한 파일에서 같이 내보내지 않기 | 창 내용(컴포넌트)과 창 여는 함수는 다른 파일에 둔다 | `components/WriteSheet.tsx`(`Write`) + `sheets.tsx`(`writeSheet`) |
 | 타입 | `PascalCase`, `type` 사용 | `Item`, `Outfit`, `Category` |
 | 함수·변수 | `camelCase`, 함수는 동사로 시작 | `openPost`, `toLogin`, `setNav` |
 | 불리언 | `is`·`has`·`on` 등으로 시작하는 이름 | `isNew`, `loggedIn`, `toastOn` |
 | 상수 | `UPPER_SNAKE_CASE` (모듈 전체에서 쓰는 고정값) | `COLORS`, `CATS`, `TABS`, `LONG` |
-| React 훅 | `use` + `PascalCase` | `useApp` |
+| React 훅·저장소 | `use` + `PascalCase` | `useItems`, `useViewStore` |
 | 이미지 에셋 | 소문자 `snake_case`, 순번은 0으로 채움 | `item_01.jpg`, `tartan_nav.png` |
 | 에셋 폴더 | 소문자 단어 | `assets/clothes/`, `assets/community/` |
 | CSS 클래스 | 소문자, 단어 구분은 `-` | `lg-logo`, `hdock2` |
@@ -150,7 +153,7 @@
 | 문서 파일 | `UPPER_SNAKE_CASE.md` (폴더 소개는 `README.md`) | `GIT_CONVENTION.md`, `docs/LIBRARIES.md` |
 | 설정 파일 | 도구 기본 이름 | `vite.config.ts`, `tsconfig.json` |
 
-- 한 글자 약어(`S`, `kView`, `cTab` 등)는 초기 프로토타입에서 옮겨 온 것입니다. 기존 코드는 그대로 두되, 새로 만드는 이름은 의미가 드러나게 씁니다.
+- 짧은 약어(`kView`, `cTab`, `pkSort` 등)는 초기 프로토타입에서 옮겨 온 것입니다. 기존 코드는 그대로 두되, 새로 만드는 이름은 의미가 드러나게 씁니다.
 - 새 화면을 만들면 `src/pages/`에 파일을 추가하고 `src/App.tsx`에 주소를 연결합니다. 파일 맨 위에 `// 화면 이름: 설명 (담당: 이름)` 형식의 한 줄 주석을 답니다.
 
 ## 코드 스타일
@@ -160,6 +163,9 @@
 - `any`는 쓰지 않습니다. 타입 단언(`as`)은 꼭 필요한 곳에서만 씁니다.
 - `tsconfig`의 `noUnusedLocals`, `noUnusedParameters`가 켜져 있으므로 쓰지 않는 변수는 남기지 않습니다.
 - 앱 전체 데이터의 모양은 `src/data/types.ts`에 둡니다. API로 바꿔도 이 모양은 유지합니다.
-- 상태는 `src/store.ts`의 `useApp()`으로 읽고, 값은 `store.ts`의 함수로 바꿉니다 (함수 안에서 `emit()`). 화면에서 `S`를 직접 고치지 않습니다. 구조와 다음 단계는 `docs/STATE_MANAGEMENT.md`에 있습니다. 화면 위 알림과 창은 `src/ui.tsx`의 `toast`, `openSheet`, `openModal`을 씁니다.
+- 서버 데이터는 `src/queries/`의 훅(TanStack Query)으로 읽고 바꿉니다. 화면에서 `fetch`나 `src/api/` 함수를 직접 불러 `useState`에 담지 않습니다.
+- 화면 상태는 `src/stores/`의 Zustand 저장소에 둡니다. 필요한 값만 골라 읽고(`useViewStore((s) => s.cTab)`), 객체를 골라 읽을 때는 `useShallow`로 감쌉니다. 저장소 값은 늘 새 객체로 바꿉니다(불변 업데이트).
+- 상태가 없는 계산은 `src/rules.ts`, 여러 저장소를 함께 바꾸는 일은 `src/actions.ts`에 둡니다. 화면 파일에 모듈 변수로 상태를 두지 않습니다. 구조와 규칙은 `docs/STATE_MANAGEMENT.md`에 있습니다.
+- 화면 위 알림과 창은 `src/ui.tsx`의 `toast`, `openSheet`, `openModal`을 씁니다.
 - 날짜는 `YYYY-MM-DD` 문자열로 저장하고, "며칠 전" 같은 값은 그릴 때 `src/data/dates.ts`와 `daysSince`로 계산합니다.
 - 린트는 `oxlint`(`npm run lint`)를 사용합니다. 경고와 오류를 남기지 않습니다.

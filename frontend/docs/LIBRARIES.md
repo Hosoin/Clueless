@@ -3,7 +3,7 @@
 프런트엔드에서 사용하는 라이브러리 목록입니다. 의존성을 추가하거나 제거하면 이 문서도 함께 수정합니다.
 
 - 기준: `package.json`(지정 범위), `package-lock.json`(설치 버전)
-- 최종 수정: 2026-11-23
+- 최종 수정: 2026-12-01
 
 ## 런타임 의존성 (`dependencies`)
 
@@ -14,6 +14,8 @@
 | [react](https://react.dev) | `^19.3.1` | 19.3.1 | UI 컴포넌트 라이브러리 | `src/` 전체 |
 | [react-dom](https://react.dev/reference/react-dom) | `^19.3.1` | 19.3.1 | React 컴포넌트를 브라우저 DOM에 렌더링 | `src/main.tsx` |
 | [react-router](https://reactrouter.com) | `^8.5.2` | 8.5.2 | 화면 이동(라우팅). `HashRouter`를 사용 | `src/main.tsx`, `src/App.tsx`, `src/nav.ts`, `src/components/Layout.tsx`, `src/pages/*` |
+| [@tanstack/react-query](https://tanstack.com/query/latest) | `^5.108.4` | 5.108.4 | 서버 데이터 관리: 캐시, 불러오는 중·실패 상태, 다시 받기, 저장 요청(mutation). 도입 이유는 [`STATE_MANAGEMENT.md`](STATE_MANAGEMENT.md) | `src/main.tsx`, `src/queries/`, 서버 데이터를 쓰는 화면 |
+| [zustand](https://zustand.docs.pmnd.rs) | `^5.1.0` | 5.1.0 | 화면 상태 저장소: 탭·필터, 홈 선택, 열린 창, 로그인 상태 등. 고른 값만 구독해 필요한 화면만 다시 그림 | `src/stores/`, `src/actions.ts`, 화면 전체 |
 | [@capacitor/core](https://capacitorjs.com) | `^8.6.2` | 8.6.2 | 웹 앱을 iOS·Android 네이티브 앱으로 감싸는 런타임 | 아직 `src/`에서 직접 import하지 않음 |
 | [@fontsource/noto-sans-kr](https://fontsource.org/fonts/noto-sans-kr) | `^5.3.1` | 5.3.1 | 본문용 한글 웹폰트 (300, 400, 500, 700). `--sans` 변수 | `src/main.tsx`, `src/styles/proto.css` |
 | [@fontsource/dm-serif-display](https://fontsource.org/fonts/dm-serif-display) | `^5.3.0` | 5.3.0 | 로고·제목·숫자용 세리프 웹폰트 (400, 400 italic). `proto.css`의 `--serif` 변수 | `src/main.tsx`, `src/styles/proto.css` |
@@ -44,14 +46,13 @@
 
 팀원끼리 같은 버전을 쓰려면 `package-lock.json`을 커밋하고, 설치할 때는 `npm ci`를 사용합니다.
 
-## 도입 예정
+## 검토한 라이브러리
 
-백엔드(Spring Boot)와 통신하기 위해 도입을 검토하는 라이브러리입니다. **아직 설치하지 않았고 `package.json`에도 없습니다.**
-실제로 설치할 때 위의 표로 옮기고, 이 절에서는 지웁니다.
+백엔드(Spring Boot)와 통신하기 위해 검토한 라이브러리입니다. 2절(서버 상태 관리)은 TanStack Query로 정해 설치했고(2026-12-01), 1절과 3절은 아직 설치하지 않았습니다.
+설치하면 위의 표로 옮기고 이 절에 결정을 남깁니다.
 
-- 비교 기준: 번들 크기, Capacitor(웹 + 폰 앱) 호환, 지금 `store.ts` 구조와 맞는지, 팀원이 배우기 쉬운지
+- 비교 기준: 번들 크기, Capacitor(웹 + 폰 앱) 호환, 지금 구조와 맞는지, 팀원이 배우기 쉬운지
 - 번들 크기는 gzip 기준의 **대략적인 값**이며 이 문서를 쓰면서 직접 측정하지 않았습니다. 설치 전에 [bundlephobia](https://bundlephobia.com)나 `npm run build` 결과로 확인합니다.
-- 지금 `store.ts`는 `S`를 직접 고치고 `emit()`으로 다시 그리는 구조입니다. 서버 데이터를 다루는 라이브러리는 이 구조와 어떻게 만나는지가 핵심입니다.
 
 ### 1. HTTP 클라이언트
 
@@ -64,18 +65,19 @@
 **추천: fetch 래퍼.** 이 앱에 필요한 기능은 기본 주소 붙이기, 세션 쿠키 보내기와 CSRF 헤더 붙이기, JSON 변환, 에러 통일 정도입니다. 이것은 직접 써도 50줄 안팎이라 의존성을 늘릴 이유가 약합니다.
 요청 취소·타임아웃은 `AbortController`로 됩니다. 재시도나 요청 가로채기가 많이 필요해지면 ky 도입을 다시 검토합니다.
 
-### 2. 서버 상태 관리
+### 2. 서버 상태 관리 (결정: TanStack Query + 화면 상태는 Zustand, 2026-12-01)
 
 | 후보 | 번들 크기 | Capacitor 호환 | 현재 구조와의 궁합 | 배우기 |
 | --- | --- | --- | --- | --- |
-| **직접 구현 (추천)** | 0 | 해당 없음 | `S` + `emit()` 구조를 그대로 두고, 불러온 결과를 `S`에 넣은 뒤 `emit()` | 쉬움. 이미 쓰는 방식 |
-| TanStack Query | 약 13KB | 동작 | 캐시를 하나 더 갖게 되어 `S`와 이중으로 관리됨. `S`를 직접 고치는 지금 코드와 부딪힘 | 보통. 쿼리 키·무효화 개념을 배워야 함 |
-| SWR | 약 4KB | 동작 | TanStack Query와 같은 문제. 기능은 더 적음 | 쉬움 |
+| 직접 구현 | 0 | 해당 없음 | 화면마다 불러오기·실패·다시 받기를 다른 방식으로 만들게 됨 (옷장·캘린더·홈이 실제로 그렇게 됨) | 쉬움 |
+| **TanStack Query (도입)** | 약 13KB | 동작 | 쿼리 키·무효화로 캐시, 중복 요청, 늦은 응답, 다시 받기를 한곳에서 처리 | 보통. 쿼리 키·무효화 개념을 배워야 함 |
+| SWR | 약 4KB | 동작 | 저장 요청(mutation)과 무효화 기능이 적음 | 쉬움 |
 
-**추천: 직접 구현.** 지금 화면들이 `S`의 객체를 직접 고치는 구조라서, 서버 상태 라이브러리를 넣으면 "진짜 값"이 라이브러리 캐시와 `S` 두 곳에 생깁니다.
-먼저 `src/api/*.ts`가 `types.ts` 모양의 데이터를 돌려주게 하고, 불러오는 곳에서 `S.items = await getItems(); emit()`처럼 넣습니다. 로딩·에러 표시도 작은 상태로 직접 관리합니다.
-다음 중 하나가 생기면 TanStack Query 도입을 다시 검토합니다: 같은 데이터를 여러 화면에서 따로 불러와 중복 요청이 눈에 띌 때, 자동 재요청(포커스·재접속)이 필요할 때, `store.ts`의 상태 구조를 바꾸기로 결정했을 때.
-(`store.ts` 상태 구조 변경은 팀 승인이 필요합니다. `CLAUDE.md` 참고)
+처음에는 직접 구현을 추천했습니다. 화면들이 `store.ts`의 `S`를 직접 고치는 구조라서, 라이브러리를 넣으면 진짜 값이 캐시와 `S` 두 곳에 생긴다는 이유였습니다.
+그런데 서버를 붙이며 옷장·캘린더·홈이 서버 데이터를 `S` 밖(화면의 `useState`, 파일 안의 변수)에서 각자 다른 방식으로 관리하게 되었고,
+재검토 조건이던 "같은 데이터를 여러 화면에서 따로 불러오는 중복 요청"도 생겨서 TanStack Query로 바꿨습니다.
+화면 상태는 같은 때 Zustand(약 1KB) 저장소로 옮겨 `S`·`emit()`·`store.ts`를 없앴습니다. 학습 목표도 있어 실무에서 널리 쓰는 조합을 골랐습니다.
+자세한 구조와 이유는 [`STATE_MANAGEMENT.md`](STATE_MANAGEMENT.md)에 있습니다.
 
 ### 3. 응답 타입 검증
 
@@ -94,4 +96,5 @@
 ### 도입 후 반영할 것
 
 - 설치하면 위 `런타임 의존성` 표에 행을 추가하고 `최종 수정` 날짜를 고칩니다.
+- 쿼리 캐시를 화면에서 보며 공부하려면 `@tanstack/react-query-devtools`를 개발 의존성으로 추가할 수 있습니다 (아직 넣지 않음).
 - 로그인은 서버 세션 쿠키 방식이라 지금은 토큰을 저장하지 않습니다. Capacitor 네이티브 앱에서 쿠키 방식이 동작하지 않아 인증 방식을 바꾸게 되면 그때 저장용 플러그인을 고릅니다. 자세한 내용은 [`API_CONVENTION.md`](API_CONVENTION.md)의 4장(로그인과 인증)과 "BE 확인 필요" 12번을 참고하세요.

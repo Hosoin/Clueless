@@ -7,7 +7,7 @@
 - 아직 합의하지 않은 항목은 맨 아래 [BE 확인 필요](#be-확인-필요) 표에 모았습니다. 정해지면 본문의 `미확정` 표시를 고칩니다.
 - 이 문서는 규칙입니다. 지금 `src/api/`에는 로그인(`client.ts`, `error.ts`, `auth.ts`), 옷(`items.ts`: 사진 분석, 옷장 목록·상세·삭제), 내 지역(`region.ts`)이 구현되어 있고, 추천 등 나머지는 아직 없습니다. 코드를 만들 때 이 문서를 따릅니다.
 - `CLAUDE.md`의 "API 연동 방식은 정하는 중" 문구는 이 문서가 확정된 뒤에 고칩니다. 그전에는 로그인 외의 `fetch` 코드나 API 주소를 `src/`에 추가하지 않습니다.
-- 사용할 라이브러리는 [`LIBRARIES.md`](LIBRARIES.md)의 "도입 예정"을 참고하세요. 별도 라이브러리 없이 `fetch` 래퍼를 쓰는 것을 전제로 합니다.
+- 사용할 라이브러리는 [`LIBRARIES.md`](LIBRARIES.md)의 "검토한 라이브러리"를 참고하세요. 별도 라이브러리 없이 `fetch` 래퍼를 쓰는 것을 전제로 합니다.
 
 ## 0. 현재 상태: 가짜 데이터로 동작 중
 
@@ -15,7 +15,7 @@
 
 | 항목 | 상태 |
 | --- | --- |
-| 화면 데이터 | `seed.ts` → `store.ts`의 `S` (메모리). 새로고침하면 처음 상태로 돌아감 |
+| 화면 데이터 | 서버 데이터는 TanStack Query 캐시(`src/queries/`), 화면 상태와 아직 API가 없는 가짜 데이터는 Zustand 저장소(`src/stores/`, 메모리). 새로고침하면 처음 상태로 돌아감 ([`STATE_MANAGEMENT.md`](STATE_MANAGEMENT.md)) |
 | BE | 두 서비스(`closet-service`, `recommendation-service`)가 `GET /test`를 응답. `closet-service`에는 Google 로그인과 세션 인증(`/api/auth/me`, `/api/auth/logout`)이 구현되어 있음. 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인됨(개발 서버 미확인). API 명세는 [`backend/docs/FE_API_HANDOFF.md`](../../backend/docs/FE_API_HANDOFF.md). 추천 API는 아직 없음 |
 | 프론트 `src/api/` | 로그인, 옷 사진 분석·확정 저장, 옷장 목록·상세·삭제·이름·메모 수정·추천 제외 변경이 연결됨: `client.ts`(세션 쿠키·CSRF 요청, 가짜 데이터 스위치 `MOCK`·`mock`), `auth.ts`(로그인 확인·로그아웃·Google 로그인 주소), `items.ts`(사진 분석 `analyzeItemPhoto`, 확정 저장 `createItem`, 옷장 `getItems`·`getItem`·`deleteItem`·`updateItem`), `error.ts`. 추천 API는 아직 연결 안 됨 |
 
@@ -43,16 +43,16 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 
 | 프론트 데이터 (용어 사전) | 타입 | 담당 서비스 | API 연결 | 지금 데이터 |
 | --- | --- | --- | --- | --- |
-| 옷 (`Item`): 조회, 등록, 삭제, 추천 제외 | `Item` | `closet-service` | 등록(분석·확정)·수정(`PATCH`)은 배포됨. 목록·상세 조회는 개발 서버에서 확인됨, 삭제는 로컬에서만 확인됨. 추천 제외(`PATCH`의 `recommend_yn`)는 코드에 있고 배포 전 | 옷장 화면은 목록·상세·삭제와 이름·메모 수정·추천 제외 변경을, 옷 등록 화면은 분석·확정 저장을 서버로 부름(`VITE_MOCK_CLOSET=true`면 가짜 옷장). 홈·캘린더·추천은 가짜 데이터(`S.items`) |
+| 옷 (`Item`): 조회, 등록, 삭제, 추천 제외 | `Item` | `closet-service` | 등록(분석·확정)·수정(`PATCH`)은 배포됨. 목록·상세 조회는 개발 서버에서 확인됨, 삭제는 로컬에서만 확인됨. 추천 제외(`PATCH`의 `recommend_yn`)는 코드에 있고 배포 전 | 옷장 화면은 목록·상세·삭제와 이름·메모 수정·추천 제외 변경을, 옷 등록 화면은 분석·확정 저장을 서버로 부름(`VITE_MOCK_CLOSET=true`면 가짜 옷장). 홈·캘린더·추천은 가짜 데이터(`useMockStore`의 `items`) |
 | 옷 사진 분석(AI가 고른 값)과 확정 저장 (`Upload`) | `Item`, `Category` | `closet-service` (BE가 ML을 부름) | API 있음([5장](#5-이미지와-파일)). 프론트는 분석(`Upload` → `analyzeItemPhoto`)과 확정 저장(`Upload` → `createItem`)을 연결 | `VITE_MOCK_CLOSET=true`면 `items.ts`의 가짜 분석 결과, 예시 사진은 화면 안의 가짜 결과 |
-| 추천 코디 (`Outfit`) | `Outfit` | `recommendation-service` | API 있음(12/1 BE 명세): 추천 `POST /api/outfits/recommend`, 선택 `PUT /api/outfits/{requestId}/selection`. 홈의 [다음 추천 코디]가 추천, [이 코디로 입을래요]가 선택을 부름(`api/outfits.ts`). 받은 추천은 서버 옷이라 카드에 사진·종류·이름만 보여 줌 저장 모양은 아래 [추천 이력](#추천-이력-outfit_recs) | `store.ts`의 규칙 + 가짜 데이터 (`recId`는 가짜 UUID, `style`은 `null`) |
-| 저장한 코디 (`Saved`) | `Saved` | `closet-service` | API 있음(12/1 BE 명세, #135): 목록 `GET`·저장 `POST`(캘린더 날짜 구성 복사)·교체 `PUT {id}`·삭제 `DELETE {id}` `/api/saved-outfits`. 캘린더 화면이 부름(`api/calendar.ts`): 저장한 코디 탭 목록·삭제·[이 코디로 입기](오늘 PUT), 달력의 [이 코디 저장하기](POST). 교체 `PUT`은 쓰는 화면 없음 | 캘린더 화면은 서버(`VITE_MOCK_CLOSET=true`면 가짜). 회원 탈퇴 화면 개수 등은 아직 가짜(`S.saved`) |
-| 입은 기록 (`Hist`), 입을 계획 (`Plan`) | `Hist`, `Plan` | `closet-service` | API 있음(12/1 BE 명세, #135): 캘린더 월 `GET /api/calendar?month=`, 하루 `GET`·등록/교체 `PUT`·지우기 `DELETE /api/calendar/{YYYY-MM-DD}`. 서버 상태 `WORN`(오늘·지난날)·`PLANNED`(앞날)가 입은 기록·입을 계획에 해당. 캘린더 화면이 부름(`api/calendar.ts`): 달력·그날, 수정하기(옷 id 목록 PUT), 계획하기·바꾸기(저장 코디 PUT), 삭제하기(DELETE) | 캘린더 화면은 서버(`VITE_MOCK_CLOSET=true`면 가짜). 홈의 최근 입은 옷·커뮤니티 글쓰기 등은 아직 가짜(`S.history`) |
+| 추천 코디 (`Outfit`) | `Outfit` | `recommendation-service` | API 있음(12/1 BE 명세): 추천 `POST /api/outfits/recommend`, 선택 `PUT /api/outfits/{requestId}/selection`. 홈의 [다음 추천 코디]가 추천, [이 코디로 입을래요]가 선택을 부름(`api/outfits.ts`). 받은 추천은 서버 옷이라 카드에 사진·종류·이름만 보여 줌 저장 모양은 아래 [추천 이력](#추천-이력-outfit_recs) | `rules.ts`의 규칙 + 가짜 데이터(`useMockStore`) (`recId`는 가짜 UUID, `style`은 `null`) |
+| 저장한 코디 (`Saved`) | `Saved` | `closet-service` | API 있음(12/1 BE 명세, #135): 목록 `GET`·저장 `POST`(캘린더 날짜 구성 복사)·교체 `PUT {id}`·삭제 `DELETE {id}` `/api/saved-outfits`. 캘린더 화면이 부름(`api/calendar.ts`): 저장한 코디 탭 목록·삭제·[이 코디로 입기](오늘 PUT), 달력의 [이 코디 저장하기](POST). 교체 `PUT`은 쓰는 화면 없음 | 캘린더 화면은 서버(`VITE_MOCK_CLOSET=true`면 가짜). 회원 탈퇴 화면 개수 등은 아직 가짜(`useMockStore`의 `saved`) |
+| 입은 기록 (`Hist`), 입을 계획 (`Plan`) | `Hist`, `Plan` | `closet-service` | API 있음(12/1 BE 명세, #135): 캘린더 월 `GET /api/calendar?month=`, 하루 `GET`·등록/교체 `PUT`·지우기 `DELETE /api/calendar/{YYYY-MM-DD}`. 서버 상태 `WORN`(오늘·지난날)·`PLANNED`(앞날)가 입은 기록·입을 계획에 해당. 캘린더 화면이 부름(`api/calendar.ts`): 달력·그날, 수정하기(옷 id 목록 PUT), 계획하기·바꾸기(저장 코디 PUT), 삭제하기(DELETE) | 캘린더 화면은 서버(`VITE_MOCK_CLOSET=true`면 가짜). 홈의 최근 입은 옷·커뮤니티 글쓰기 등은 아직 가짜(`useMockStore`의 `history`) |
 | 커뮤니티 글 (`Post`), 댓글 (`Comment`) | `Post`, `Comment` | 서비스 없음 | 담당 미정 | 가짜 데이터 |
-| 로그인, 내 정보 | (`S.me`, `S.loggedIn`) | `closet-service` | Google 로그인·내 정보·로그아웃은 구현됨 ([4장](#4-로그인과-인증-세션-쿠키)). 카카오·Apple은 BE에 없음 | Google 버튼만 실제 로그인, 그 밖은 가짜 로그인 |
+| 로그인, 내 정보 | (`useSessionStore`의 `me`, `loggedIn`) | `closet-service` | Google 로그인·내 정보·로그아웃은 구현됨 ([4장](#4-로그인과-인증-세션-쿠키)). 카카오·Apple은 BE에 없음 | Google 버튼만 실제 로그인, 그 밖은 가짜 로그인 |
 | 유행 (`Trend`) | `Trend` | 미정 | 담당 미정 | 가짜 데이터 |
-| 내 지역 (`S.region`: 첫 설정, 홈에 들어올 때, 위쪽 날씨 칸의 '위치 켜기') | (`S.region`) | 카카오 지도 (BE 아님) | 연결됨: 브라우저 위치 → 카카오 지도 JavaScript SDK로 시/도·시/군/구 이름 (`api/region.ts`의 `fetchRegion`, 흐름은 `locate.tsx`). 아직 서버에 저장하지 않음. 같은 위치 좌표를 기상청 격자(nx, ny, `toGrid`)로도 바꿔 날씨·코디 추천 요청에 씀(격자는 `S`에 두지 않고 기기 localStorage `clueless.grid`에만 남김, `locate.tsx`의 `loadGrid`). 실제 동의는 브라우저·폰의 위치 권한 창에서 받고, 앱의 안내 창('허용')은 이유를 알리는 창일 뿐 | `VITE_KAKAO_JS_KEY`가 비었거나 `VITE_MOCK_REGION=true`면 위치 권한은 실제로 묻고 이름만 가짜 지역(서울특별시 마포구, 격자도 마포구 59·127) |
-| 오늘 날씨 (`S.weather`: 위쪽 날씨 칸, 홈 겹쳐 입기 문구) | (`S.weather`) | `closet-service` (`GET /api/weather?nx&ny`, 기상청 단기예보, #86) | 연결됨: `api/weather.ts`의 `fetchWeather(격자)`. 지역을 정할 때(`locate.tsx`의 `applyRegion`) 부름. 로그인 없이 부를 수 있음. 응답의 첫 시간별 예보 기온 → `now`, 오늘 최저·최고(`dailyTemperatures[0]`) → `low`·`high`(없으면 `now`), 비·눈이면 강수 형태, 아니면 하늘 상태 → `sky`. 실패하면 날씨를 그대로 두고 알리지 않음 | `VITE_MOCK_WEATHER=true`면 가짜 날씨(9°, 4°/12°, 맑음). 지역을 모르면 처음 값이고 날씨 칸에는 '위치 켜기' |
+| 내 지역 (첫 설정, 홈에 들어올 때, 위쪽 날씨 칸의 '위치 켜기') | (`useSessionStore`의 `region`) | 카카오 지도 (BE 아님) | 연결됨: 브라우저 위치 → 카카오 지도 JavaScript SDK로 시/도·시/군/구 이름 (`api/region.ts`의 `fetchRegion`, 흐름은 `locate.tsx`). 아직 서버에 저장하지 않음. 같은 위치 좌표를 기상청 격자(nx, ny, `toGrid`)로도 바꿔 날씨·코디 추천 요청에 씀(격자는 세션 저장소의 `grid`와 기기 localStorage `clueless.grid`에 남김, `locate.tsx`의 `loadGrid`). 실제 동의는 브라우저·폰의 위치 권한 창에서 받고, 앱의 안내 창('허용')은 이유를 알리는 창일 뿐 | `VITE_KAKAO_JS_KEY`가 비었거나 `VITE_MOCK_REGION=true`면 위치 권한은 실제로 묻고 이름만 가짜 지역(서울특별시 마포구, 격자도 마포구 59·127) |
+| 오늘 날씨 (위쪽 날씨 칸, 홈 겹쳐 입기 문구) | (TanStack Query `useWeather`, 쿼리 키 `['weather', nx, ny]`) | `closet-service` (`GET /api/weather?nx&ny`, 기상청 단기예보, #86) | 연결됨: `api/weather.ts`의 `fetchWeather(격자)`. 지역을 정할 때(`locate.tsx`의 `applyRegion`) 미리 받고, 화면은 `queries/weather.ts`의 `useWeather`로 읽음(30분 캐시). 로그인 없이 부를 수 있음. 응답의 첫 시간별 예보 기온 → `now`, 오늘 최저·최고(`dailyTemperatures[0]`) → `low`·`high`(없으면 `now`), 비·눈이면 강수 형태, 아니면 하늘 상태 → `sky`. 실패하면 처음 값(9°, 4°/12°, 맑음)을 보여 주고 알리지 않음 | `VITE_MOCK_WEATHER=true`면 가짜 날씨(9°, 4°/12°, 맑음). 지역을 모르면 처음 값이고 날씨 칸에는 '위치 켜기' |
 
 이 표는 API가 연결될 때마다 `API 연결`과 `지금 데이터` 칸을 고칩니다.
 
@@ -74,11 +74,11 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 | 테이블 칸 | 타입 | 프론트 | 규칙 |
 | --- | --- | --- | --- |
 | `request_id` | UUID, 두 칸 PK ①, FK → `outfit_recs` | `Outfit.recId` | 이 옷이 들어 있는 추천 코디 |
-| `closet_item_id` | BIGINT, 두 칸 PK ②, FK → `closet_items` | `Outfit`의 옷 칸(`top`·`mid`·`jacket`·`outer`·`bottom`) 값 | 코디에 든 옷. 코디 하나에 든 옷 id는 `store.ts`의 `lookIds(o)`에서 빈 칸을 빼면 된다 |
+| `closet_item_id` | BIGINT, 두 칸 PK ②, FK → `closet_items` | `Outfit`의 옷 칸(`top`·`mid`·`jacket`·`outer`·`bottom`) 값 | 코디에 든 옷. 코디 하나에 든 옷 id는 `rules.ts`의 `lookIds(o)`에서 빈 칸을 빼면 된다 |
 
 - **한 코디에 같은 옷은 한 번만** 들어갑니다(두 칸 PK). 프론트도 `Outfit`의 두 칸에 같은 옷 id를 넣지 않습니다.
 - **같은 옷이 다른 코디에 다시 들어가는 것은 됩니다.** 예시 데이터(`seed.ts`의 `seedOutfits`)에서도 같은 코트(옷 10번)가 1번·4번 코디에, 같은 하의(옷 6번)가 1번·3번 코디에 들어 있습니다.
-- **서버에는 옷이 어느 칸인지가 없습니다.** 옷 id만 저장되므로, 서버 추천을 받으면 옷의 종류로 칸을 다시 정해야 합니다(`store.ts`의 `rowKey`: 하의 → 하의 칸, 덧입기 → 덧입기 칸, 아우터 → 코트·패딩이면 코트 칸·아니면 재킷 칸, 그 밖 → 상의 칸). 응답에 칸을 같이 줄지는 BE 확인 필요(18번).
+- **서버에는 옷이 어느 칸인지가 없습니다.** 옷 id만 저장되므로, 서버 추천을 받으면 옷의 종류로 칸을 다시 정해야 합니다(`rules.ts`의 `rowKey`: 하의 → 하의 칸, 덧입기 → 덧입기 칸, 아우터 → 코트·패딩이면 코트 칸·아니면 재킷 칸, 그 밖 → 상의 칸). 응답에 칸을 같이 줄지는 BE 확인 필요(18번).
 - `closet_item_id`는 서버 옷 id(bigint, JSON에서는 문자열)라 앱의 `Item.id`(숫자)와 바꾸는 방법을 정해야 합니다([6장](#넘길-때-미리-알아-둘-것)).
 **저장 규칙 (추천 API가 지킴)**
 
@@ -89,14 +89,14 @@ DB 제약만으로는 막을 수 없어서 BE의 추천 API가 저장하기 전�
 | **내 옷이고 추천해도 되는 옷만** | ML이 고른 옷 id가 모두 로그인한 사람의 옷이면서 확정된 옷(`status = 'CONFIRMED'`), 지우지 않은 옷(`disp_yn = 'Y'`), 추천 제외가 아닌 옷(`recommend_yn = 'Y'`)인지 확인합니다. FK는 옷이 있는지만 보고 주인이 맞는지는 보지 않기 때문입니다 | 사람은 보내지 않습니다(`user_id`는 세션). 추천 코디에는 확정 저장 전 옷(분석만 한 DRAFT), 지운 옷, 추천에서 뺀 옷이 나오지 않습니다. 그래서 옷장에서 '추천에서 빼기'(`Item.ex`)를 하면 서버의 `recommend_yn = 'N'`으로도 저장해야 서버 추천에 반영됩니다 |
 | **빈 코디·반쪽 저장 막기** | 옷이 1벌 이상인지 먼저 확인하고, 코디(`outfit_recs`)와 든 옷(`outfit_recs_items`)을 한 트랜잭션으로 함께 저장합니다. 1벌 이상은 DB 제약이 아니라 업무 규칙입니다 | 서버가 준 추천 코디는 늘 옷이 1벌 이상이고, 코디만 있고 옷이 없는 이력은 없습니다. 응답에 옷이 없는 코디가 오면 잘못된 응답(502와 같은 처리)으로 봅니다 |
 
-- 지금 프론트의 가짜 추천도 같은 규칙으로 동작합니다. 홈의 옷 줄은 추천에서 뺀 옷을 빼고 고르고(`store.ts`의 `pool`), 뺀 옷이 든 추천 코디는 그 칸만 다른 옷으로 바꾸거나 끕니다(`applyOutfit`).
+- 지금 프론트의 가짜 추천도 같은 규칙으로 동작합니다. 홈의 옷 줄은 추천에서 뺀 옷을 빼고 고르고(`rules.ts`의 `pool`), 고른 옷이 줄에서 빠지면 그 칸만 다른 옷으로 바꾸거나 겹옷 줄을 끕니다(`rules.ts`의 `effectiveSelection`).
 **인덱스 (2026-11-30 확인)**
 
 - 지금 있는 인덱스는 두 테이블의 PK 인덱스(`outfit_recs_pkey`, `outfit_recs_items_pkey`)뿐입니다. 초안에 있던 사용자별 최신순 조회용 `(user_id, recommended_at DESC, request_id DESC)` 인덱스는 **만들어져 있지 않습니다.**
 - 프론트에는 지금 바꿀 것이 없습니다. 추천 이력은 아직 화면에서 불러오지 않기 때문입니다(홈은 이번에 받은 추천만 차례로 보여 줌).
 - 나중에 '지난 추천 보기'처럼 추천 이력을 목록으로 불러오게 되면, 순서는 최신 추천이 먼저(`recommended_at` 내림차순, 같은 시각이면 `request_id` 내림차순)로 받기를 제안합니다. 이력이 쌓이면 이 인덱스 없이는 느려질 수 있어 목록 API를 만들 때 BE에 인덱스를 같이 요청합니다(BE 확인 필요 28번).
 
-- **연결함:** 옷장(서버 옷)의 '추천에서 빼기'·'다시 추천받기'는 `updateItem(id, { excluded })`로 서버 `PATCH`의 `recommend_yn`(`"N"`/`"Y"`)에 저장합니다(`components/lightbox.tsx`의 `setClosetExcluded`). 홈·캘린더가 쓰는 앱 안 옷(`S.items`)의 `setExcluded`는 가짜 데이터라 그대로 앱 안에서만 바뀝니다. `recommend_yn` 수정은 BE 문서상 배포 전(DB 마이그레이션 `004` 필요)이라 개발 서버에 반영되기 전에는 `400`이 날 수 있습니다.
+- **연결함:** 옷장(서버 옷)의 '추천에서 빼기'·'다시 추천받기'는 `updateItem(id, { excluded })`로 서버 `PATCH`의 `recommend_yn`(`"N"`/`"Y"`)에 저장합니다(`queries/items.ts`의 `useSetExcluded`). 홈이 쓰는 앱 안 옷(`useMockStore`의 `items`)의 `setItemExcluded`는 가짜 데이터라 그대로 앱 안에서만 바뀝니다. `recommend_yn` 수정은 BE 문서상 배포 전(DB 마이그레이션 `004` 필요)이라 개발 서버에 반영되기 전에는 `400`이 날 수 있습니다.
 
 ## 1. API 기본 주소
 
@@ -160,8 +160,8 @@ src/api/
 
 - 파일은 화면이 아니라 **데이터 종류**로 나눕니다. 용어 사전의 `Item`, `Outfit`, `Hist`/`Plan`, `Post`와 맞춥니다.
 - 화면(`pages/`)과 컴포넌트에서 `fetch`를 직접 부르지 않습니다. 항상 `src/api/`의 함수를 부릅니다.
-- `src/api/`는 `data/types.ts`, `data/seed.ts`, `client.ts`만 불러옵니다. `store.ts`나 화면을 불러오지 않습니다. (의존 방향: `pages` → `store.ts` → `api` → `data`)
-- 가짜 데이터는 `src/api/` 안에서만 `seed.ts`를 불러 씁니다. 화면과 `store.ts`에서 `seedItems()`를 직접 부르던 부분은 api 호출로 바꿉니다. ([6장](#6-가짜-데이터에서-실제-api로-넘어가기))
+- `src/api/`는 `data/types.ts`, `data/seed.ts`, `client.ts`만 불러옵니다. 저장소(`src/stores/`)나 화면을 불러오지 않습니다. 화면은 `src/api/`를 직접 부르지 않고 `src/queries/`의 훅을 씁니다. (의존 방향: `pages` → `queries/` → `api` → `data`)
+- 가짜 데이터는 `src/api/` 안에서만 `seed.ts`를 불러 씁니다. 화면과 저장소(`stores/mock.ts`)에서 `seedItems()`를 직접 부르던 부분은 api 호출(`src/queries/`의 훅)로 바꿉니다. ([6장](#6-가짜-데이터에서-실제-api로-넘어가기))
 
 ### 이름 규칙
 
@@ -171,7 +171,7 @@ src/api/
 | 하나 | `get` + 단수형 | `getItem(id)` |
 | 만들기 | `create` + 단수형 | `createItem(input)` |
 | 고치기 | `update` + 단수형 | `updateItem(id, input)` |
-| 지우기 | `delete` + 단수형 | `deleteItem(id)` — `store.ts`의 `deleteItem`(연결된 기록까지 정리)과 이름이 겹치니 `import * as itemsApi from '../api/items'`로 불러 `itemsApi.deleteItem`처럼 씁니다 |
+| 지우기 | `delete` + 단수형 | `deleteItem(id)` — 화면에서는 `queries/items.ts`의 `useDeleteItem`으로 부릅니다. 직접 부를 때는 다른 `deleteItem`과 헷갈리지 않게 `import * as itemsApi from '../api/items'`로 불러 `itemsApi.deleteItem`처럼 씁니다 |
 | 그 밖의 동작 | 동사 + 대상 | `wearItems(ids)`, `likePost(id)` |
 
 - 함수는 `data/types.ts`의 타입을 받고 돌려줍니다: `getItems(): Promise<Item[]>`. 화면은 서버가 어떤 모양으로 주는지, 가짜 데이터인지 실제 서버인지 모릅니다.
@@ -305,19 +305,19 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
        │         ├─ [Google로 계속하기] → 브라우저가 /oauth2/authorization/google 로 이동
        │         │     → Google 로그인 → BE가 앱을 다시 엶 → (맨 위로 돌아가 /me부터 다시)
        │         └─ [로그인 없이 둘러보기] → 게스트 (정책 미확정)
-       └─ 200 → S에 사용자 정보 저장, S.loggedIn = true, CSRF 토큰 보관
+       └─ 200 → 세션 저장소(useSessionStore)에 사용자 정보 저장, loggedIn = true, CSRF 토큰 보관
             ├─ preferredStyles가 비었음 (첫 설정 전) → 어느 주소로 열렸든 첫 설정(#/onboard)
             │     → [시작하기] PATCH /api/auth/me 로 닉네임·스타일 저장 → 성공하면 홈, 실패하면 첫 설정에 머물고 이유 표시
             └─ preferredStyles가 있음 (첫 설정 마침) → 로그인 화면·첫 설정 주소였으면 홈으로, 다른 화면은 그대로
 ```
 
-- "로그인했는지"의 기준은 **항상 서버**입니다. `S.loggedIn`은 `/me` 결과를 반영하는 값이고, 새로고침하면 `/me`로 다시 정합니다. `localStorage`에 로그인 정보를 저장하지 않습니다. 첫 설정으로 보낼지도 앱이 따로 기억하지 않고 서버에 저장된 `preferredStyles`로 정합니다. (예전에 쓰던 `sessionStorage` 표시는 없앴습니다)
+- "로그인했는지"의 기준은 **항상 서버**입니다. 세션 저장소의 `loggedIn`은 `/me` 결과를 반영하는 값이고, 새로고침하면 `/me`로 다시 정합니다. `localStorage`에 로그인 정보를 저장하지 않습니다. 첫 설정으로 보낼지도 앱이 따로 기억하지 않고 서버에 저장된 `preferredStyles`로 정합니다. (예전에 쓰던 `sessionStorage` 표시는 없앴습니다)
 - Google 로그인은 `fetch`가 아니라 **브라우저 화면 이동**(`window.location.href = ...`)으로 시작합니다. Google 화면으로 갔다가 돌아오는 방식이라 `fetch`로는 동작하지 않습니다. 돌아올 때는 페이지가 새로 불러와져 `S`가 초기화되므로, 돌아온 뒤의 로그인 상태는 `/me`로 되찾습니다.
 - `/me`의 `userName`·`nickName`·`email`은 비어 있으면 `null`입니다(`api/auth.ts`의 `Me`). 화면의 닉네임은 `nickName` → `userName` → 빈칸 순서로 정합니다. 가짜 데이터의 닉네임('옷장탐험가')을 남기지 않습니다.
 - 로그인 API(`/me`, 로그아웃)는 **10초**가 지나도 응답이 없으면 끊습니다(`closetFetch`의 `timeoutMs`). 앱을 켤 때 `/me`가 시간 초과·연결 실패·5xx이면 로그인 화면으로 보내되, 401과 달리 [3장](#화면에-보여-주기)의 문구(`'서버에 연결할 수 없어요'`, `'잠시 후 다시 시도해 주세요'`)를 `toast`로 띄웁니다(`api/error.ts`의 `errorText`).
 - Google 로그인 시작 주소는 API 주소와 따로 정합니다(`VITE_CLOSET_LOGIN_URL`, [1장](#환경-변수-키)). API는 같은 출처의 `/api` 프록시로 부르더라도, 로그인은 브라우저가 백엔드 주소로 직접 이동해야 하기 때문입니다. Google이 돌려주는 콜백(`/login/oauth2/code/google`)은 BE가 처리하고, 프론트는 code·state를 다루지 않습니다.
 - `/me`의 응답이 오기 전에는 로그인 화면이나 홈을 그리지 않고 로딩 화면을 보여 줍니다. (`Layout.tsx`가 처음에 무조건 `/login`으로 보내던 부분은 이 흐름으로 바뀌었습니다)
-- 첫 설정을 마쳤는지는 `/me`의 `preferredStyles`로 압니다. 비어 있으면 첫 설정 전이라 `#/`·`#/closet` 등 어느 주소로 열려도 `#/onboard`로 보냅니다. BE가 돌려보낸 주소(`#/onboard`·`#/`)는 '이번에 계정을 만들었는지'만 알려 줘서, 첫 가입 때 저장하지 않고 나간 계정을 놓쳤기 때문입니다. 첫 설정의 '시작하기'는 닉네임·스타일을 `PATCH /api/auth/me`로 먼저 저장하고(`updateProfile`, CSRF 토큰이 없거나 403이면 `/me`로 새로 받아 한 번만 다시 보냄), 성공해야 홈으로 갑니다. 첫 설정은 스타일을 1개 이상 골라야 넘어가므로 저장 뒤에는 `preferredStyles`가 비지 않습니다. 내 지역은 서버에 저장하지 않습니다. 서버 스타일은 `S.pref.styles`에도 넣습니다.
+- 첫 설정을 마쳤는지는 `/me`의 `preferredStyles`로 압니다. 비어 있으면 첫 설정 전이라 `#/`·`#/closet` 등 어느 주소로 열려도 `#/onboard`로 보냅니다. BE가 돌려보낸 주소(`#/onboard`·`#/`)는 '이번에 계정을 만들었는지'만 알려 줘서, 첫 가입 때 저장하지 않고 나간 계정을 놓쳤기 때문입니다. 첫 설정의 '시작하기'는 닉네임·스타일을 `PATCH /api/auth/me`로 먼저 저장하고(`updateProfile`, CSRF 토큰이 없거나 403이면 `/me`로 새로 받아 한 번만 다시 보냄), 성공해야 홈으로 갑니다. 첫 설정은 스타일을 1개 이상 골라야 넘어가므로 저장 뒤에는 `preferredStyles`가 비지 않습니다. 내 지역은 서버에 저장하지 않습니다. 서버 스타일은 세션 저장소의 `pref.styles`에도 넣습니다.
 
 ### 요청에 붙는 것 (`client.ts`)
 
@@ -326,7 +326,7 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
 - **로그아웃**(`api/auth.ts`의 `logout()`)은 서버 로그인일 때만 서버에 요청합니다. 서버 로그인인지는 `/me`가 200이었는지로 `api/auth.ts` 안에서만 기억합니다(`S` 구조는 그대로). 카카오·Apple 가짜 로그인은 서버 요청 없이 끝납니다.
   - CSRF 토큰이 없으면 `/me`로 먼저 받습니다. 토큰 없이 끝내면 서버 세션이 남은 채 "로그아웃했어요"가 뜹니다. `/me`가 401이면 이미 로그아웃된 것으로 봅니다.
   - 403(토큰이 없거나 틀림)이면 `/me`로 토큰을 새로 받아 **한 번만** 다시 보냅니다. 그래도 403이면 `'로그아웃하지 못했어요. 새로고침한 뒤 다시 해 주세요'`를 띄우고 로그인 상태를 그대로 둡니다.
-  - 204(또는 이미 끝난 세션의 401)이면 CSRF 토큰을 지우고(`clearCsrf`), 설정 화면(`Settings.tsx`)이 `store.ts`의 `clearMe()`로 `S`의 내 정보를 비운 뒤 로그인 화면으로 보냅니다.
+  - 204(또는 이미 끝난 세션의 401)이면 CSRF 토큰을 지우고(`clearCsrf`), 설정 화면(`Settings.tsx`)이 `actions.ts`의 `clearMe()`로 서버 데이터 캐시와 모든 저장소를 비운 뒤 로그인 화면으로 보냅니다.
 
 ### 401 처리
 
@@ -425,13 +425,12 @@ export const getOutfits = (): Promise<Outfit[]> =>
 - 쓰는 쪽은 두 경우가 같습니다.
 
 ```ts
-// store.ts의 불러오기 함수 (state 구조 변경이면 먼저 팀에 확인)
-try {
-  S.items = await getItems()
-  emit()
-} catch (e) {
-  toast(e instanceof ApiError ? e.message : '알 수 없는 오류가 났어요')
-}
+// src/queries/items.ts: 요청 함수를 TanStack Query 훅으로 감싼다 (STATE_MANAGEMENT.md)
+export const useItems = (filter: ClosetFilter) => useQuery({ queryKey: itemKeys.list(filter), queryFn: () => getItems(filter) })
+
+// 화면: 불러오는 중·실패·받은 값이 훅에 들어 있다
+const list = useItems(filter)
+if (list.isError) toast(errorText(list.error))
 ```
 
 ### 넘어가는 순서
@@ -442,8 +441,8 @@ try {
 | 1 | `.env.example`(`MOCK=true`), `src/vite-env.d.ts`, `src/api/client.ts`, `error.ts`를 추가한다. 이때 화면은 그대로 가짜 데이터를 쓴다 | `src/api/` 신규 |
 | 2 | **연결 확인**: 서비스가 켜져 있으면 `GET /test`(일반 텍스트)로 주소와 CORS가 맞는지 확인한다. JSON이 아니므로 `request()`가 아니라 `fetch(...).then((r) => r.text())`로 한 번만 시험하고, 확인 코드는 남기지 않는다 | 로컬 확인만 |
 | 3 | 데이터 종류 하나(예: `Item`)의 요청 함수를 만들어 가짜 데이터와 실제 호출을 함께 넣는다. 서버 모양이 `types.ts`와 다르면 이 안에서 변환한다 | `src/api/items.ts` |
-| 4 | `store.ts`의 `S.items = seedItems()`를 "처음 불러오기" 함수(`getItems()` 호출)로 바꾼다. 화면은 계속 `useApp()`으로 읽는다. 아직은 `MOCK=true`라서 화면이 달라지지 않는다 | `store.ts` (**상태 구조가 바뀌면 먼저 팀에 확인**) |
-| 5 | 상태를 바꾸는 `store.ts`의 함수(`deleteItem`, `wearToday`, `saveLook`, `deleteSaved`, `toggleLike` 등. 화면은 이미 이 함수로만 `S`를 바꿈)에서 먼저 서버에 요청하고, 성공하면 지금처럼 `S`를 고치고 `emit()` | `store.ts`의 해당 함수 |
+| 4 | `src/queries/`에 쿼리 키와 읽기 훅(`useQuery`)을 만들고, 화면이 가짜 데이터 저장소(`useMockStore`) 대신 그 훅을 읽게 바꾼다. 아직은 `MOCK=true`라서 화면이 달라지지 않는다 | `src/queries/`, 화면 |
+| 5 | 값을 바꾸는 일은 `useMutation` 훅으로 서버에 요청하고, 성공하면 관련 캐시를 무효화한다. `useMockStore`의 같은 함수는 지운다 | `src/queries/`, `src/stores/mock.ts` |
 | 6 | 서버 API가 열리면 `.env.local`에서 `VITE_MOCK_CLOSET=false`로 바꿔 시험하고, 문제가 없으면 팀 설정을 바꾼다 | 환경 변수 |
 | 7 | 서비스 전체가 연결되면 이 문서 0장의 표를 고친다. `seed.ts`의 가짜 데이터 함수는 개발용으로 남기고, `COLORS`, `CATS`, `SUBS`, `STYLES` 같은 목록 상수는 서버가 주지 않는 한 그대로 둔다 | 문서 |
 
@@ -451,12 +450,12 @@ try {
 
 ### 넘길 때 미리 알아 둘 것
 
-- **추천은 지금 프론트에서 계산합니다.** `store.ts`의 `fit`, `ranked`, `pool`, `current`는 화면에서 고른 옷을 맞추는 규칙(겹쳐 입기)이라 서버로 넘어가도 남습니다. 서버가 주는 것은 `Outfit`(`Look` + `reason`) 목록이고, 이를 `S.outfits`에 넣은 뒤 `applyOutfit`이 지금처럼 동작해야 합니다. 추천에 필요한 "내 옷" 정보를 누가 `recommendation-service`에 넘기는지(프론트가 id를 보내는지, 서비스끼리 조회하는지)는 BE도 미확정입니다.
-- **처음 홈 선택이 예시 옷 id에 기대고 있습니다.** 시작할 때의 홈 선택(`S.pick`)과 `appliedKey`가 예시 옷 id(1·10·6)로 정해져 있습니다. 옷을 서버에서 불러오면 불러온 뒤 `applyOutfit(firstFresh(0))`으로 정해야 합니다.
+- **추천은 지금 프론트에서 계산합니다.** `rules.ts`의 `fit`, `ranked`, `pool`, `comboOf`(예전 `store.ts`의 `current`)는 화면에서 고른 옷을 맞추는 규칙(겹쳐 입기)이라 서버로 넘어가도 남습니다. 서버가 주는 것은 `Outfit`(`Look` + `reason`) 목록이고, 이를 받아 홈 줄에 맞추는 함수(예전 `store.ts`의 `applyOutfit`, 부르는 곳이 없어 상태관리를 바꿀 때 옮기지 않음)를 다시 만들어야 합니다. 지금 서버 추천은 홈 저장소의 `srvRec`에 받아 카드에 그대로 보여 줍니다. 추천에 필요한 "내 옷" 정보를 누가 `recommendation-service`에 넘기는지(프론트가 id를 보내는지, 서비스끼리 조회하는지)는 BE도 미확정입니다.
+- **처음 홈 선택이 예시 옷 id에 기대고 있습니다.** 시작할 때의 홈 선택(`useHomeStore`의 `pick`)과 `appliedKey`가 예시 옷 id(1·10·6)로 정해져 있습니다. 옷을 서버에서 불러오면 불러온 뒤 첫 추천 코디로 맞춰야 합니다.
 - **날짜 형식이 섞여 있습니다.** `Item.lastWorn`, `Hist.date`, `Plan.date`는 `YYYY-MM-DD` 문자열(`data/dates.ts`)이고, `Saved.at`(예: '11월 26일')과 `Post.ago`·`Comment.ago`(예: '2시간 전')는 아직 화면 문구입니다. 서버가 ISO 8601 날짜를 주면 `src/api/` 안에서 `YYYY-MM-DD`로 바꿔 넣고, 화면 문구는 그릴 때 만듭니다.
 - **`Plan.date`는 `'2026-11-24'` 형식 문자열**(`dkey`)입니다. 서버가 같은 형식을 주는지 확인합니다.
-- **`Item.id`, `Post.id`는 숫자인데, `closet-service`는 옷 id를 문자열(bigint)로 줍니다.** `types.ts`를 바꿀지(팀 확인 필요), `src/api/` 안에서 숫자로 바꿀지 먼저 정합니다. 또한 `S.uid`, `S.sid`, `S.pid`는 새 id를 만들려고 임시로 쓰는 번호라서 서버가 id를 정해 주면 쓰지 않게 됩니다.
-- **옷 목록·상세 조회는 개발 서버에서 확인되었고, 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인).** 옷장 화면에는 이미 연결했습니다. 홈·캘린더까지 4단계(`S.items`를 서버에서 불러오기)로 넘기려면, 목록은 `id`·`name`·`preview_url`만 주므로, 옷장·홈에 필요한 나머지 칸(종류·색 등)은 상세 조회로 채우거나 BE에 목록 필드 추가를 요청해야 합니다. 삭제는 행을 지우지 않고 숨김(`disp_yn = 'N'`) 처리입니다.
+- **`Item.id`, `Post.id`는 숫자인데, `closet-service`는 옷 id를 문자열(bigint)로 줍니다.** `types.ts`를 바꿀지(팀 확인 필요), `src/api/` 안에서 숫자로 바꿀지 먼저 정합니다. 또한 저장소의 `uid`(옷 등록), `sid`·`pid`(가짜 데이터)는 새 id를 만들려고 임시로 쓰는 번호라서 서버가 id를 정해 주면 쓰지 않게 됩니다.
+- **옷 목록·상세 조회는 개발 서버에서 확인되었고, 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인).** 옷장 화면에는 이미 연결했습니다. 홈까지 4단계(홈 코디 줄의 옷을 서버에서 불러오기)로 넘기려면, 목록은 `id`·`name`·`preview_url`만 주므로, 옷장·홈에 필요한 나머지 칸(종류·색 등)은 상세 조회로 채우거나 BE에 목록 필드 추가를 요청해야 합니다. 삭제는 행을 지우지 않고 숨김(`disp_yn = 'N'`) 처리입니다.
 - **로딩 상태가 새로 생깁니다.** 지금은 데이터가 처음부터 있어서 로딩 화면이 없습니다. "불러오는 중", "실패", "비어 있음" 세 경우를 화면마다 어떻게 보여 줄지 디자인과 정합니다. 가짜 데이터에도 `mock()`으로 300ms 지연을 주므로 서버 없이도 이 화면을 미리 볼 수 있습니다.
 - **새로고침하면 서버에서 다시 불러옵니다.** 지금처럼 처음 상태로 돌아가지 않으므로, 세션 쿠키가 남아 있어야 로그인 상태가 유지됩니다. 앱을 켤 때 `/api/auth/me`로 로그인 상태를 되찾습니다.
 
