@@ -17,7 +17,7 @@ import {
 } from '../store'
 import { sidoEnglish } from '../api/region'
 import { autoLocate, locateNow } from '../locate'
-import { closeAll, openSheet, showIn, toast } from '../ui'
+import { closeAll, closeModal, openModal, openSheet, showIn, toast } from '../ui'
 import { scrollToTop } from '../scrollMode'
 
 declare global {
@@ -46,7 +46,19 @@ const styleReason = (name: string) => {
 
 /** 지금 맞춘 코디를 오늘 입은 옷으로 남기고, 같은 코디면 버튼을 '정했어요'로 바꿔 둔다 */
 function chooseToday(c: Combo) {
-  wearComboToday(wearList(c), comboKey(c)); toast('오늘 코디로 정했어요. 캘린더에 남겨요')
+  askToday(() => wearComboToday(wearList(c), comboKey(c)))
+}
+/** '오늘 코디로 정했어요' 가운데 창. 저장하기를 눌러야 오늘 입은 기록(onSave)이 남고, 닫기는 아무것도 남기지 않는다 */
+function askToday(onSave: () => void) {
+  openModal(() => (
+    <>
+      <h3>오늘 코디로 정했어요</h3><p className="sub">캘린더에 남겨요</p>
+      <div className="row2 mt18">
+        <button className="btn" onClick={closeModal}>닫기</button>
+        <button className="btn solid" onClick={() => { onSave(); closeModal(); toast('저장했어요. 캘린더에서 볼 수 있어요') }}>저장하기</button>
+      </div>
+    </>
+  ))
 }
 
 export default function Home() {
@@ -446,7 +458,7 @@ function TrendActs({ ps, look }: { ps: Item[]; look: Look }) {
   const wornNow = isWornToday(ps), savedNow = isSavedLook(look)
   return (
     <div className="acts">
-      <button className="btn solid" disabled={wornNow} onClick={() => { wearToday(ps); toast('오늘 코디로 정했어요'); emit() }}>{wornNow ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
+      <button className="btn solid" disabled={wornNow} onClick={() => askToday(() => { wearToday(ps); emit() })}>{wornNow ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
       <button className="btn" disabled={savedNow} onClick={() => {
         if (saveLook(look)) return toast('이미 저장한 코디예요')
         toast('저장했어요. 캘린더의 저장한 코디에서 볼 수 있어요'); emit()
