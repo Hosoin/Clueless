@@ -19,7 +19,7 @@
 // 시/군/구를 BE로 보내야 해서 지역은 S.region 하나로 정한다. 홈 제목 옆 'in Seoul'도 S.region의 시/도를 영어로 보여 준다
 // (예전에는 주요 도시 11곳 중 가장 가까운 곳을 따로 골랐다).
 // 컴포넌트와 함수를 한 파일에서 같이 내보내지 않는 규칙에 따라, 여기에는 창을 여는 함수만 두고 컴포넌트는 내보내지 않는다
-import { RegionError, fetchRegion, regionLabel, type Located } from './api/region'
+import { RegionError, fetchRegion, regionLabel, type Grid, type Located } from './api/region'
 import { fetchWeather } from './api/weather'
 import { S, registerModuleReset, setRegion, setWeather } from './store'
 import { askPermission, closeModal, openModal, toast } from './ui'
@@ -31,17 +31,29 @@ let locating = false
 let autoTried = false
 registerModuleReset(() => {
   locating = false; autoTried = false
-  try { [ANSWERED, ALLOWED, LAST].forEach((k) => localStorage.removeItem(k)) } catch { /* 저장소를 못 쓰면 지울 것도 없음 */ }
+  try { [ANSWERED, ALLOWED, LAST, GRID].forEach((k) => localStorage.removeItem(k)) } catch { /* 저장소를 못 쓰면 지울 것도 없음 */ }
 })
 
 /** 지난 지역·날씨를 먼저 보여 줄 수 있는 시간: 1시간 (그보다 오래된 날씨는 틀릴 수 있어 쓰지 않는다) */
 const LAST_FOR_MS = 60 * 60 * 1000
-/** 기기에 남기는 값의 이름 (localStorage). 위치 창에 답한 적 있는지 / 앱 안내 창에서 '허용'을 누른 적 있는지 / 마지막으로 맞춘 지역·날씨와 그 시각.
+/** 기기에 남기는 값의 이름 (localStorage). 위치 창에 답한 적 있는지 / 앱 안내 창에서 '허용'을 누른 적 있는지 / 마지막으로 맞춘 지역·날씨와 그 시각 /
+ *  마지막으로 맞춘 지역의 기상청 격자(코디 추천 요청에 보낸다, 12/1).
  *  'clueless.locAsked'는 예전 다른 뜻으로 쓰던 이름이라(아래에서 지움) 겹치지 않게 새 이름을 쓴다 */
-const ANSWERED = 'clueless.locAnswered', ALLOWED = 'clueless.locAllowed', LAST = 'clueless.lastRegion'
+const ANSWERED = 'clueless.locAnswered', ALLOWED = 'clueless.locAllowed', LAST = 'clueless.lastRegion', GRID = 'clueless.grid'
 /** 저장소 읽기·쓰기. 사생활 보호 모드 등으로 못 쓰면 읽기는 null, 쓰기는 그냥 넘어간다 (그때는 예전처럼 앱을 켤 때마다 묻는다) */
 const load = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
 const save = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* 못 쓰면 다음에 다시 묻는다 */ } }
+/**
+ * 기기에 남겨 둔 격자(마지막으로 맞춘 지역). 코디 추천 요청(api/outfits.ts의 recommendOutfit)에 보낼 때 쓴다.
+ * 위치를 맞춘 적이 없거나, 값이 깨졌거나 범위(nx 1~149, ny 1~253, 정수) 밖이면 null
+ */
+export function loadGrid(): Grid | null {
+  try {
+    const g = JSON.parse(load(GRID) ?? 'null') as Partial<Grid> | null
+    const ok = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max
+    return g && ok(g.nx, 149) && ok(g.ny, 253) ? { nx: g.nx as number, ny: g.ny as number } : null
+  } catch { return null }
+}
 /** 위치 창에 답했다고 남긴다 (이제 홈이 저절로 묻지 않는다) */
 const markAnswered = () => save(ANSWERED, '1')
 /**
@@ -83,12 +95,14 @@ const locPermState = async (): Promise<PermissionState> =>
 
 /**
  * 지역 이름을 S.region에 넣고, 같은 위치의 격자(grid)로 날씨를 불러와 S.weather에 넣는다.
- * 격자는 S에 두지 않는다 (S.region에는 이름만, 정확한 위치에 가까운 값은 저장하지 않으려고). 날씨를 부를 때만 쓴다.
+ * 격자는 S에 두지 않고 이 기기(localStorage 'clueless.grid')에만 남긴다. 날씨와 코디 추천 요청(api/outfits.ts)에 보낸다 (12/1).
+ * 격자는 5km 칸 번호라 시/군/구 이름과 비슷한 정도의 정보다. 위도·경도는 남기지 않는다.
  * 날씨를 받는 사이 다른 지역으로 바뀌었거나 로그아웃했으면(S.region이 다름) 늦게 온 날씨는 버린다.
  * 날씨를 못 받으면 지금 날씨를 그대로 둔다 (지역은 맞게 바뀌었으므로 알림은 띄우지 않는다)
  */
 export function applyRegion({ region, grid }: Located) {
   setRegion(region)
+  save(GRID, JSON.stringify({ nx: grid.nx, ny: grid.ny }))
   const asked = S.region
   fetchWeather(grid).then((w) => { if (S.region === asked) { setWeather(w); saveLast() } }).catch(() => { /* 날씨는 그대로 */ })
 }

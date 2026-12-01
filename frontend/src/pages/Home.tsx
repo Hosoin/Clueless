@@ -1,4 +1,9 @@
 // 홈: 오늘의 코디를 돌려 맞추고, 아래로 내리면 트렌드 (담당: A)
+// - 코디 추천 서버 연결 (12/1, BE '코디 추천·선택 API' 명세, api/outfits.ts):
+//   [다음 추천 코디]를 누르면 서버에 추천을 하나 받는다(내 지역 격자 locate.tsx의 loadGrid + 고른 스타일). 받은 코디는 서버 옷이라
+//   카드에 사진·종류·이름만 보여 주고 화살표·고르기·겹쳐 입기는 숨긴다. [이 코디로 입을래요]는 그 추천을 고른다(서버의 오늘 캘린더에 반영).
+//   하루 5회(한국 시간)를 다 쓰면 버튼을 막는다. 실패해도 자동으로 다시 요청하지 않는다(다시 보내면 새 추천·횟수 소비).
+//   서버는 지난 추천을 다시 주지 않아 새로고침하면 받은 추천이 사라진다. 처음에는 지금처럼 가짜 추천 코디를 보여 준다
 // - 제목 아래 스타일 칩(추천·미니멀·캐주얼…)으로 원하는 스타일을 고르면 추천 이유 문구가 그 스타일로 바뀐다
 // - Figma v4 2-1: 옷 줄을 위에서부터 아우터 → 덧입기 → 상의 → 하의 순서의 카드 줄로 보여 준다. 줄마다 좌우 화살표·밀기로 바꾸고, 사진을 누르면 고르기
 // - 하단 탭 바로 위에 [스타일 추천][다음 추천 코디] 줄을 고정해 둔다(11/30 시안). 옷 줄이 몇 개든 위치가 같고 스크롤해도 늘 보인다.
@@ -15,14 +20,17 @@ import { Ph, PhPair } from '../components/Ph'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
 import {
-  EXTRA, K, NAME, S, temp, applyOutfit, beginHomeSpin, byId, comboKey, current, emit, finishHomeSpin, firstFresh, fit, frameHomeSpin, hexOf,
-  isExtra, isPast, isSavedLook, isWornToday, enableExtra, restoreHomeSelection, selectItem, setFresh, setHomeView, layersFor, lists, matchText, present, registerModuleReset, registerTabReset, rowKey, saveLook, showsOutfit, stepFit, useApp,
+  EXTRA, NAME, S, TODAY0, temp, byId, comboKey, current, dkey, emit, fit, hexOf,
+  isExtra, isPast, isSavedLook, isWornToday, enableExtra, selectItem, setFresh, setHomeView, layersFor, lists, matchText, present, registerModuleReset, registerTabReset, rowKey, saveLook, showsOutfit, stepFit, useApp,
   wearComboToday, wearList, wearToday, worn, wornKey, wornNote, iga, eun, euro, type Combo, type RowKey,
 } from '../store'
 import { sidoEnglish } from '../api/region'
-import { autoLocate, locateNow } from '../locate'
+import { autoLocate, loadGrid, locateNow } from '../locate'
 import { closeAll, closeModal, openModal, openSheet, showIn, toast } from '../ui'
 import { scrollToTop } from '../scrollMode'
+import { RECOMMEND_STYLES, recommendOutfit, selectOutfit } from '../api/outfits'
+import type { Recommendation, RecommendStyle } from '../api/outfits'
+import { ApiError, errorText } from '../api/error'
 import { GENDER_LABEL, loadAvatarGender, saveAvatarGender } from '../avatarGender'
 
 declare global {
@@ -42,6 +50,16 @@ const rowsOf = (c: Combo): [RowKey, string][] => [
  *  탭을 옮겨 다녀도 유지되도록 컴포넌트 밖에 둔다 (트렌드의 tSel과 같은 방식).
  *  지금은 프로토타입이라 추천 이유 문구만 바뀌고, 스타일에 맞춘 실제 추천은 백엔드 연동 때 붙인다 */
 let pickedStyle: string | null = null
+/** 서버에서 받은 추천 코디 (아직 안 받았으면 null). 받으면 카드가 이 코디를 보여 준다. 새로고침·로그아웃하면 사라진다 */
+let srvRec: Recommendation | null = null
+/** 추천을 받는 중·고르는 중인지 (버튼 연타 막기) */
+let recBusy = false
+/** 고른(오늘 캘린더에 넣은) 추천의 requestId */
+let recPicked: string | null = null
+/** 하루 5회를 다 쓴 날 (YYYY-MM-DD). 그날에는 추천 버튼을 막는다 (명세: 429면 다음 날까지 비활성) */
+let recLimitDay: string | null = null
+/** 하루에 받을 수 있는 추천 횟수 (명세: 한국 시간 하루 5회). 배지의 'N / 5'에 쓴다 */
+const DAILY_RECS = 5
 
 /** 스타일을 골랐을 때 추천 이유 문구. 예: '미니멀 · 무채색과 깔끔한 선으로 맞춰 봤어요' */
 const styleReason = (name: string) => {
@@ -67,6 +85,42 @@ function askGender(enter: () => void) {
     </>
   ))
 }
+/**
+ * 서버에 코디 추천을 하나 받는다 (api/outfits.ts의 recommendOutfit). 내 지역 격자와 고른 스타일('추천'이면 보내지 않음)을 보낸다.
+ * - 내 지역을 모르면(격자 없음) 보내지 않고 위치를 켜 달라고 알린다 (명세: location 필수)
+ * - 실패하면 이유를 알리고 자동으로 다시 보내지 않는다. 429(오늘 5회 다 씀)면 오늘은 버튼을 막는다
+ */
+async function requestRec() {
+  if (recBusy) return
+  const grid = loadGrid()
+  if (!grid) return toast('위치를 켜면 오늘 날씨에 맞는 코디를 추천받을 수 있어요')
+  const style = (RECOMMEND_STYLES as readonly string[]).includes(pickedStyle ?? '') ? pickedStyle as RecommendStyle : null
+  recBusy = true; emit()
+  try {
+    srvRec = await recommendOutfit(grid, style); recPicked = null
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'DAILY_LIMIT_REACHED') recLimitDay = dkey(TODAY0)
+    toast(errorText(e))
+  } finally {
+    recBusy = false; emit()
+  }
+}
+/** 받은 추천을 오늘 코디로 고를지 묻는 창. 저장하기를 누르면 서버에 고르고(selectOutfit), 응답(204)이 온 뒤에 완료를 알린다 */
+function askSelect(rec: Recommendation) {
+  openModal(() => (
+    <>
+      <h3>오늘 코디로 정할까요?</h3><p className="sub">캘린더의 오늘에 남겨요</p>
+      <div className="row2 mt18">
+        <button className="btn" onClick={closeModal}>닫기</button>
+        <button className="btn solid" disabled={recBusy} onClick={async () => {
+          if (recBusy) return
+          recBusy = true; emit()
+          try { await selectOutfit(rec.requestId); recPicked = rec.requestId; closeModal(); toast('저장했어요. 캘린더에서 볼 수 있어요') } catch (e) { closeModal(); toast(errorText(e)) } finally { recBusy = false; emit() }
+        }}>저장하기</button>
+      </div>
+    </>
+  ))
+}
 function chooseToday(c: Combo) {
   askToday(() => wearComboToday(wearList(c), comboKey(c)))
 }
@@ -86,8 +140,6 @@ function askToday(onSave: () => void) {
 export default function Home() {
   useApp()
   const scrRef = useRef<HTMLElement>(null)
-  // 돌리는 중에 다른 탭으로 가면 타이머를 멈추고 바로 추천 코디에 맞춰 둔다 (나간 뒤에도 emit()이 계속 불리지 않게)
-  useEffect(() => () => finishSpin(), []) // finishSpin은 돌릴 때마다 바뀌므로 나가는 시점의 것을 부름
   // 앱에 들어와 홈이 처음 그려질 때 위치 권한을 저절로 확인하고 지역·날씨를 맞춘다 (앱을 켤 때마다 한 번, locate.tsx의 autoLocate)
   useEffect(() => { void autoLocate() }, [])
   // 스타일 목록(위로 펼쳐지는 창)이 열려 있는지. 열려 있는 동안 Esc로 닫는다. 화면을 나가면 컴포넌트와 함께 사라져 닫힌 채로 돌아온다
@@ -115,14 +167,19 @@ export default function Home() {
   // 제목 옆에 보여 줄 위치(시/도 영어 이름). 아바타 보기이거나 지역을 모르면(또는 목록에 없는 이름이면) null이라 숨긴다
   const place = !isAvatar && S.region ? sidoEnglish(S.region) : null
   // 추천 이유: 돌리는 중 → 안내, 추천 코디 그대로 → (스타일을 골랐으면 스타일 문구, 아니면 추천 이유), 직접 바꿨으면 → 어울림 판단
-  const why = S.spinning ? '옷장을 돌려 오늘의 코디를 찾는 중이에요' : same ? (pickedStyle ? styleReason(pickedStyle) : o.reason) : m.t
+  const why = srvRec ? (srvRec.reasons.join(' ') || '오늘 날씨와 내 옷장으로 고른 코디예요')
+    : S.spinning ? '옷장을 돌려 오늘의 코디를 찾는 중이에요' : same ? (pickedStyle ? styleReason(pickedStyle) : o.reason) : m.t
   // 보기를 바꾸면 맨 위로. 기기에 따라 화면 칸 또는 페이지 전체를 올린다 (scrollMode.ts)
   const setView = (v: typeof S.view) => { setHomeView(v); scrollToTop(scrRef.current) }
   // 룩북과 아바타 보기에서 같이 쓰는 '이 코디로 입을래요' 버튼.
   // 돌아가는 중(S.spinning)에도 막는다. 안 막으면 지나가던 아무 코디나 오늘 입은 기록과 chosenKey에 남고,
   // 돌기가 끝나 줄이 추천 코디로 바뀐 뒤에도 캘린더에는 틀린 코디가 그대로 남는다 (코드 리뷰 11/27 1번)
   // 아바타 보기에서는 하나뿐인 주요 버튼이라 검은 버튼(solid)으로 그린다 (12/1 시안)
-  const wearBtn = (
+  // 서버 추천을 받아 둔 상태면 그 추천을 고른다(selectOutfit). 이미 골랐으면 막는다
+  const recDone = !!srvRec && recPicked === srvRec.requestId
+  const wearBtn = srvRec ? (
+    <button className={`btn ${isAvatar ? 'solid full' : ''}`} disabled={recDone || recBusy} onClick={() => askSelect(srvRec!)}>{recDone ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
+  ) : (
     <button className={`btn ${isAvatar ? 'solid full' : ''}`} disabled={isChosen || S.spinning} onClick={() => chooseToday(c)}>{isChosen ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
   )
 
@@ -161,7 +218,19 @@ export default function Home() {
           {/* 옷장에 옷이 한 벌도 없으면(새 사용자, 빈 데이터) 상의·하의 줄을 나눠 '옷이 없어요'를 두 번 보여 주지 않고
               카드 안에 '옷이 없어요' 한 줄만 둔다 (12/1 요청). 옷이 있는데 어떤 줄만 비면 지금처럼 줄마다 보여 준다 */}
           <div className={`lookcard ${S.spinning ? 'spinning' : ''}`}>
-            {!S.items.length ? <p className="empty">옷이 없어요</p> : <>
+            {srvRec ? <>
+            {/* 서버 추천 코디: 서버 옷이라 사진·종류·이름만 보여 준다 (화살표·고르기·겹쳐 입기 없음).
+                배지는 오늘 몇 번째 추천인지(하루 5회 중). 서버가 준 '남은 횟수'(remaining)로 계산한다: 5 - 남은 횟수 */}
+            <div className="lc-head"><span className="lc-badge">추천 코디 {Math.min(DAILY_RECS, Math.max(1, DAILY_RECS - srvRec.remaining))} / {DAILY_RECS}</span></div>
+            {srvRec.items.map((it) => (
+              <div className="pc" key={it.id}>
+                <span className="pstep" aria-hidden="true" />
+                <span className="ph">{it.preview_url ? <img src={it.preview_url} alt="" /> : <span className="lbl">{it.name ?? it.category}</span>}</span>
+                <div className="cap"><span>{it.category}</span><span className="pc-name">{it.name ?? it.sub_category ?? it.category}</span></div>
+                <span className="pstep" aria-hidden="true" />
+              </div>
+            ))}
+            </> : !S.items.length ? <p className="empty">옷이 없어요</p> : <>
             <div className="lc-head">
               <span className="lc-badge">{S.spinning ? '맞추는 중' : same ? `추천 코디 ${S.oi + 1} / ${S.outfits.length}` : '직접 맞춘 코디'}</span>
               {/* 겹쳐 입기: 줄을 하나 더하는 일이라 자주 누르지 않아서 카드 위에 작은 글자 버튼으로 둔다.
@@ -225,7 +294,7 @@ export default function Home() {
           옷 줄이 3개든 5개든 위치가 같다. 돌아가는 중(S.spinning)에는 버튼을 막는다(코드 리뷰 11/27 1번 이유와 같음).
           [스타일 추천]: 누르면 위로 스타일 목록이 펼쳐진다. 기본 선택은 '추천'(pickedStyle === null).
           스타일을 고르면 목록이 닫히고 추천 이유 문구만 바뀐다(예전 칩과 같은 동작, pickedStyle 설명 참고).
-          [다음 추천 코디]: 예전 맞추기 버튼과 같은 동작(추천 코디 그대로면 다음 코디, 직접 바꿨으면 지금 추천 코디로 되돌려 맞춤) */}
+          [다음 추천 코디]: 서버에 코디 추천을 하나 받는다(requestRec, 12/1). 예전에는 가짜 추천 코디 5개를 돌려 맞췄다 */}
       <div className="hdock3">
         {styleOpen && <>
           {/* 목록 밖(위쪽 화면)을 누르면 닫히는 막. 목록과 버튼 줄은 이 막 위에 있다 */}
@@ -242,8 +311,9 @@ export default function Home() {
           {/* 버튼 글자는 지금 고른 스타일 이름('추천', '미니멀' …) */}
           <StyleIc /><span>{pickedStyle ?? '추천'}</span><ChevUp />
         </button>
-        <button className="btn spinbtn" id="h-spin" disabled={S.spinning} onClick={() => { setStyleOpen(false); spinTo(same ? firstFresh(S.oi + 1) : S.oi) }}>
-          <SpinIc /><span>{S.spinning ? '맞추는 중' : same ? '다음 추천 코디' : '추천 코디로 맞추기'}</span>
+        {/* [다음 추천 코디]: 서버에 코디 추천을 하나 받는다 (requestRec). 받는 중·오늘 5회를 다 쓴 날에는 막는다 */}
+        <button className={`btn spinbtn ${recBusy ? 'busy' : ''}`} id="h-spin" disabled={S.spinning || recBusy || recLimitDay === dkey(TODAY0)} onClick={() => { setStyleOpen(false); void requestRec() }}>
+          <SpinIc /><span>{recBusy ? '추천받는 중' : recLimitDay === dkey(TODAY0) ? '오늘 추천을 다 받았어요' : '다음 추천 코디'}</span>
         </button>
       </div>
       </>}
@@ -322,53 +392,6 @@ function Avatar({ c }: { c: Combo }) {
   return <div className="astage" ref={ref} />
 }
 
-/** 돌리기 타이머 id. 화면을 나갈 때 멈추려고 둔다 (돌고 있지 않으면 0) */
-let spinTimer = 0
-/** 돌리기를 바로 끝낸다: 타이머를 멈추고 줄을 멈출 자리(추천 코디)에 둔다. 돌고 있지 않으면 아무것도 안 함 */
-let finishSpin = () => {}
-
-/* 추천 코디로 맞추기: 줄마다 옷이 빠르게 돌다가 위에서부터 차례로 추천 코디에 멈춤 */
-function spinTo(i: number) {
-  if (S.spinning) return
-  const start = { ...S.pick }, onStart = { ...S.on }
-  applyOutfit(i)
-  const target = { ...S.pick }, onTarget = { ...S.on }
-  restoreHomeSelection(start, onStart)
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return finishHomeSpin(target, onTarget)
-  // 도는 동안에는 줄 구성(겹 수)을 그대로 두고, 멈춘 뒤 한 번만 바꿈
-  const L = lists()
-  const stop: Record<RowKey, number> = { t: 6, m: 7, j: 8, o: 9, b: 10 } // 줄마다 멈추는 차례 (전체 약 1초)
-  beginHomeSpin(onStart)
-  // 화면을 나갈 때 Home의 useEffect 정리에서 불림. 다시 그리기는 하지 않는다 (홈이 이미 사라지는 중이고, 돌아오면 이 상태로 그려짐)
-  finishSpin = () => {
-    clearTimeout(spinTimer); spinTimer = 0
-    finishHomeSpin(target, onTarget)
-    finishSpin = () => {}
-  }
-  const spinIndex = Object.fromEntries(K.map((k) => [k, Math.max(0, L[k].findIndex((it) => it.id === start[k]))])) as Record<RowKey, number>
-  let tick = 0
-  const run = () => {
-    tick++
-    let done = true
-    const frame = { ...S.pick }, active: RowKey[] = []
-    for (const k of K) {
-      const n = L[k].length; if (!n) continue
-      if (tick < stop[k] && n > 1) {
-        done = false; active.push(k)
-        spinIndex[k] = (spinIndex[k] + 1) % n
-        // 도는 동안 줄 수가 바뀌지 않게 원피스는 건너뛴다. 원피스가 연달아 있어도 모두 건너뛰고,
-        // 전부 원피스여도 끝없이 돌지 않게 한 바퀴(n칸)까지만 본다 (코드 리뷰 22번)
-        if (k === 't') for (let s = 0; s < n && L.t[spinIndex.t].cat === '원피스'; s++) spinIndex.t = (spinIndex.t + 1) % n
-        frame[k] = L[k][spinIndex[k]]?.id ?? null
-      } else frame[k] = target[k]
-    }
-    if (done) { finishHomeSpin(target, onTarget); spinTimer = 0; finishSpin = () => {}; return }
-    frameHomeSpin(frame, active)
-    spinTimer = window.setTimeout(run, 45 + tick * 8)
-  }
-  run()
-}
-
 /* 옷장 판에서 바로 고르기 */
 let pkColor: string | null = null, pkSort: 'fit' | 'old' = 'fit'
 function openPicker(k: RowKey) {
@@ -413,9 +436,7 @@ function Picker({ k }: { k: RowKey }) {
 /* ---------- 홈 아래 트렌드 ---------- */
 let tSel = 0, tUp = true, tResult = false
 registerModuleReset(() => {
-  if (spinTimer) clearTimeout(spinTimer)
-  spinTimer = 0; finishSpin = () => {}
-  pickedStyle = null; pkColor = null; pkSort = 'fit'; tSel = 0; tUp = true; tResult = false
+  pickedStyle = null; srvRec = null; recBusy = false; recPicked = null; recLimitDay = null; pkColor = null; pkSort = 'fit'; tSel = 0; tUp = true; tResult = false
 })
 
 /** 트렌드 코디("이 ○○로 코디 받기")에 함께 붙일 옷 하나를 고른다.
