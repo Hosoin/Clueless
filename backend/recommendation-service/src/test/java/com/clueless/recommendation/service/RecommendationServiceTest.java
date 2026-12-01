@@ -1,19 +1,142 @@
-// 추천 서비스의 업무 흐름을 검증하기 위한 테스트 양식입니다.
 package com.clueless.recommendation.service;
 
-import org.junit.jupiter.api.Disabled;
-import org.junit.jupiter.api.Test;
+import java.time.OffsetDateTime;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.fail;
+import com.clueless.recommendation.client.OutfitMlClient;
+import com.clueless.recommendation.mapper.RecommendationMapper;
+import com.clueless.recommendation.repository.RecommendationRepository;
+import com.clueless.recommendation.repository.RecommendationRepository.ClosetItem;
+import com.clueless.recommendation.repository.RecommendationRepository.Day;
+import com.clueless.recommendation.service.impl.RecommendationServiceImpl;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 class RecommendationServiceTest {
+    private static final long USER = 42;
+    private static final String STYLE = "미니멀";
+    private static final Day DAY = new Day(OffsetDateTime.parse("2026-11-30T02:00:00+09:00"),
+            OffsetDateTime.parse("2026-11-30T00:00:00+09:00"), OffsetDateTime.parse("2026-12-01T00:00:00+09:00"));
+    private static final ClosetItem DRESS = new ClosetItem(13, "검정 원피스", "원피스", null, "블랙", "#000000",
+            List.of(), List.of(), null, false);
+    private final RecommendationRepository store = mock(RecommendationRepository.class);
+    private final OutfitMlClient ml = mock(OutfitMlClient.class);
+    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    private final SimpleTransactionStatus transaction = new SimpleTransactionStatus();
+    private final JsonMapper json = new JsonMapper();
+    private final RecommendationService service = new RecommendationServiceImpl(store, new RecommendationMapper(json), ml, transactions);
+
+    @BeforeEach
+    void prepareClock() {
+        when(store.today()).thenReturn(DAY);
+    }
 
     @Test
-    @Disabled("추천 규칙과 서비스 계약 확정 및 구현 후 활성화")
-    void handlesNoEligibleRecommendations() {
-        // given: 유효한 추천 입력과 추천할 후보가 하나도 없는 상황을 테스트 데이터로 준비한다.
-        // when: 서비스의 추천 기능을 한 번 호출한다.
-        // then: 임의의 추천 항목을 생성하지 않고, 후보가 없을 때의 합의된 결과를 반환하는지 확인한다.
-        fail("추천 후보 없음 시나리오의 검증을 작성해야 합니다.");
+    void finalQuotaCheckAndSaveRunOnlyAfterMlAndChangeRemaining() {
+        validMl();
+        when(store.usage(USER, DAY)).thenReturn(3, 4);
+        when(store.lockEligibleItems(USER, List.of(DRESS.id()))).thenReturn(List.of(DRESS));
+        var result = service.recommend(USER, STYLE, () -> null);
+        assertThat(result.remaining()).isZero();
+        assertThat(result.items()).singleElement().satisfies(item -> assertThat(item.id()).isEqualTo("13"));
+
+        var callOrder = inOrder(ml, transactions, store);
+        callOrder.verify(ml).recommend(any());
+        callOrder.verify(transactions).getTransaction(any());
+        callOrder.verify(store).lockUser(USER);
+        callOrder.verify(store).lockEligibleItems(USER, List.of(DRESS.id()));
+        callOrder.verify(store).usage(USER, DAY);
+        callOrder.verify(store).save(USER, DAY, result.requestId(), STYLE, List.of(DRESS.id()));
+        callOrder.verify(transactions).commit(transaction);
+    }
+
+    @Test
+    void winnerOfConcurrentRequestCanExhaustQuotaWhileMlWasRunning() {
+        validMl();
+        when(store.usage(USER, DAY)).thenReturn(4, 5);
+        fails(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_REACHED");
+        verify(transactions).rollback(transaction);
+        verify(store, never()).save(anyLong(), any(), any(), any(), any());
+    }
+
+    @Test
+    void doesNotSaveAnItemExcludedWhileMlWasRunning() {
+        validMl();
+        fails(HttpStatus.CONFLICT, "CLOSET_CHANGED");
+        verify(transactions).rollback(transaction);
+        verify(store, never()).save(anyLong(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void distinguishesRemovedOrExcludedCandidatesFromEmptyCloset(boolean visible) {
+        when(store.hasVisibleCloset(USER)).thenReturn(visible);
+        fails(HttpStatus.UNPROCESSABLE_CONTENT, visible ? "NO_ELIGIBLE_ITEMS" : "EMPTY_CLOSET");
+        verifyNoInteractions(ml, transactions);
+    }
+
+    @Test
+    void rejectsOversizedAndDuplicateInputBeforeCallingMl() {
+        when(store.candidates(USER, 501)).thenReturn(Collections.nCopies(501, DRESS));
+        fails(HttpStatus.UNPROCESSABLE_CONTENT, "TOO_MANY_ELIGIBLE_ITEMS");
+        when(store.candidates(USER, 501)).thenReturn(List.of(DRESS, DRESS));
+        fails(HttpStatus.SERVICE_UNAVAILABLE, "INVALID_CLOSET_DATA");
+        verifyNoInteractions(ml, transactions);
+    }
+
+    @Test
+    void noCombinationDoesNotConsumeQuota() {
+        when(store.candidates(USER, 501)).thenReturn(List.of(DRESS));
+        when(ml.recommend(any())).thenReturn(json.readTree("{\"outfits\":[],\"model_version\":\"v1\"}"));
+        fails(HttpStatus.UNPROCESSABLE_CONTENT, "NO_COMBINATION");
+        verifyNoInteractions(transactions);
+    }
+
+    @Test
+    void selectionRequiresAnOwnedTodayRecommendationUnderUserLock() {
+        UUID today = UUID.randomUUID();
+        when(transactions.getTransaction(any())).thenReturn(transaction);
+        when(store.lockUser(USER)).thenReturn(true);
+        when(store.select(USER, DAY, today)).thenReturn(true);
+        service.select(USER, today);
+        var ordered = inOrder(store, transactions);
+        ordered.verify(transactions).getTransaction(any());
+        ordered.verify(store).lockUser(USER);
+        ordered.verify(store).select(USER, DAY, today);
+        ordered.verify(transactions).commit(transaction);
+        assertThatExceptionOfType(ResponseStatusException.class)
+                .isThrownBy(() -> service.select(USER, UUID.randomUUID()))
+                .satisfies(error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    private void validMl() {
+        when(store.candidates(USER, 501)).thenReturn(List.of(DRESS));
+        when(store.lockUser(USER)).thenReturn(true);
+        when(transactions.getTransaction(any())).thenReturn(transaction);
+        when(ml.recommend(any())).thenReturn(json.readTree("""
+                {"outfits":[{"items":["13"],"roles":{},"template":"원피스","reasons":[]}],"model_version":"v1"}
+                """));
+    }
+
+    private void fails(HttpStatus status, String code) {
+        assertThatExceptionOfType(ResponseStatusException.class).isThrownBy(() -> service.recommend(USER, STYLE, () -> null))
+                .satisfies(error -> {
+                    assertThat(error.getStatusCode()).isEqualTo(status);
+                    assertThat(error.getReason()).isEqualTo(code);
+                });
     }
 }

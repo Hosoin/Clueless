@@ -1,0 +1,160 @@
+# 코디 추천 API — FE 연동 및 배포 확인표
+
+기준: 2026-12-01 작업 중 소스 스냅샷 및 #108 선택 저장 계약. 대상은 `recommendation-service`(기본 포트 8082)다. 이 문서는 코드상 계약을 설명하며 빌드·테스트 통과, DB 반영, 실제 배포 또는 FE E2E 완료를 뜻하지 않는다. 병렬 구현 중이므로 통합 시 아래 근거 파일과 다시 대조한다.
+
+## 1. 인증 및 공통 호출
+
+- 두 API 모두 `closet-service`에서 발급한 `JSESSIONID` 쿠키와 동일 세션의 `X-CSRF-TOKEN` 요청 헤더가 필요하다. 사용자 ID·Google 토큰을 본문이나 Bearer 헤더로 보내지 않는다.
+- 로그인과 토큰 획득은 [AUTH_API.md](AUTH_API.md)의 `GET /api/auth/me` 계약을 따른다. FE는 쿠키를 직접 읽지 말고 `credentials: 'include'`로 호출한다.
+- 추천 서비스의 `ClosetBridge`는 쿠키 중 `JSESSIONID`와 CSRF 헤더만 `POST /api/internal/session/verify`로 전달하고, 응답의 문자열 `id`를 내부 사용자 ID로 사용한다. 인증 확인은 본문·UUID 검증보다 먼저 수행한다.
+- `CLOSET_API_BASE_URL`의 세션 검증 경로가 실제 배포된 closet-service에 존재하고 같은 세션을 검증하는지 별도 확인해야 한다. 두 서버가 같은 DB를 사용한다는 사실만으로 로그인 세션이 공유되는 것은 아니다.
+- 컨트롤러 성공 응답과 아래 처리된 오류에는 `Cache-Control: no-store`를 설정한다. 프레임워크·프록시 단계의 오류까지 동일한 JSON 형식을 보장하지 않는다.
+
+권장 FE 연결 형태는 동일 origin 프록시에서 `/api/outfits/**`를 8082로, 인증·옷장·날씨 경로를 closet-service로 라우팅하는 것이다. 이는 배포 제안이며 프록시·CORS·쿠키 경로·HTTPS 적용 완료를 의미하지 않는다. 다른 origin을 쓰는 경우 credential CORS와 쿠키 정책을 실제 브라우저에서 검증한다.
+
+## 2. 추천 요청
+
+`POST /api/outfits/recommend` · `Content-Type: application/json`
+
+```json
+{
+  "location": { "nx": 60, "ny": 127 },
+  "style": "캐주얼"
+}
+```
+
+| 필드 | 계약 |
+|---|---|
+| `location` | 필수 객체. `nx`, `ny` 두 키만 허용 |
+| `location.nx` | JSON 정수 1~149. 문자열·소수·null 불가 |
+| `location.ny` | JSON 정수 1~253. 위·경도가 아닌 기상청 격자 좌표 |
+| `style` | 선택. `미니멀`, `클래식`, `스트리트`, `캐주얼`, `페미닌`, `스포티` 중 정확히 하나 |
+
+`style` 생략 또는 null이면 저장된 선호 스타일 중 허용된 값을 중복 제거하여 균등 가중치로 ML에 전달한다. 선호 스타일도 없으면 스타일 제약을 보내지 않는다. 빈 문자열은 허용하지 않는다. 최상위의 다른 키, 중복 JSON 키, 뒤에 붙은 추가 JSON, 객체가 아닌 본문은 거절한다. 본문 한도는 4096바이트다.
+
+서버는 본인 소유의 `CONFIRMED`·`disp_yn='Y'`·`recommend_yn='Y'` 옷만 후보로 사용한다. 후보 한도는 500개이며 초과 시 일부만 잘라 추천하지 않고 422를 반환한다. 날씨는 서버가 closet-service의 `/api/weather?nx=…&ny=…`로 조회한다. 날씨 실패·비정상 응답은 `forecast` 생략으로 처리하여 추천을 계속 시도한다. 따라서 성공 응답만으로 날씨 반영 성공을 판단할 수 없다.
+
+### 성공 — 200 JSON
+
+아래 값은 설명용 예시이며 실제 ML 결과나 성능 증거가 아니다.
+
+```json
+{
+  "requestId": "123e4567-e89b-42d3-a456-426614174000",
+  "items": [
+    {
+      "id": "42",
+      "name": "흰 티셔츠",
+      "category": "상의",
+      "sub_category": "티셔츠",
+      "color": "화이트",
+      "color_hex": "#FFFFFF",
+      "preview_url": "/api/closet/preview?id=42"
+    }
+  ],
+  "reasons": ["추천 사유 예시"],
+  "remaining": 4,
+  "template": "ML이 반환한 템플릿",
+  "roles": { "42": "이너" },
+  "modelVersion": "ML이 반환한 버전"
+}
+```
+
+- 키는 위처럼 camelCase와 snake_case가 혼용된다. `subCategory`, `previewUrl`로 임의 변환하지 않는다.
+- `requestId`: 저장된 추천 UUID. 선택 요청에 그대로 사용한다.
+- `items`: 선택된 옷 표시 정보. `id`는 문자열로 유지한다. `name`, `sub_category`, `color_hex`는 DB상 null 가능. `preview_url`은 이미지가 없으면 null이며 있으면 상대 경로이므로 closet-service로 라우팅해야 한다. 이미지·분석 원문은 응답에 넣지 않는다.
+- `reasons`: ML 설명 문자열 배열(빈 배열 가능). `template`, `modelVersion`: ML의 비어 있지 않은 문자열. 고정 enum으로 취급하지 않는다.
+- `roles`: 옷 ID → `이너` 또는 `겉`인 객체. 모든 item에 반드시 역할이 있다는 보장은 없다.
+- `remaining`: 이번 성공 저장 후 남은 일일 추천 횟수. 일일 한도 5회, DB 시각 기준 `Asia/Seoul` 자정부터 다음 자정 전까지 계산한다.
+- 날씨·ML 호출 후 저장 트랜잭션에서 회원·선택 옷·한도를 재확인한다. 실패한 추천은 이 서비스의 저장 경로에서 횟수를 소비하지 않는다. 성공 응답을 잃고 POST를 재시도하면 새 추천과 횟수 소비가 발생할 수 있다(멱등 키 미제공).
+
+## 3. 추천 선택
+
+`PUT /api/outfits/{requestId}/selection` · 본문 불필요 · 동일 쿠키·CSRF 헤더 필요.
+
+- 성공: `204 No Content`. JSON 파싱하지 않는다.
+- 본인의 **서울 기준 오늘** 추천만 선택할 수 있다. 타인·과거 날짜·존재하지 않는 UUID는 모두 `404 RECOMMENDATION_NOT_FOUND`다.
+- #108의 선택 저장 계약: 오늘의 기존 선택을 N으로 바꾸고 대상만 Y로 갱신하는 처리, **KST 오늘의 활성 캘린더 및 구성 교체**, **원본 코디 자동 저장**을 하나의 트랜잭션으로 처리한다. 하나라도 실패하면 모두 롤백하며 부분 성공을 반환하지 않는다. 과거 날짜의 선택·캘린더는 변경하지 않는다.
+- 활성 캘린더는 본인·KST 오늘·`disp_yn='Y'`인 기록이다. 없으면 생성하고, 있으면 해당 기록의 옷 구성을 선택한 추천의 구성으로 교체한다.
+- 원본 자동 저장은 `saved_outfits`와 `saved_outfit_items`에 선택한 추천의 `source_request_id`와 옷 구성을 함께 저장한다. 같은 source와 동일한 옷 구성으로 반복 선택하면 원본을 중복 생성하지 않는다. 같은 source라도 구성이 다른 기존 편집본은 덮어쓰거나 삭제하지 않고 보존한다.
+- 이 자동 저장은 이번 선택 요청에 대한 처리다. 과거 선택 이력을 일괄 자동 backfill하는 기능이 아니다.
+- 선택은 추천 횟수를 추가 소비하지 않는다. UUID 경로는 표준 8-4-4-4-12 형태의 16진수(대소문자 허용)여야 한다.
+- 추천 이력·현재 선택·저장 코디·캘린더를 읽는 신규 GET은 #108 작업에서 구현하지 않는다. 선택 해제 API도 없다. 새로고침 후 상태 복원은 별도 계약 확인이 필요하다.
+
+## 4. 오류 계약
+
+컨트롤러에서 처리한 오류 본문은 `{"code":"EMPTY_CLOSET"}` 형태다. FE는 HTTP 상태와 `code`를 함께 분기하고 upstream 응답 원문에 의존하지 않는다.
+
+| HTTP | 실제 코드 | 발생 조건 및 FE 처리 방향 |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | 잘못된 JSON·필드·격자·스타일·UUID 또는 요청 읽기 실패. 입력 수정 |
+| 401 | `AUTH_REQUIRED` | 쿠키 없음·중복·형식 오류, 세션 검증 401, 저장 시 ACTIVE 회원 없음. 로그인 확인 |
+| 403 | `FORBIDDEN` | CSRF 없음·중복·형식 오류 또는 세션 검증 403. 같은 세션의 토큰 재확인 |
+| 404 | `RECOMMENDATION_NOT_FOUND` | 선택 대상이 본인의 오늘 추천이 아님 |
+| 409 | `CLOSET_CHANGED` | ML 처리 중 선택 옷이 추천 가능 상태에서 이탈. 옷장 갱신 후 재시도 |
+| 413 | `REQUEST_TOO_LARGE` | 추천 요청 본문이 4096바이트 초과 |
+| 422 | `EMPTY_CLOSET` | 추천 후보가 없고, 본인 소유 CONFIRMED·표시 Y인 옷도 없음. 옷 등록/확정 안내 |
+| 422 | `NO_ELIGIBLE_ITEMS` | CONFIRMED·표시 Y인 옷은 있지만 추천 Y 후보가 없음. 추천 허용 설정 안내 |
+| 422 | `TOO_MANY_ELIGIBLE_ITEMS` | 추천 후보 500개 초과. 추천 허용 후보 수 조정 |
+| 422 | `NO_COMBINATION` | 유효한 ML 응답의 outfits가 빈 배열. 조합 가능한 옷/스타일 변경 안내 |
+| 429 | `DAILY_LIMIT_REACHED` | 오늘 저장된 추천이 이미 5개. 다음 서울 날짜에 재시도 |
+| 502 | `ML_BAD_RESPONSE` | ML 비정상 상태/JSON/구조·잘못된 옷 ID·중복 ID·크기 초과 또는 통신 실패 등 |
+| 503 | `ML_UNAVAILABLE` | ML URL/키 사용 불가 또는 ML 응답 429/503 |
+| 503 | `DB_UNAVAILABLE` | 컨트롤러가 처리하는 DataAccessException/TransactionException |
+| 503 | `INVALID_CLOSET_DATA` | 후보 ID가 양수가 아니거나 중복 |
+| 503 | `SERVICE_UNAVAILABLE` | 세션 검증 서버 통신 실패·잘못된 응답 등 |
+| 504 | `ML_TIMEOUT` | ML 요청/응답 전체 대기 제한 초과 |
+
+인증 검증을 먼저 하므로 잘못된 본문도 미인증이면 400 대신 401/403 등이 먼저 반환될 수 있다. Content-Type 불일치(예: 415), 메서드 오류 및 프록시 오류는 위 전용 handler 밖에서 발생할 수 있어 동일 `code` JSON을 전제하지 않는다.
+
+## 5. DB 계약 및 반영 주의
+
+근거: `db/closet/schema.sql`, `migrations/005_outfit_recs.sql`, `006_outfit_recs_selected_yn.sql`, `007_saved_outfits_and_calendar.sql`. #108 추가 테이블의 계약은 007을 기준으로 하며 실제 DB 반영 여부는 별도 확인한다.
+
+| 테이블 | 사용 내용 |
+|---|---|
+| `public.user_info` | ACTIVE 회원 확인·동시 요청 직렬화를 위한 행 잠금, `preferred_styles` 읽기 |
+| `public.closet_items` | 본인 추천 후보 조회, 선택된 옷 저장 직전 재확인 및 행 잠금 |
+| `public.outfit_recs` | UUID PK `request_id`, FK `user_id`, nullable `style`, timestamptz `recommended_at`, `selected_yn`(Y/N, 기본 N) |
+| `public.outfit_recs_items` | `request_id`+`closet_item_id` 복합 PK, 각 추천/옷 테이블 FK |
+| `public.saved_outfits` | identity PK `id`, FK `user_id`, nullable FK `source_request_id`, `saved_at`(timestamptz, 기본 now()) |
+| `public.saved_outfit_items` | `saved_outfit_id`+`closet_item_id` 복합 PK, 저장 코디 삭제 CASCADE·옷 삭제 RESTRICT |
+| `public.outfit_calendar` | identity PK `id`, FK `user_id`, `outfit_date`(date), `disp_yn`(Y/N, 기본 Y). 활성 기록에만 `(user_id, outfit_date)` 유니크 인덱스 |
+| `public.outfit_calendar_items` | `calendar_id`+`closet_item_id` 복합 PK, 캘린더 삭제 CASCADE·옷 삭제 RESTRICT |
+
+추천 생성 시에는 추천 ID·회원·요청 스타일·시각·선택 여부와 옷 연결만 저장한다. #108 선택 시에는 위 캘린더 및 원본 저장 코디의 옷 연결도 함께 기록한다. `reasons`, `template`, `roles`, `modelVersion`, 응답 당시 표시 정보·날씨 스냅샷은 저장하지 않는다. `style` 생략 시 적용한 선호 스타일도 별도 스냅샷으로 저장하지 않는다.
+
+신규 DB에만 전체 `schema.sql`을 사용한다. 기존 DB는 실제 구조와 이력을 먼저 확인한다. 005는 추천 두 테이블이 없는 DB용이며, 파일 주석상 dev DB에는 기존 테이블이 있어 구조를 확인하고 006부터 적용하도록 되어 있다. 이는 현 DB 조회 결과가 아니다. 006은 `selected_yn`을 한 번 추가하는 SQL로 반복 실행용이 아니다. 기존 추천은 기본 N이 된다. `spring.sql.init.mode=never`이므로 앱 시작이 migration 실행을 대신하지 않는다.
+
+007은 저장 코디·캘린더 4개 테이블과 활성 캘린더 유니크 인덱스를 추가한다. `IF NOT EXISTS`는 수동 생성된 기존 객체의 정의까지 검증하거나 보정하지 않는다. 적용 전 실제 컬럼·PK·FK·CHECK·부분 유니크 인덱스를 007과 대조하고, 차이가 있으면 별도 정합화 절차를 확인한다. 이 문서 작업에서는 개발 DB 조회·적용을 수행하지 않았다.
+
+일일 단일 선택 및 횟수 제한은 서비스의 회원 행 잠금과 트랜잭션으로 조정한다. `outfit_recs` 자체에 날짜별 한도·하루 단일 선택 유니크 제약은 없다. 007의 활성 캘린더 유니크 인덱스는 이와 별개이며, 원본 코디의 source+구성 중복 방지를 위한 DB 유니크 제약도 없으므로 별도 writer가 있으면 같은 잠금·중복 확인 규칙 준수가 필요하다.
+
+## 6. 설정 및 배포 체크리스트 — 미검증 항목
+
+아래는 실행자가 확인할 목록이며 이 문서 작업에서는 설정 변경·migration·배포·네트워크 호출을 수행하지 않았다. 실제 값이나 비밀키를 문서/FE/Git에 적지 않는다.
+
+- [ ] Java 21 및 현재 Gradle/Spring Boot 구성으로 통합 빌드·관련 테스트를 실행하고 결과 확인.
+- [ ] `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_CA_CERT`를 배포 환경에 공급. 추천 서비스의 기본 DB TLS는 `verify-full`이며 CA 파일 접근·호스트 인증 확인.
+- [ ] `dev-no-ca`는 prod/production이 아닌 조건에서 `sslmode=require`로 바뀌는 개발용 예외다. 운영에 검증 생략 설정을 적용하지 않음.
+- [ ] 실제 DB 테이블·FK·권한·`selected_yn` 및 007 반영 상태를 확인. 수동 생성된 저장 코디·캘린더 객체가 있으면 007의 실제 정의와 대조. 파괴적 schema 재적용 금지.
+- [ ] 선택 갱신·KST 오늘 활성 캘린더/구성 교체·원본 자동 저장의 전체 롤백, 동일 source+구성 반복 시 중복 방지, 편집본 보존, 과거 기록 비변경을 검증.
+- [ ] `CLOSET_API_BASE_URL` 설정. 기본 `http://127.0.0.1:8081`; 다른 컨테이너/서버에서는 loopback이 closet-service가 아님. HTTPS origin 또는 HTTP loopback만 허용하며 경로·사용자정보·쿼리·fragment는 허용하지 않음. 잘못된 값은 생성자에서 실패.
+- [ ] closet-service의 `/api/internal/session/verify` POST가 쿠키와 CSRF를 검증하고 `200 application/json`의 문자열 `id`를 반환하는지 통합 확인. 인증 연결은 3초, 날씨 연결은 5초 제한이며 HTTP redirect를 따라가지 않음.
+- [ ] `ML_API_URL`, `ML_API_KEY`를 서버에 공급. URL에는 클라이언트가 `/v1/outfits/recommend`를 붙이므로 전체 endpoint를 중복 입력하지 않음. HTTPS 또는 HTTP loopback 허용. 단독 `dev` profile에서만 코드의 정확한 사설 HTTP 개발 주소 예외가 있음. 사설 HTTP 주소 전반이 허용되는 것은 아님.
+- [ ] ML 키는 비어 있지 않은 인쇄 가능한 ASCII(공백 제외)여야 하며 `X-API-Key`로 전달. ML 연결 2초, 전체 대기 기본 10초, 응답 64KiB 제한·redirect 미허용 조건에서 실제 연동 확인.
+- [ ] FE 라우팅·쿠키 전달·CSRF 토큰·credential CORS·preview 상대 URL을 실제 브라우저에서 확인. 세션 검증 내부 경로의 외부 노출 정책도 검토.
+- [ ] 정상 추천/선택, 빈 옷장 및 추천 제외 옷장 422, 조합 없음, 당일 5회/6회, 동시 추천·선택, 서울 자정 경계, 세션 만료·CSRF 실패, ML 장애·날씨 fallback·DB 장애를 검증.
+- [ ] 배포 artifact·환경 주입·헬스체크·실제 프록시 경로를 별도 확인. 이 문서는 추천 서비스용 배포 스크립트가 존재하거나 적용됐다고 보장하지 않음.
+
+## 근거 파일
+
+- `recommendation-service/src/main/java/com/clueless/recommendation/controller/OutfitController.java`
+- `recommendation-service/src/main/java/com/clueless/recommendation/service/RecommendationService.java`
+- `recommendation-service/src/main/java/com/clueless/recommendation/service/impl/RecommendationServiceImpl.java`
+- `recommendation-service/src/main/java/com/clueless/recommendation/service/ClosetBridge.java`
+- `recommendation-service/src/main/java/com/clueless/recommendation/mapper/RecommendationMapper.java`
+- `recommendation-service/src/main/java/com/clueless/recommendation/repository/RecommendationRepository.java`
+- `recommendation-service/src/main/java/com/clueless/recommendation/client/OutfitMlClient.java`
+- `recommendation-service/src/main/resources/application.yml`, `build.gradle`
+- `db/closet/schema.sql`, `db/closet/migrations/005_outfit_recs.sql`, `006_outfit_recs_selected_yn.sql`
