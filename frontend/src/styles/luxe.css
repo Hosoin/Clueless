@@ -421,6 +421,24 @@ nav button:nth-child(3)::after{display:none}
 #s-closet .erow{background:var(--paper);border-radius:14px;padding:10px 12px;margin-bottom:8px;border:none}
 #s-closet .erow .ph{border-radius:10px;overflow:hidden}
 
+/* 옷장 여러 벌 선택 삭제 (Closet.tsx 선택 모드, closetBulk.tsx) */
+/* 개수 줄: 왼쪽에 개수, 오른쪽에 [선택] 또는 [전체 선택][취소]. 링크 높이(44px) 때문에 줄이 벌어지지 않게 위 여백을 줄인다 */
+#s-closet .crow{display:flex;align-items:center;gap:4px;min-height:44px;margin-top:4px}  /* 링크가 없을 때(불러오는 중·0벌)도 높이를 지켜 목록이 들썩이지 않게 */
+#s-closet .crow .ccount{flex:1;margin:0}
+#s-closet .crow .link{color:var(--ink)}
+#s-closet .crow .link:disabled{opacity:.4}
+/* 사진 왼쪽 위 체크 동그라미: 안 고르면 흰 테두리 빈 원, 고르면 먹색 원에 흰 체크 */
+.cpick{position:absolute;top:8px;left:8px;width:22px;height:22px;border-radius:50%;border:1.5px solid #fff;background:rgba(17,17,17,.18);display:flex;align-items:center;justify-content:center}
+.cpick.on{background:var(--ink);border-color:var(--ink)}
+.cpick.on::after{content:"";width:9px;height:5px;border-left:2px solid var(--ivory);border-bottom:2px solid var(--ivory);transform:rotate(-45deg) translate(1px,-1px)}
+#s-closet .erow .cpick{top:50%;left:50%;width:20px;height:20px;transform:translate(-50%,-50%)}
+/* 고른 옷: 사진에 먹색 테두리를 둘러 한눈에 보이게 */
+#s-closet .card.picked .ph,#s-closet .erow.picked .ph{box-shadow:inset 0 0 0 2px var(--ink)}
+#s-closet.selecting .ph{cursor:pointer}
+/* 삭제 버튼 줄: 홈의 .hdock3 자리 잡기(하단 탭 바로 위 sticky, 탭이 숨으면 같이 내려옴)를 그대로 쓰고, 버튼은 가로 가득 */
+#s-closet.selecting{padding-bottom:var(--navh)}
+#s-closet .cdock .btn{flex:1;min-width:0;margin:0;height:52px;min-height:52px}
+
 /* ---------- 옷 등록 (Figma v4 3-7 ~ 3-18) ---------- */
 /* 확인 창의 색: 색 네모 + 설명 두 줄, 아래 '색 바꾸기' 버튼과 '사진에서 색 다시 뽑기' 글자 버튼 */
 .scan{align-items:center}
