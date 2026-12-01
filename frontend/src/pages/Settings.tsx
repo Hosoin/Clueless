@@ -10,6 +10,7 @@ import { Back } from '../components/Icons'
 // import { StyleGrid } from '../components/StyleGrid' // 숨김: 좋아하는 스타일 창에서 쓴다
 import { toLogin } from '../nav'
 import { loadTheme, setTheme } from '../theme'
+import { GENDER_LABEL, loadAvatarGender, saveAvatarGender } from '../avatarGender'
 import { S, clearMe, /* euro, setClosetComparison, setDefaultScope, setPreferenceMode, setPreferenceStyles, setRecentDays, */ useApp } from '../store'
 import { /* closeAll, openSheet, */ toast } from '../ui'
 
@@ -41,6 +42,8 @@ export default function Settings() {
   const [loggingOut, setLoggingOut] = useState(false) // 로그아웃 요청 중인지 (버튼 연타 막기)
   // 다크 모드 스위치가 켜져 있는지. 실제 값은 theme.ts가 기기에 저장하고, 이 화면은 스위치 모양만 맞춘다
   const [dark, setDark] = useState(() => loadTheme() === 'dark')
+  // 아바타 성별 (avatarGender.ts). 기기 저장값을 읽어 시작하고, 누르면 바로 저장한다
+  const [gender, setGender] = useState(loadAvatarGender)
   // 홈 화면 앱에서는 setTheme이 페이지를 새로 불러오므로(맨 위 상태 표시줄 색을 맞추려고, theme.ts) 알림을 띄우지 않는다
   const toggleDark = () => {
     const on = !dark
@@ -84,6 +87,13 @@ export default function Settings() {
         <div className="sec"><h3>화면</h3>
           <div className="setrow"><div><p>다크 모드</p><p className="sub2">화면을 어두운 색으로 바꿔요</p></div>
             <button className="sw2" role="switch" aria-checked={dark} aria-label="다크 모드" onClick={toggleDark} /></div>
+        </div>
+        {/* 아바타: 홈의 아바타 보기에 쓸 성별 (12/1). 이 기기에만 저장한다(avatarGender.ts). 안 골랐으면 둘 다 꺼진 채로 보인다 */}
+        <div className="sec"><h3>아바타</h3>
+          <div className="setrow"><p>아바타 성별</p>
+            <div className="chips2" role="radiogroup" aria-label="아바타 성별">{(['female', 'male'] as const).map((g) => (
+              <button key={g} className={gender === g ? 'on' : ''} role="radio" aria-checked={gender === g} onClick={() => { saveAvatarGender(g); setGender(g) }}>{GENDER_LABEL[g]}</button>
+            ))}</div></div>
         </div>
         <div className="sec"><h3>계정</h3>
           {S.loggedIn ? (
