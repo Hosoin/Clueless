@@ -9,6 +9,7 @@
 // - '추천 제외' 탭의 [다시 추천받기]는 상세를 열지 않고 바로 서버에 저장한다 (setClosetExcluded). 저장하면 목록을 다시 불러온다
 // - '선택'을 누르면 여러 벌을 골라 한꺼번에 삭제할 수 있다 (closetBulk.tsx). 고르는 동안 카드를 누르면 상세 대신 선택이 바뀌고,
 //   화면 아래(하단 탭 바로 위)에 [삭제] 버튼이 붙는다
+// - 아바타 성별(avatarGender.ts)이 남자면 종류 칩에서 '원피스'를 뺀다 (12/1 요청, isHiddenForGender). 옷 데이터는 그대로라 원피스가 있으면 '전체'에는 보인다
 import { useCallback, useEffect, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
@@ -22,6 +23,7 @@ import { CATS, COLORS } from '../data/seed'
 import type { Category } from '../data/types'
 import { S, registerTabReset, setClosetColor, setClosetSort, setClosetTab, setClosetView, useApp } from '../store'
 import { toLogin } from '../nav'
+import { isHiddenForGender } from '../avatarGender'
 
 /** 정렬 기준 (S.cSort는 이 순서의 번호). '자주 입은 순'은 입은 횟수가 많은 옷부터 (12/1 추가) */
 const SORTS = ['최근 넣은 순', '오래 안 입은 순', '최근 입은 순', '자주 입은 순', 'AI 추천 많은 순']
@@ -52,7 +54,9 @@ export default function Closet() {
   useApp()
   const nav = useNavigate()
   // 종류 칩: 목록 응답에 종류별 개수가 없어서 개수 없이 5가지 종류를 모두 보여 준다. 덧입기는 서버 종류 그대로 따로 둔다
-  const category = (CATS as readonly string[]).includes(S.cTab) ? (S.cTab as Category) : undefined
+  // 남자면 '원피스' 칩을 뺀다. 전에 '원피스'를 골라 둔 채 성별을 바꿨으면 그 탭은 없는 것으로 보고 '전체'를 보여 준다
+  const cats: readonly Category[] = CATS.filter((c) => !isHiddenForGender(c))
+  const category = (cats as readonly string[]).includes(S.cTab) ? (S.cTab as Category) : undefined
   const color = S.cColor ?? undefined
   const view = S.cView
   /** 목록을 다시 불러오게 하는 숫자. 삭제하거나 '다시 시도'를 누르면 올린다 */
@@ -167,7 +171,7 @@ export default function Closet() {
           <div>
             {/* 종류 칩: 줄이 길면 좌우로 넘긴다 */}
             <div className="scroller ccat" aria-label="종류">
-              {['전체', ...CATS].map((t) => <button key={t} className={`pill ${t === (category ?? '전체') ? 'on' : ''}`} aria-pressed={t === (category ?? '전체')} onClick={() => setClosetTab(t)}>{t}</button>)}
+              {['전체', ...cats].map((t) => <button key={t} className={`pill ${t === (category ?? '전체') ? 'on' : ''}`} aria-pressed={t === (category ?? '전체')} onClick={() => setClosetTab(t)}>{t}</button>)}
             </div>
             <div className="scroller" aria-label="색으로 거르기">
               <button className={`pill ${S.cColor ? '' : 'on'}`} onClick={() => setClosetColor(null)}>모든 색</button>

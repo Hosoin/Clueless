@@ -27,6 +27,7 @@ import { CATS, COLORS, /* MATERIALS, */ SUBS, photo } from '../data/seed'
 import type { Category } from '../data/types'
 import { resizeImage } from '../image'
 import { go, toLogin } from '../nav'
+import { isHiddenForGender } from '../avatarGender'
 import { S, addItems, emit, euro, present, registerModuleReset, resetClosetFilters, useApp } from '../store'
 import { askPermission, closeAll, closeModal, openModal, openSheet, toast } from '../ui'
 
@@ -608,12 +609,14 @@ function Confirm() {
         <>
           <h4>종류</h4>
           {/* 종류를 바꾸면 세부 종류는 그 종류에 맞지 않으므로 비운다 (예: 상의 → 하의면 '셔츠'가 남으면 안 됨) */}
-          <div className="opts">{CATS.filter((c) => !HIDDEN_CATS.includes(c)).map((c) => <button key={c} className={`opt ${b.cat === c ? 'on' : ''}`} onClick={() => { if (b.cat !== c) { b.sub = null; resetName(b) } b.cat = c; emit() }}>{c}</button>)}</div>
+          {/* 아바타 성별이 남자면 '원피스'를 뺀다 (12/1 요청, isHiddenForGender). 단 AI가 이미 원피스로 골라 둔 사진은 고른 값이 보여야 바꿀 수 있어 그대로 둔다 */}
+          <div className="opts">{CATS.filter((c) => !HIDDEN_CATS.includes(c) && (b.cat === c || !isHiddenForGender(c))).map((c) => <button key={c} className={`opt ${b.cat === c ? 'on' : ''}`} onClick={() => { if (b.cat !== c) { b.sub = null; resetName(b) } b.cat = c; emit() }}>{c}</button>)}</div>
           {/* 세부 종류: 고른 종류에 맞는 것만 보여 줌 (SUBS). 같은 상의라도 셔츠·니트·티셔츠는 코디가 달라서 따로 고른다 */}
           {b.cat && (
             <>
               <div className="one-h4"><h4>세부 종류</h4>{!b.sub && <span className="need">세부 종류를 골라 주세요</span>}</div>
-              <div className="opts">{SUBS[b.cat].map((x) => <button key={x} className={`opt ${b.sub === x ? 'on' : ''}`} onClick={() => { if (b.sub !== x) resetName(b); b.sub = x; emit() }}>{x}</button>)}</div>
+              {/* 남자면 블라우스·뷔스티에·스커트·레깅스를 뺀다 (12/1 요청). 종류와 같이, AI가 이미 고른 값은 보이게 남긴다 */}
+              <div className="opts">{SUBS[b.cat].filter((x) => b.sub === x || !isHiddenForGender(x)).map((x) => <button key={x} className={`opt ${b.sub === x ? 'on' : ''}`} onClick={() => { if (b.sub !== x) resetName(b); b.sub = x; emit() }}>{x}</button>)}</div>
             </>
           )}
           {/* Figma v4 3-9: 뽑은(또는 고른) 색과 이름만 보여 주고, 다른 색은 '색 바꾸기'로 18색 표 창을 열어 고른다 (11/27).

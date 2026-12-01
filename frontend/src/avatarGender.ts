@@ -30,3 +30,10 @@ export function saveAvatarGender(g: AvatarGender) {
   memo = g
   try { localStorage.setItem(KEY, g) } catch { /* 저장소를 못 쓰면 이번에 켠 동안만 */ }
 }
+
+/** 아바타 성별이 남자일 때 옷장 종류 칩과 옷 등록의 종류·세부 종류 고르기에서 숨기는 이름 (12/1 요청).
+ *  종류(원피스)와 세부 종류(블라우스·뷔스티에·스커트·레깅스)를 한 목록에 둔다. 옷 데이터는 그대로라 이미 있는 옷은 '전체'에 보인다 */
+const MALE_HIDDEN: readonly string[] = ['원피스', '블라우스', '뷔스티에', '스커트', '레깅스']
+
+/** 지금 성별에서 이 종류·세부 종류 이름을 숨겨야 하는지 */
+export const isHiddenForGender = (name: string) => loadAvatarGender() === 'male' && MALE_HIDDEN.includes(name)
