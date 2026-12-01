@@ -55,7 +55,7 @@ export type Comment = { u: string; t: string; ago: string; likes: number; liked:
 /** 커뮤니티 글 */
 export type Post = {
   id: number
-  user: string // 쓴 사람 아이디 (내 글은 S.me.handle)
+  user: string // 쓴 사람 아이디 (내 글은 내 프로필의 handle, stores/session.ts)
   img: string // 코디 사진 주소
   pos: string // 사진에서 보여 줄 위치 (CSS object-position, 예: '50% 35%')
   min: number // 올린 지 몇 분 됐는지. 커뮤니티 '최신' 정렬에 씀 (화면에는 ago 글자를 보여 줌)

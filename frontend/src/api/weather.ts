@@ -1,4 +1,4 @@
-// 오늘 날씨 불러오기. 위쪽 날씨 칸(Layout.tsx)과 홈의 겹쳐 입기 문구가 쓴다 (값은 store.ts의 S.weather에 넣는다).
+// 오늘 날씨 불러오기. 위쪽 날씨 칸(Layout.tsx)과 홈의 겹쳐 입기 문구가 쓴다 (TanStack Query 훅 queries/weather.ts의 useWeather가 부르고 캐시에 담는다).
 // closet-service의 날씨 API(GET /api/weather?nx={nx}&ny={ny}, 기상청 단기예보)를 부른다. 로그인 없이 부를 수 있다.
 //  - 보내는 값: 기상청 격자(nx, ny). 시/군/구 이름이 아니라 위치 좌표를 바꾼 격자다 (api/region.ts의 toGrid)
 //  - 받는 값: 가장 가까운 시간의 예보 1개(forecasts[0])와 오늘 최저·최고 기온(dailyTemperatures[0])

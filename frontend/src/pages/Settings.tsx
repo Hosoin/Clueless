@@ -11,7 +11,10 @@ import { Back } from '../components/Icons'
 import { toLogin } from '../nav'
 import { loadTheme, setTheme } from '../theme'
 import { GENDER_LABEL, loadAvatarGender, saveAvatarGender } from '../avatarGender'
-import { S, clearMe, /* euro, setClosetComparison, setDefaultScope, setPreferenceMode, setPreferenceStyles, setRecentDays, */ useApp } from '../store'
+import { clearMe } from '../actions'
+// 숨긴 블록을 되살릴 때: euro는 '../rules', setRecentDays·setDefaultScope·setClosetComparison은 '../stores/settings'의 useSettingsStore,
+// setPreferenceMode·setPreferenceStyles는 '../stores/session'의 useSessionStore에서 가져온다
+import { useSessionStore } from '../stores/session'
 import { /* closeAll, openSheet, */ toast } from '../ui'
 
 // 숨김(알림·추천·커뮤니티 블록이 쓰던 것): 되살릴 때 아래 주석을 푼다. 안의 주석은 원래 설명이다
@@ -37,7 +40,7 @@ import { /* closeAll, openSheet, */ toast } from '../ui'
 
 /** 설정 화면 */
 export default function Settings() {
-  useApp()
+  const loggedIn = useSessionStore((s) => s.loggedIn)
   const nav = useNavigate()
   const [loggingOut, setLoggingOut] = useState(false) // 로그아웃 요청 중인지 (버튼 연타 막기)
   // 다크 모드 스위치가 켜져 있는지. 실제 값은 theme.ts가 기기에 저장하고, 이 화면은 스위치 모양만 맞춘다
@@ -96,7 +99,7 @@ export default function Settings() {
             ))}</div></div>
         </div>
         <div className="sec"><h3>계정</h3>
-          {S.loggedIn ? (
+          {loggedIn ? (
             <><div className="setrow"><p>로그인 계정</p><p style={{ fontSize: 13, color: 'var(--soft)' }}>Google</p></div>
               <button className="link" style={{ padding: 0 }} disabled={loggingOut} onClick={async () => {
                 // 요청 중에는 버튼을 막아 연타로 로그아웃 요청이 여러 번 가지 않게 한다

@@ -2,7 +2,8 @@
 // 누르면 옷 크게 보기(lightbox.tsx)가 열린다.
 import type { CSSProperties } from 'react'
 import type { Item } from '../data/types'
-import { byId, hexOf } from '../store'
+import { findItem, hexOf } from '../rules'
+import { useMockStore } from '../stores/mock'
 import { lightbox } from './lightbox'
 
 /** 옷 사진 칸: 사진 + 오른쪽 위 색 동그라미. 누르면 크게 보기 (onClick을 주면 그걸 대신 함) */
@@ -17,7 +18,7 @@ export function Ph({ item, label = '', onClick, style, className = '', as = 'but
     </>
   )
   if (as === 'span') return <span className={`ph ${className}`} style={style}>{inner}</span>
-  const click = onClick === null ? undefined : onClick || (item ? () => lightbox(item) : undefined)
+  const click = onClick === null ? undefined : onClick || (item ? () => lightbox(item.id) : undefined)
   return (
     <button className={`ph ${className}`} style={style} onClick={click} aria-label={item ? `${item.name} 크게 보기` : label}>
       {inner}
@@ -34,5 +35,6 @@ export function PhPair({ items, caption }: { items: Item[]; caption: (it: Item) 
 /** 작은 썸네일 묶음(.thumbs): 코디의 옷 사진을 작게 나란히. 사진이 없거나 지워져서 찾을 수 없는 옷은 빈 칸.
  *  코디 올리기 창, 캘린더의 입을 코디 고르기 창에서 같이 쓴다 (코드 리뷰 27번) */
 export function Thumbs({ ids }: { ids: number[] }) {
-  return <span className="thumbs">{ids.map((id) => { const img = byId(id)?.img; return <span className="ph" key={id}>{img && <img src={img} alt="" />}</span> })}</span>
+  const items = useMockStore((s) => s.items)
+  return <span className="thumbs">{ids.map((id) => { const img = findItem(items, id)?.img; return <span className="ph" key={id}>{img && <img src={img} alt="" />}</span> })}</span>
 }

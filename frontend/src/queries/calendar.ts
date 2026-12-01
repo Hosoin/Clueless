@@ -1,0 +1,62 @@
+// 캘린더·저장한 코디(서버 데이터)를 TanStack Query로 읽고 바꾸는 훅. 요청 함수는 api/calendar.ts 것을 그대로 쓴다.
+// - 쓰기 요청(등록·지우기·저장)은 모두 mutationKey가 ['calendar-write', …]로 시작한다. 그래서 useCalendarBusy 하나로
+//   "지금 캘린더에 쓰는 중인지"를 알고, 그동안 버튼을 막아 두 번 보내지 않는다 (저장 POST는 보낼 때마다 새 코디가 생김)
+// - 쓰기가 성공하면 바뀐 쪽 캐시를 무효화해 다시 받는다 (명세 권장: 바꾼 뒤 그 달·그날·저장 목록을 다시 불러오기)
+// - 실패하면 이유를 알림으로 띄운다. 로그인이 풀린 401은 queries/client.ts가 로그인 화면으로 보낸다
+import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
+import * as cal from '../api/calendar'
+import type { CalendarInput } from '../api/calendar'
+import { errorText } from '../api/error'
+import { toast } from '../ui'
+import { isUnauthorized, queryClient } from './client'
+
+export const calendarKeys = {
+  /** 캘린더 전체 (무효화할 때 이 아래를 모두) */
+  all: ['calendar'] as const,
+  /** 한 달 (YYYY-MM) */
+  month: (month: string) => ['calendar', 'month', month] as const,
+  /** 하루 (YYYY-MM-DD) */
+  day: (date: string) => ['calendar', 'day', date] as const,
+}
+export const savedOutfitKeys = { all: ['saved-outfits'] as const }
+
+/** 한 달 달력 (GET /api/calendar?month=) */
+export const useCalendarMonth = (month: string) => useQuery({ queryKey: calendarKeys.month(month), queryFn: () => cal.getCalendarMonth(month) })
+/** 하루 구성 (GET /api/calendar/{date}). 기록이 없는 날은 data가 null */
+export const useCalendarDay = (date: string) => useQuery({ queryKey: calendarKeys.day(date), queryFn: () => cal.getCalendarDay(date) })
+/** 저장한 코디 목록 (GET /api/saved-outfits). enabled가 false면 부르지 않는다 */
+export const useSavedOutfits = (enabled = true) => useQuery({ queryKey: savedOutfitKeys.all, queryFn: cal.getSavedOutfits, enabled })
+
+/** 캘린더에 쓰는 요청이 하나라도 진행 중인지 (버튼 막기) */
+export const useCalendarBusy = () => useIsMutating({ mutationKey: ['calendar-write'] }) > 0
+
+/** 쓰기 실패 알림. 401은 로그인 화면으로 가므로 알리지 않는다 */
+const notify = (e: unknown) => { if (!isUnauthorized(e)) toast(errorText(e)) }
+/** 바뀐 쪽 캐시를 다시 받게 한다. 기다리지 않는다: 기다리면 다시 받기가 끝날 때까지 알림·창 닫기가 늦어진다 */
+const invalidateCalendar = () => { void queryClient.invalidateQueries({ queryKey: calendarKeys.all }) }
+const invalidateSaved = () => { void queryClient.invalidateQueries({ queryKey: savedOutfitKeys.all }) }
+
+/** 그날 구성을 넣거나 바꾼다 (PUT). 저장한 코디 id 또는 옷 id 목록 */
+export const useSetCalendarDay = () => useMutation({
+  mutationKey: ['calendar-write', 'set-day'],
+  mutationFn: ({ date, input }: { date: string; input: CalendarInput }) => cal.setCalendarDay(date, input),
+  onSuccess: invalidateCalendar, onError: notify,
+})
+/** 그날 기록을 지운다 (DELETE) */
+export const useDeleteCalendarDay = () => useMutation({
+  mutationKey: ['calendar-write', 'delete-day'],
+  mutationFn: (date: string) => cal.deleteCalendarDay(date),
+  onSuccess: invalidateCalendar, onError: notify,
+})
+/** 그날 구성을 새 저장 코디로 만든다 (POST). 보낼 때마다 새 코디가 생긴다 */
+export const useSaveDayAsOutfit = () => useMutation({
+  mutationKey: ['calendar-write', 'save-day'],
+  mutationFn: (date: string) => cal.saveCalendarAsOutfit(date),
+  onSuccess: invalidateSaved, onError: notify,
+})
+/** 저장한 코디를 지운다 (DELETE). 그 코디를 넣어 둔 캘린더 날짜는 그대로 남는다 */
+export const useDeleteSavedOutfit = () => useMutation({
+  mutationKey: ['calendar-write', 'delete-saved'],
+  mutationFn: (savedOutfitId: string) => cal.deleteSavedOutfit(savedOutfitId),
+  onSuccess: invalidateSaved, onError: notify,
+})

@@ -1,24 +1,25 @@
 // 회원 탈퇴: 탈퇴하면 지워지는 내 정보를 보여 주고, 안내를 확인했다고 체크해야 탈퇴하기를 누를 수 있다 (담당: C)
 // - Figma v4 5-7. 설정 → 계정 → 회원 탈퇴에서 들어온다
 // - 백엔드에 탈퇴 API가 아직 없어서, 지금은 '탈퇴하기'를 눌러도 아무것도 지우지 않고 '준비 중이에요' 알림만 띄운다 (11/27 결정).
-//   API가 생기면 여기서 요청을 보내고, 성공하면 clearMe() 뒤 로그인 화면으로 보낸다 (설정의 로그아웃과 같은 흐름)
+//   API가 생기면 여기서 요청을 보내고, 성공하면 clearMe()(actions.ts) 뒤 로그인 화면으로 보낸다 (설정의 로그아웃과 같은 흐름)
+// - 지워지는 정보의 개수는 아직 가짜 옷장(stores/mock.ts)의 값이다. 탈퇴 API를 붙일 때 서버 개수로 바꾼다
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Back } from '../components/Icons'
-import { S, useApp } from '../store'
+import { useMockStore } from '../stores/mock'
 import { toast } from '../ui'
 
 /** 회원 탈퇴 화면 */
 export default function Withdraw() {
-  useApp()
+  const { items, saved, history, plans, posts } = useMockStore()
   const nav = useNavigate()
   const [agreed, setAgreed] = useState(false) // '안내를 모두 확인했어요'를 눌렀는지. 눌러야 탈퇴하기 버튼이 열린다
   // 지워지는 정보: 화면에 개수로 보여 줘서 무엇이 사라지는지 알 수 있게 한다
   const lost: [string, string][] = [
-    ['옷장의 옷과 사진', `${S.items.length}벌`],
-    ['저장한 코디', `${S.saved.length}개`],
-    ['입은 기록 · 입을 계획', `${S.history.length + S.plans.length}일`],
-    ['커뮤니티에 올린 글', `${S.posts.filter((p) => p.mine).length}개`],
+    ['옷장의 옷과 사진', `${items.length}벌`],
+    ['저장한 코디', `${saved.length}개`],
+    ['입은 기록 · 입을 계획', `${history.length + plans.length}일`],
+    ['커뮤니티에 올린 글', `${posts.filter((p) => p.mine).length}개`],
     ['추천 방식 · 좋아하는 스타일', '설정'],
   ]
   return (

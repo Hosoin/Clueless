@@ -1,0 +1,37 @@
+// 코디 추천·선택(서버)을 TanStack Query의 useMutation으로 보내는 훅. 요청 함수는 api/outfits.ts 것을 그대로 쓴다.
+// 추천 받기는 GET이 아니라 '새 추천을 하나 만드는 POST'라서(하루 5회, 보낼 때마다 횟수 소비) 캐시(useQuery)가 아니라 mutation이다.
+// 받은 추천은 홈 저장소(stores/home.ts의 srvRec)에 넣는다. 훅에 둔 onSuccess는 홈 화면을 떠난 뒤에 응답이 와도 실행된다.
+// 실패해도 자동으로 다시 보내지 않는다 (다시 보내면 새 추천·횟수 소비)
+import { useIsMutating, useMutation } from '@tanstack/react-query'
+import { ApiError, errorText } from '../api/error'
+import { recommendOutfit, selectOutfit } from '../api/outfits'
+import type { RecommendLocation, RecommendStyle } from '../api/outfits'
+import { todayDateKey } from '../data/dates'
+import { useHomeStore } from '../stores/home'
+import { toast } from '../ui'
+import { calendarKeys } from './calendar'
+import { isUnauthorized, queryClient } from './client'
+
+/** 추천 받기 (POST /api/outfits/recommend). 429(오늘 5회 다 씀)면 오늘은 추천 버튼을 막는다 */
+export const useRecommend = () => useMutation({
+  mutationKey: ['outfits', 'recommend'],
+  mutationFn: ({ grid, style }: { grid: RecommendLocation; style: RecommendStyle | null }) => recommendOutfit(grid, style),
+  onSuccess: (rec) => useHomeStore.getState().setServerRec(rec),
+  onError: (e) => {
+    if (e instanceof ApiError && e.code === 'DAILY_LIMIT_REACHED') useHomeStore.getState().setRecLimitDay(todayDateKey())
+    if (!isUnauthorized(e)) toast(errorText(e))
+  },
+})
+
+/** 받은 추천을 오늘 코디로 고른다 (PUT /api/outfits/{requestId}/selection). 서버가 오늘 캘린더를 바꾸므로 캘린더 캐시도 다시 받게 한다 */
+export const useSelectOutfit = () => useMutation({
+  mutationKey: ['outfits', 'select'],
+  mutationFn: (requestId: string) => selectOutfit(requestId),
+  onSuccess: (_, requestId) => {
+    useHomeStore.getState().setRecPicked(requestId)
+    void queryClient.invalidateQueries({ queryKey: calendarKeys.all })
+  },
+})
+
+/** 추천 받기·고르기가 진행 중인지 (버튼 연타 막기). 홈을 떠났다 돌아와도 진행 중이면 true */
+export const useOutfitsBusy = () => useIsMutating({ mutationKey: ['outfits'] }) > 0
