@@ -11,6 +11,7 @@ import com.clueless.recommendation.service.RecommendationService.Result;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -64,10 +65,20 @@ class OutfitControllerTest {
     @Test
     void selectionUsesAuthenticatedUserAndRejectsShortUuid() throws Exception {
         when(closet.requireUser(any())).thenReturn(42L);
-        mvc.perform(put("/api/outfits/" + REQUEST_ID + "/selection")).andExpect(status().isNoContent());
+        mvc.perform(put("/api/outfits/" + REQUEST_ID + "/selection"))
+                .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(put("/api/outfits/1-2-3-4-5/selection")).andExpect(status().isBadRequest());
         verify(recommendations).select(42L, REQUEST_ID);
         verifyNoMoreInteractions(recommendations);
+    }
+
+    @Test
+    void failedSelectionWritesReturnOnlyTheDatabaseErrorCode() throws Exception {
+        when(closet.requireUser(any())).thenReturn(42L);
+        doThrow(new DataIntegrityViolationException("internal details")).when(recommendations).select(42L, REQUEST_ID);
+        mvc.perform(put("/api/outfits/" + REQUEST_ID + "/selection"))
+                .andExpect(status().isServiceUnavailable()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("DB_UNAVAILABLE"));
     }
 
     @Test

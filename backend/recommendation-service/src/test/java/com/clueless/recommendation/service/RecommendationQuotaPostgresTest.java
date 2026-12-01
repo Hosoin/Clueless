@@ -50,6 +50,10 @@ class RecommendationQuotaPostgresTest {
             service.select(owner, ids.get(0)); service.select(owner, ids.get(1)); service.select(owner, ids.get(1));
             assertThat(sql.sql("SELECT request_id FROM outfit_recs WHERE user_id=? AND selected_yn='Y'").param(owner).query(UUID.class).list()).containsExactly(ids.get(1));
             assertThatThrownBy(() -> service.select(other, ids.get(1))).isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
+            assertThat(sql.sql("SELECT source_request_id FROM saved_outfits WHERE user_id=?")
+                    .param(owner).query(UUID.class).list()).containsExactlyInAnyOrder(ids.get(0), ids.get(1));
+            assertThat(sql.sql("SELECT count(*) FROM outfit_recs WHERE user_id=?")
+                    .param(owner).query(Integer.class).single()).isEqualTo(5);
         }
     }
 
