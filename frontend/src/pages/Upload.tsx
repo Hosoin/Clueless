@@ -76,10 +76,10 @@ const DEMO_PREDS: Pred[] = [
 // 예시 사진으로 쓸 옷장 옷 id (DEMO_PREDS와 순서가 같음)
 const DEMO_IDS = [4, 7, 10, 12, 5, 6]
 /**
- * 화면에서 잠시 숨긴 종류. 덧입기는 당분간 옷 등록에서 고르지 않는다 (2026-11-26).
+ * 화면에서 잠시 숨길 종류. 덧입기는 2026-11-26에 숨겼다가 다시 보이게 했다 (비어 있음).
  * 다시 보이게 하려면 이 목록에서 빼면 된다. 데이터(CATS)와 다른 화면은 그대로 둔다
  */
-const HIDDEN_CATS: readonly string[] = ['덧입기']
+const HIDDEN_CATS: readonly string[] = []
 /** 지금 올려 둔 사진들. 화면을 나갔다 와도 이어서 정리할 수 있게 모듈 변수로 둔다 */
 let batch: Tile[] = []
 /** 확인 창에서 보고 있는 사진의 순서 (0부터). 창을 닫았다가 '이어서 확인하기'를 누르면 여기서 다시 연다 */
@@ -280,9 +280,9 @@ async function startBatch(files: FileList | Blob[] | null) {
   runAnalysis() // 화면을 나간 뒤에 끝났으면 runAnalysis가 바로 멈추고, 돌아올 때 Upload의 useEffect가 이어서 한다
 }
 
-/** 옷장에 넣을 수 있는지: 분석이 끝났고 종류와 색이 있어야 한다 (세부 종류·재질은 몰라도 넣을 수 있음).
- *  서버가 색을 못 고르면(color null) 사용자가 색을 골라야 넣을 수 있다 */
-const isSet = (b: Tile) => b.status === 'done' && !!b.cat && !!b.color
+/** 옷장에 넣을 수 있는지: 분석이 끝났고 종류·세부 종류·색이 있어야 한다 (재질은 몰라도 넣을 수 있음).
+ *  서버가 색을 못 고르면(color null) 사용자가 색을 골라야 넣을 수 있고, 세부 종류도 비어 있으면 골라야 한다 */
+const isSet = (b: Tile) => b.status === 'done' && !!b.cat && !!b.sub && !!b.color
 
 /** 옷장에 넣는 중인지(서버에 확정 저장을 보내는 중). 넣는 동안은 확인 창의 버튼을 비활성화해서 같은 옷을 두 번 저장하지 않게 한다 (API_CONVENTION 3장).
  *  화면 모듈 변수라서 로그아웃 때 처음 값으로 되돌린다 (registerModuleReset) */
@@ -564,7 +564,7 @@ function Confirm() {
   if (!b) return null // 창이 열린 채 새 묶음을 받거나 옷장에 넣어 batch가 바뀐 경우
   const n = batch.length, last = cur === n - 1, rest = n - cur - 1
   const setCount = batch.filter(isSet).length
-  // 다음으로 갈 수 있는지: 정리가 끝났거나(종류·색 있음) 다시 해야 하는 사진(건너뜀). 마지막 옷에서는 넣을 옷이 한 벌은 있어야 한다
+  // 다음으로 갈 수 있는지: 정리가 끝났거나(종류·세부 종류·색 있음) 다시 해야 하는 사진(건너뜀). 마지막 옷에서는 넣을 옷이 한 벌은 있어야 한다
   const canNext = isSet(b) || needsRedo(b)
   return (
     <>
@@ -609,7 +609,7 @@ function Confirm() {
           {/* 세부 종류: 고른 종류에 맞는 것만 보여 줌 (SUBS). 같은 상의라도 셔츠·니트·티셔츠는 코디가 달라서 따로 고른다 */}
           {b.cat && (
             <>
-              <h4>세부 종류</h4>
+              <div className="one-h4"><h4>세부 종류</h4>{!b.sub && <span className="need">세부 종류를 골라 주세요</span>}</div>
               <div className="opts">{SUBS[b.cat].map((x) => <button key={x} className={`opt ${b.sub === x ? 'on' : ''}`} onClick={() => { if (b.sub !== x) resetName(b); b.sub = x; emit() }}>{x}</button>)}</div>
             </>
           )}
