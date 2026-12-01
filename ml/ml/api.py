@@ -105,6 +105,7 @@ class ColorName(BaseModel):
     prob: float | None  # 색 모델의 확률 (규칙으로 정했으면 None)
     candidates: list[dict]  # 후보 이름과 확률 (규칙 색은 prob=None)
     needs_review: bool  # true면 색을 사용자에게 고르게 한다
+    hex: str | None = None  # 화면 색 견본 "#RRGGBB": 사진에서 대표색에 가장 가까운 실제 색 (없으면 앱 팔레트 색). closet_items.color_hex에 그대로
 
 
 SLEEVES = ("민소매", "반팔", "7부", "긴팔")
