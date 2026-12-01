@@ -22,6 +22,9 @@ spring:
       max-request-size: 11MB
       resolve-lazily: true
 closet:
+  tidy:
+    # 확정된 옷의 AI 정리 사진 작업자 (ML /v1/garments/tidy). 배포 서버 한 곳 이상에서 true
+    enabled: '${TIDY_WORKER_ENABLED:false}'
   security:
     google:
       client-id: '${GOOGLE_CLIENT_ID:}'
