@@ -14,6 +14,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClosetItemRepository {
 
+    private static final String WORN_DATES = """
+            FROM public.outfit_calendar cal
+            JOIN public.outfit_calendar_items link ON link.calendar_id = cal.id
+            WHERE cal.user_id = :userId AND cal.disp_yn = 'Y'
+                AND cal.outfit_date <= CAST(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul' AS date)
+            """;
+
     private final JdbcClient jdbc;
 
     public ClosetItemRepository(JdbcClient jdbc) {
@@ -82,28 +89,57 @@ public class ClosetItemRepository {
 
     public record DraftValues(String category, String color) { }
 
-    public List<ListValues> findList(long userId, String category, List<String> colorLabels, String recommendYn) {
+    public enum ListOrder { NEWEST, RECENTLY_WORN, LEAST_RECENTLY_WORN, MOST_RECOMMENDED }
+
+    public List<ListValues> findList(long userId, String category, List<String> colorLabels, String recommendYn,
+            ListOrder order) {
+        String history = switch (order) {
+            case NEWEST -> "";
+            case RECENTLY_WORN, LEAST_RECENTLY_WORN -> """
+                    LEFT JOIN (
+                        SELECT link.closet_item_id, MAX(cal.outfit_date) AS last_worn
+                        %s
+                        GROUP BY link.closet_item_id
+                    ) worn ON worn.closet_item_id = item.id
+                    """.formatted(WORN_DATES);
+            case MOST_RECOMMENDED -> """
+                    LEFT JOIN (
+                        SELECT link.closet_item_id, COUNT(DISTINCT rec.request_id) AS recommendation_count
+                        FROM public.outfit_recs rec
+                        JOIN public.outfit_recs_items link ON link.request_id = rec.request_id
+                        WHERE rec.user_id = :userId
+                        GROUP BY link.closet_item_id
+                    ) recommendations ON recommendations.closet_item_id = item.id
+                    """;
+        };
         String sql = """
-                SELECT id, name, NULLIF(btrim(image_blob), '') IS NOT NULL AS has_image
-                FROM public.closet_items
-                WHERE user_id = :userId AND status = 'CONFIRMED' AND disp_yn = 'Y'
-                """;
+                SELECT item.id, item.name, NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image
+                FROM public.closet_items item
+                %s
+                WHERE item.user_id = :userId AND item.status = 'CONFIRMED' AND item.disp_yn = 'Y'
+                """.formatted(history);
         var params = new HashMap<String, Object>();
         params.put("userId", userId);
         if (category != null) {
-            sql += " AND category = :category";
+            sql += " AND item.category = :category";
             params.put("category", category);
         }
         if (!colorLabels.isEmpty()) {
             // Match legacy aliases without changing stored colors, swatches, or metadata.
-            sql += " AND btrim(color) IN (:colorLabels)";
+            sql += " AND btrim(item.color) IN (:colorLabels)";
             params.put("colorLabels", colorLabels);
         }
         if (recommendYn != null) {
-            sql += " AND recommend_yn = :recommendYn";
+            sql += " AND item.recommend_yn = :recommendYn";
             params.put("recommendYn", recommendYn);
         }
-        return jdbc.sql(sql + " ORDER BY created_at DESC, id DESC").params(params)
+        String primaryOrder = switch (order) {
+            case NEWEST -> "";
+            case RECENTLY_WORN -> "worn.last_worn DESC NULLS LAST, ";
+            case LEAST_RECENTLY_WORN -> "worn.last_worn ASC NULLS FIRST, ";
+            case MOST_RECOMMENDED -> "COALESCE(recommendations.recommendation_count, 0) DESC, ";
+        };
+        return jdbc.sql(sql + " ORDER BY " + primaryOrder + "item.created_at DESC, item.id DESC").params(params)
                 .query((rs, row) -> new ListValues(rs.getLong("id"), rs.getString("name"), rs.getBoolean("has_image")))
                 .list();
     }
@@ -112,16 +148,20 @@ public class ClosetItemRepository {
 
     public Optional<DetailValues> findDetail(long userId, long itemId) {
         return jdbc.sql("""
-                SELECT id, name, category, subcategory, color, color_hex, styles, tags, memo, recommend_yn,
-                       NULLIF(btrim(image_blob), '') IS NOT NULL AS has_image
-                FROM public.closet_items
-                WHERE user_id = ? AND id = ? AND status = 'CONFIRMED' AND disp_yn = 'Y'
-                """)
-                .params(userId, itemId)
+                SELECT item.id, item.name, item.category, item.subcategory, item.color, item.color_hex,
+                       item.styles, item.tags, item.memo, item.recommend_yn,
+                       NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image,
+                       (SELECT COUNT(DISTINCT cal.outfit_date)
+                        %s
+                            AND link.closet_item_id = item.id) AS wear_count
+                FROM public.closet_items item
+                WHERE item.user_id = :userId AND item.id = :id AND item.status = 'CONFIRMED' AND item.disp_yn = 'Y'
+                """.formatted(WORN_DATES))
+                .param("userId", userId).param("id", itemId)
                 .query((rs, row) -> new DetailValues(rs.getLong("id"), rs.getString("name"), rs.getString("category"),
                         rs.getString("subcategory"), rs.getString("color"), rs.getString("color_hex"),
                         (String[]) rs.getArray("styles").getArray(), (String[]) rs.getArray("tags").getArray(),
-                        rs.getString("memo"), rs.getString("recommend_yn"), rs.getBoolean("has_image")))
+                        rs.getString("memo"), rs.getString("recommend_yn"), rs.getBoolean("has_image"), rs.getLong("wear_count")))
                 .optional();
     }
 
@@ -135,7 +175,7 @@ public class ClosetItemRepository {
     }
 
     public record DetailValues(long id, String name, String category, String subcategory, String color, String colorHex,
-            String[] styles, String[] tags, String memo, String recommendYn, boolean hasImage) { }
+            String[] styles, String[] tags, String memo, String recommendYn, boolean hasImage, long wearCount) { }
 
     public Optional<String> findImageBlob(long userId, long itemId) {
         return jdbc.sql("""

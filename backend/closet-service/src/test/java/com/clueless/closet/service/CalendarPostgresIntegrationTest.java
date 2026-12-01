@@ -2,6 +2,7 @@ package com.clueless.closet.service;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
@@ -43,6 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Opt in only against a disposable loopback database with schema.sql already applied.
@@ -58,6 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CalendarPostgresIntegrationTest {
 
     private static final String CALENDAR = "/api/calendar";
+    private static final String ITEMS = "/api/closet/items";
     private static final String CSRF = "X-CSRF-TOKEN";
     private static final String LEAP_DAY = "2024-02-29";
 
@@ -166,6 +169,118 @@ class CalendarPostgresIntegrationTest {
                   {"id":"%d","name":"셔츠","category":"상의","previewUrl":"/api/closet/preview?id=%d"}
                 ]}
                 """.formatted(date, top, top), JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void closetSortsOwnedVisibleItemsWithoutCombiningWearAndRecommendationHistory() throws Exception {
+        long other = user();
+        long shirt = item(owner, 1, "셔츠", "상의");
+        long tie = item(owner, 2, "니트", "상의");
+        long older = item(owner, 3, "코트", "아우터");
+        long unworn = item(owner, 4, "무기록 셔츠", "상의");
+        long draft = item(owner, 5, "초안", "상의");
+        long hidden = item(owner, 6, "숨김", "상의");
+        long foreign = item(other, 1, "타인 옷", "상의");
+        db.update("UPDATE public.closet_items SET created_at = TIMESTAMPTZ '2024-02-01 00:00:00Z' WHERE id = ?", unworn);
+        db.update("UPDATE public.closet_items SET status = 'DRAFT' WHERE id = ?", draft);
+        db.update("UPDATE public.closet_items SET disp_yn = 'N' WHERE id = ?", hidden);
+        db.update("UPDATE public.closet_items SET recommend_yn = 'N' WHERE id IN (?, ?, ?)", tie, older, unworn);
+        db.update("UPDATE public.closet_items SET color = '화이트' WHERE id = ?", tie);
+
+        calendar(owner, LEAP_DAY, "Y", shirt, tie, foreign);
+        calendar(owner, "2024-02-28", "Y", shirt);
+        calendar(owner, "2024-02-27", "Y", older);
+        calendar(owner, LEAP_DAY, "N", older, unworn);
+        calendar(other, LEAP_DAY, "Y", older, unworn);
+        saved(owner, unworn);
+
+        recommendation(owner, "Y", shirt, tie, older, foreign);
+        recommendation(owner, "N", shirt, tie, older);
+        recommendation(owner, "N", shirt, tie);
+        recommendation(other, "Y", older, unworn);
+        recommendation(other, "N", older);
+
+        assertClosetOrder(get(ITEMS), older, tie, shirt, unworn);
+        assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), tie, shirt, older, unworn);
+        assertClosetOrder(get(ITEMS).param("sort", "least_recently_worn"), unworn, older, tie, shirt);
+        // Shirt has two wear days but ties at three recommendation requests; both beat the newer coat with two.
+        assertClosetOrder(get(ITEMS).param("sort", "most_recommended").param("user_id", Long.toString(other)),
+                tie, shirt, older, unworn);
+        assertClosetOrder(get(ITEMS).param("sort", "most_recommended").param("category", "상의"), tie, shirt, unworn);
+        assertClosetOrder(get(ITEMS).param("sort", "most_recommended").param("color", "블랙"), shirt, older, unworn);
+        assertClosetOrder(get(ITEMS).param("sort", "most_recommended").param("recommend_yn", "N"), tie, older, unworn);
+        assertClosetOrder(get(ITEMS).param("sort", "most_recommended").param("category", "상의")
+                .param("color", "블랙").param("recommend_yn", "N"), unworn);
+        assertWearCount(shirt, 2);
+        assertWearCount(older, 1);
+        assertWearCount(unworn, 0);
+        for (long unavailable : List.of(foreign, hidden, draft)) {
+            mvc.perform(get(ITEMS + "/{id}", unavailable).session(member)).andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void closetWearCutoffUsesSeoulDateInsteadOfTheDatabaseSessionTimeZone() throws Exception {
+        var timestamp = db.queryForObject("SELECT CURRENT_TIMESTAMP", OffsetDateTime.class);
+        var today = timestamp.atZoneSameInstant(ZoneId.of("Asia/Seoul")).toLocalDate();
+        long todayItem = item(owner, 1, "오늘 착용", "상의");
+        long futureItem = item(owner, 2, "미래 계획", "상의");
+        calendar(owner, today.toString(), "Y", todayItem);
+        calendar(owner, today.plusDays(1).toString(), "Y", futureItem);
+
+        // These session zones are 26 hours apart, so at least one has a different date from Seoul.
+        for (String zone : List.of("Etc/GMT+12", "Pacific/Kiritimati")) {
+            db.execute("SET LOCAL TIME ZONE '" + zone + "'");
+            assertWearCount(todayItem, 1);
+            assertWearCount(futureItem, 0);
+            assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), todayItem, futureItem);
+            assertClosetOrder(get(ITEMS).param("sort", "least_recently_worn"), futureItem, todayItem);
+        }
+    }
+
+    @Test
+    void closetWearReflectsSameDayReselectionReplacementAndDeletion() throws Exception {
+        long top = item(owner, 1, "셔츠", "상의");
+        long bottom = item(owner, 2, "바지", "하의");
+        calendar(owner, "2024-02-28", "Y", top);
+        String token = csrf(member);
+        String topOnly = "{\"closetItemIds\":[\"%d\"]}".formatted(top);
+        write(LEAP_DAY, token, topOnly).andExpect(status().isNoContent());
+        write(LEAP_DAY, token, topOnly).andExpect(status().isNoContent());
+        assertWearCount(top, 2);
+        assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), top, bottom);
+
+        write(LEAP_DAY, token, "{\"closetItemIds\":[\"%d\"]}".formatted(bottom)).andExpect(status().isNoContent());
+        assertWearCount(top, 1);
+        assertWearCount(bottom, 1);
+        assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), bottom, top);
+
+        remove(LEAP_DAY, token).andExpect(status().isNoContent());
+        assertWearCount(top, 1);
+        assertWearCount(bottom, 0);
+        assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), top, bottom);
+    }
+
+    private void assertClosetOrder(MockHttpServletRequestBuilder request, long... ids) throws Exception {
+        var result = mvc.perform(request.session(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_count").value(ids.length))
+                .andExpect(jsonPath("$.items.length()").value(ids.length));
+        for (int i = 0; i < ids.length; i++) {
+            result.andExpect(jsonPath("$.items[" + i + "].id").value(Long.toString(ids[i])));
+        }
+    }
+
+    private void assertWearCount(long id, int count) throws Exception {
+        mvc.perform(get(ITEMS + "/{id}", id).session(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.wearCount").isNumber()).andExpect(jsonPath("$.wearCount").value(count));
+    }
+
+    private void recommendation(long user, String selected, long... items) {
+        var requestId = UUID.randomUUID();
+        db.update("INSERT INTO public.outfit_recs (request_id, user_id, selected_yn) VALUES (?, ?, ?)", requestId, user, selected);
+        for (long item : items) {
+            db.update("INSERT INTO public.outfit_recs_items (request_id, closet_item_id) VALUES (?, ?)", requestId, item);
+        }
     }
 
     @Test

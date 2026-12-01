@@ -3,7 +3,7 @@
 **Base URL: `https://api-closet-service.p-e.kr`**
 
 - 상태(공유 기준): main API 구현·배포 공유 완료, `/test` 및 Google OAuth 사용자 로그인 성공 확인. 전체 FE 흐름·실제 ML 연동은 미검증.
-- **추가 계약(미배포 로컬 변경):** 아래 표준 18색 정규화·목록 GET·`recommend_yn` PATCH 확장과 의류 상세 GET·DELETE는 기존 배포 공유 범위와 별개이며, 로컬 계약이다. 원격 DB 적용·배포는 확인되지 않았다. DB 기본값은 `"Y"`이고 기존 DB에는 마이그레이션 `004_closet_item_recommend_yn.sql`이 필요하다.
+- **추가 계약(미배포 로컬 변경):** 아래 표준 18색 정규화, 목록 GET과 정렬, `recommend_yn` PATCH, 의류 상세 GET(`wearCount` 포함)·DELETE는 기존 배포 공유 범위와 별개이며, 로컬 계약이다. 원격 DB 적용·배포는 확인되지 않았다. DB 기본값은 `"Y"`이고 기존 DB에는 마이그레이션 `004_closet_item_recommend_yn.sql`이 필요하다.
 - API 목록·스키마 근거: 기존 공유 본문은 `71902ca`의 `backend/README.md`, `closet-service`의 controllers, `SecurityConfig`, `ClosetDraftService`, `GarmentAnalysisClient`, `ClosetItemService` 및 구현체.
 - `204 No Content` 응답에는 본문이 없으므로 `response.json()`을 호출하지 않는다.
 - 인증: 세션 쿠키 사용 → 로그인 후 `GET /api/auth/me` → 응답 `X-CSRF-TOKEN` 값을 모든 POST/PUT/PATCH/DELETE(로그아웃 포함)의 요청 헤더로 전달. 로그인·재로그인 등 세션 변경 후 `/me`를 다시 호출해 토큰을 갱신한다.
@@ -267,11 +267,14 @@ Cookie: JSESSIONID=<session>
   "tags": ["데일리"],
   "memo": "",
   "recommend_yn": "Y",
-  "preview_url": "/api/closet/preview?id=5000000001"
+  "preview_url": "/api/closet/preview?id=5000000001",
+  "wearCount": 2
 }
 ```
 
 `preview_url`은 이미지 참조가 없으면 JSON `null`, 있으면 `/api/closet/preview?id={id}` 형태의 상대 경로다. 직접 SAS URL이 아니다. FE는 같은 세션 쿠키가 전달되는 오리진/프록시에서 `<img src="...">`로 사용한다. 상세 JSON GET은 이미지 바이트를 포함하지 않으며 `img`가 별도의 GET을 발생시킨다. 이미지 참조가 있어도 실제 Blob이 없으면 이미지 GET은 `404`일 수 있다. 직접 cross-origin CORS 허용은 별도 확인 대상이다.
+
+`wearCount`는 본인의 활성 캘린더에서 **KST 오늘까지** 최종 구성에 해당 옷이 포함된 서로 다른 날짜 수다. 같은 날 다시 선택해도 1회이고, 나중에 그 날짜의 구성에서 빠지거나 날짜 기록을 삭제하면 차감된다. 미래 계획과 날짜 배정 없이 저장한 코디는 제외한다. 착용 기록이 없으면 JSON 숫자 `0`을 반환한다.
 
 없는 대상·타인 소유·숨김(`disp_yn = 'N'`)·DRAFT 등 상태 불일치는 `404`다.
 
@@ -291,9 +294,9 @@ X-CSRF-TOKEN: <csrf-token>
 ### 응답
 `204 No Content`, **본문 없음**(`response.json()` 호출 금지). 없는 대상·타인 소유·숨김·DRAFT 등 상태 불일치와 재삭제는 `404`다. CSRF 누락/불일치는 `403`이다. 직접 cross-origin DELETE 허용은 확인되지 않았으므로 동일 오리진/프록시를 사용한다.
 
-## 11. 옷장 목록 조회
+## 11. 옷장 목록 조회 및 정렬 (미배포 로컬 계약)
 
-**검증 상태:** 로컬 Postman에서 목록 조회 성공. 같은 사용자의 옷 2벌 중 `DRAFT` 1벌이 제외된 것을 확인했다. 개발 서버에는 아직 배포하지 않았다.
+기본 목록 조회와 `DRAFT` 제외는 기존 로컬 Postman에서 확인됐다. 새 정렬은 미배포 계약이며 실제 FE 연결은 별도 작업이다. 정렬과 `wearCount`는 기존 추천·캘린더 테이블을 사용하며 새 마이그레이션은 없다.
 
 ### 요청
 
@@ -304,20 +307,30 @@ X-CSRF-TOKEN: <csrf-token>
 | `category` | 상의, 덧입기, 하의, 아우터, 원피스 | 모든 카테고리 |
 | `color` | FE 18색의 표준 색상명(예: `블랙`). HEX가 아님 | 모든 색 |
 | `recommend_yn` | `Y` 추천 포함, `N` 추천 제외 | 둘 다 포함(내 옷 탭) |
+| `sort` | `recently_worn`, `least_recently_worn`, `most_recommended` | 최근 넣은 순 (`created_at DESC, id DESC`) |
 
 필터는 모두 선택 사항이며 함께 보내면 **AND**로 적용한다. 추천 제외 탭은 `?recommend_yn=N`만 추가한다. ‘전체’는 빈 값을 보내는 것이 아니라 키 자체를 생략한다. 한글 값은 URL 인코딩한다. Postman에서는 Params에 입력하면 된다.
+
+| `sort` | FE 메뉴 | 기준 |
+|---|---|---|
+| 생략 | 최근 넣은 순 | 등록 시각 내림차순, 같은 시각이면 ID 내림차순 |
+| `least_recently_worn` | 오래 안 입은 순 | 마지막 착용일 오름차순, 미착용이 처음 |
+| `recently_worn` | 최근 입은 순 | 마지막 착용일 내림차순, 미착용이 마지막 |
+| `most_recommended` | AI 추천 많은 순 | 본인의 서로 다른 추천 요청에 포함된 횟수 내림차순, 0회가 마지막 |
+
+마지막 착용일은 상세 `wearCount`와 같은 캘린더 조건으로 계산한다. 추천 선택 여부는 포함 횟수에 영향을 주지 않으며 같은 추천 재선택도 횟수를 늘리지 않는다. 모든 동률은 최근 넣은 순으로 처리한다. 정렬은 항목을 제외하지 않으며 30일 제한은 없다. FE의 메뉴 인덱스(`S.cSort`) 대신 위 문자열을 보내고, `자주 입은 순`은 지원하지 않는다.
 
 ### 요청 전문
 
 ```http
-GET /api/closet/items?recommend_yn=N HTTP/1.1
+GET /api/closet/items?recommend_yn=N&sort=most_recommended HTTP/1.1
 Host: localhost:8081
 Cookie: JSESSIONID=<session>
 ```
 
 ### 응답
 
-본인 옷 중 `status='CONFIRMED'`이고 `disp_yn='Y'`인 항목만 `created_at DESC, id DESC` 순서로 반환한다. `DRAFT`와 논리 삭제된 옷은 제외한다. `total_count`는 필터 적용 후 개수다. 카드에는 이미지와 이름만 표시하며, 문자열 `id`는 상세 화면 진입에 사용한다. `preview_url` 키는 항상 포함되며 값은 이미지 참조가 있으면 상대 경로, 없으면 `null`이다. 색상 버튼은 FE 상수로 표시하므로 `color_options`는 반환하지 않는다.
+본인 옷 중 `status='CONFIRMED'`이고 `disp_yn='Y'`인 항목만 지정한 순서로 반환한다. `DRAFT`와 논리 삭제된 옷은 제외한다. `total_count`는 필터 적용 후 개수다. 카드에는 이미지와 이름만 표시하며, 문자열 `id`는 상세 화면 진입에 사용한다. `preview_url` 키는 항상 포함되며 값은 이미지 참조가 있으면 상대 경로, 없으면 `null`이다. 색상 버튼은 FE 상수로 표시하므로 `color_options`는 반환하지 않는다.
 
 ### 응답 전문
 
@@ -330,7 +343,7 @@ Cache-Control: no-store
 ```
 
 - 일치하는 옷이 없으면 `200`과 `{"total_count":0,"items":[]}`. 위 응답은 형식 예시다.
-- `400`: 빈 값(`?category=`), 허용하지 않는 값 또는 같은 필터를 여러 번 전달한 경우.
+- `400`: 빈 값(`?category=` 또는 `?sort=`), 허용하지 않는 값 또는 같은 필터/정렬 파라미터를 여러 번 전달한 경우.
 - `401`: 유효한 로그인 세션 없음. `GET /api/auth/me`로 세션 상태를 확인한다.
 - `503`: DB 조회 또는 트랜잭션 오류. 조회 결과가 비어 있는 `200` 응답과 구분한다.
 
