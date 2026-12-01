@@ -30,6 +30,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class AuthController {
 
     private static final Set<String> STYLES = Set.of("미니멀", "캐주얼", "클래식", "페미닌", "스트리트", "스포티");
+    private static final Set<String> PROFILE_FIELDS = Set.of("nickName", "preferredStyles", "sex");
+    private static final Set<String> SEX_VALUES = Set.of("MALE", "FEMALE");
     private static final int MAX_JSON_BYTES = 64 * 1024;
     // Match JavaScript String.trim(), including NBSP and BOM.
     private static final String JS_SPACE = "[\\p{Zs}\\t-\\r\\u2028\\u2029\\uFEFF]";
@@ -74,8 +76,11 @@ public class AuthController {
                 return result(HttpStatus.CONTENT_TOO_LARGE).build();
             }
             var input = json.readTree(body);
-            if (!input.isObject() || input.isEmpty() || input.propertyNames().stream()
-                    .anyMatch(field -> !field.equals("nickName") && !field.equals("preferredStyles"))) {
+            if (!input.isObject() || !PROFILE_FIELDS.containsAll(input.propertyNames())) {
+                return result(HttpStatus.BAD_REQUEST).build();
+            }
+            var sex = input.get("sex");
+            if (sex == null || !sex.isString() || !SEX_VALUES.contains(sex.stringValue())) {
                 return result(HttpStatus.BAD_REQUEST).build();
             }
             String nickName = null;
@@ -105,7 +110,7 @@ public class AuthController {
                     preferredStyles.add(style.stringValue());
                 }
             }
-            return result(users.updateProfile(principal.userId(), nickName, preferredStyles)
+            return result(users.updateProfile(principal.userId(), nickName, preferredStyles, sex.stringValue())
                     ? HttpStatus.NO_CONTENT : HttpStatus.UNAUTHORIZED).build();
         } catch (JacksonException | IOException ex) {
             return result(HttpStatus.BAD_REQUEST).build();
