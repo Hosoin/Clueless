@@ -357,7 +357,7 @@ class ClosetDraftPostgresTest {
         db.execute(Files.readString(SQL.resolve("migrations/002_drop_closet_items_status_default.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/003_closet_item_color_hex.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/004_closet_item_recommend_yn.sql")));
-        db.execute(Files.readString(SQL.resolve("migrations/005_closet_item_tidy.sql")));
+        db.execute(Files.readString(SQL.resolve("migrations/008_closet_item_tidy.sql")));
         assertStatusRequired(db, owner);
         assertThat(db.queryForMap("""
                 SELECT status, disp_yn, name, memo, meta_json->>'legacy' AS legacy, user_id, color_hex, recommend_yn

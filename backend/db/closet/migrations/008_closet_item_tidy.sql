@@ -1,4 +1,4 @@
--- Apply after 004, before deploying code that writes tidy columns.
+-- Apply after 007 (outfit_recs·saved_outfits·calendar), before deploying code that writes tidy columns.
 -- AI 정리 사진(옷장 화면용·아바타용) 비동기 생성 상태. 확정(confirm) 때 PENDING, 작업자가 RUNNING → DONE/FAILED.
 BEGIN;
 
