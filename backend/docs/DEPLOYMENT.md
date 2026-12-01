@@ -2,6 +2,7 @@
 
 대상은 `closet-service`만이다. 기존 FE(80 포트)·DB·ML·Caddy는 변경하지 않는다.
 최초 설치와 구성·장애 대응은 [상세 가이드](DEPLOYMENT_DETAILS.md)를 참고한다.
+추천 서비스 배포는 별도 [추천 서비스 배포 가이드](RECOMMENDATION_DEPLOYMENT.md)를 따른다.
 
 ## 적용 전제
 
