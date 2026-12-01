@@ -43,6 +43,9 @@ assert shown.mode == "RGB" and shown.getpixel((2, 2)) == tidy.DISPLAY_BG
 assert shown.size == (tidy.CANVAS, tidy.CANVAS) and shown.getpixel((tidy.CANVAS // 2, round(tidy.CANVAS * 0.12))) != tidy.DISPLAY_BG
 assert "{" not in tidy.build_prompt("원피스", version="v1")[0]
 
+# 품질 기준: 유사도 0.75 이상 + 색 차이 25 이하 (12/1 실측: 정상 0.766·색 차이 9 이하, 색 바꿈 63 이상)
+assert tidy.passed(0.766, 9.1) and not tidy.passed(0.85, 63) and not tidy.passed(0.70, 3)
+
 # 설정이 없으면 503 (백엔드는 크롭 그대로 쓰기)
 try:
     tidy.generate(b"x", "p")
@@ -64,6 +67,7 @@ def png(color: str = "navy") -> bytes:
 calls = {}
 tidy.generate = lambda image, prompt: (calls.setdefault("prompt", prompt) and png("beige"), {"input_tokens_details": {"image_tokens": 1500}, "output_tokens": 343})
 tidy.similarity = lambda clf, crop, out: 0.91
+tidy.color_shift = lambda clf, crop, out: 4.0
 tidy.postprocess = lambda clf, png_bytes, category: (Image.new("RGBA", (64, 64)), Image.new("RGB", (64, 64), "beige"), Image.new("RGB", (64, 64), "white"))
 api.app.dependency_overrides[api.get_classifier] = lambda: object()
 client = TestClient(api.app)
@@ -72,7 +76,7 @@ r = client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png
 assert r.status_code == 200, r.text
 j = r.json()
 assert j["passed"] and j["similarity"] == 0.91 and j["description"] == "black long-sleeve knit sweater" and j["prompt_version"] == "v3"
-assert Image.open(io.BytesIO(base64.b64decode(j["avatar_png_base64"]))).mode == "RGBA"
+assert Image.open(io.BytesIO(base64.b64decode(j["avatar_png_base64"]))).mode == "RGBA" and j["color_shift"] == 4.0
 assert Image.open(io.BytesIO(base64.b64decode(j["image_webp_base64"]))).format == "WEBP" and j["cost_usd"] > 0
 assert "knit sweater" in calls["prompt"]
 tidy.similarity = lambda clf, crop, out: 0.5
