@@ -70,13 +70,15 @@ def square_crop(rgb: np.ndarray, mask: np.ndarray) -> Image.Image:
 
 BAR_DARK = 40  # 이보다 어두운 픽셀(RGB 최댓값)을 검은 띠로 본다 (JPEG로 올라와 화면 검정도 0이 아님)
 SCREEN_RATIO = 1.9  # 세로/가로가 이 이상일 때만 화면 캡처로 본다 (휴대폰 화면 약 2.17, 카메라 사진은 16:9 세로도 1.78)
-BAR_SHARE = 0.95  # 한 줄의 이 비율 이상이 어두우면 띠 (상태 표시줄 시계·아이콘, 사진 넘김 점은 5% 미만)
+BAR_SHARE = 0.75  # 한 줄의 이 비율 이상이 어두우면 띠 (상태 표시줄 줄은 시계·아이콘 때문에 80~87%만 어둡다)
+MIN_CONTENT_RUN = 0.02  # 띠가 아닌 줄이 이 비율(최소 8px) 이상 이어져야 사진으로 본다 (가장자리 1px 선·글자 줄은 무시)
 MIN_BAR_TRIM = 0.08  # 가장자리 띠가 이 비율(가로 또는 세로) 이상일 때만 잘라 낸다 (얇은 테두리는 그대로)
 
 
 def trim_screen_bars(image: Image.Image) -> Image.Image:
     """휴대폰 화면 캡처(사진 앱의 검은 위아래 여백·상태 표시줄)에서 가장자리의 검은 띠를 잘라 낸다.
     배경 제거 모델이 검은 화면 전체를 물체로 보고 캡처를 통째로 남기기 때문 (12/1 실사용 캡처 사진 13장).
+    실제 캡처는 맨 윗줄이 밝은 선이거나 상태 표시줄 글자가 줄의 13~20%라, 가장자리부터 연속인 띠만 보면 못 자른다.
     세로로 긴(화면 비율) 이미지에서만, 가장자리에서 안쪽으로 이어지는 띠만 자른다 (fruits 등 일반 사진 2,230장에서 캡처 외 잘림 0).
     shortcut: 검은 띠만 본다. 밝은 화면(라이트 모드) 캡처의 흰 띠는 흰 옷과 구분하기 어려워 그대로 둔다"""
     if image.height / image.width < SCREEN_RATIO:  # 일반 사진의 검은 옷·어두운 배경을 띠로 잘못 자르지 않게
@@ -85,8 +87,16 @@ def trim_screen_bars(image: Image.Image) -> Image.Image:
     rows, cols = dark.mean(axis=1) >= BAR_SHARE, dark.mean(axis=0) >= BAR_SHARE
 
     def span(bar: np.ndarray) -> tuple[int, int]:
-        keep = np.flatnonzero(~bar)
-        return (int(keep[0]), int(keep[-1]) + 1) if len(keep) else (0, len(bar))
+        """사진 영역 = 충분히 긴 '띠 아닌 줄' 구간의 첫 시작 ~ 마지막 끝. 없으면 전체."""
+        need, runs, start = max(8, int(len(bar) * MIN_CONTENT_RUN)), [], None
+        for i, b in enumerate(np.append(bar, True)):
+            if not b and start is None:
+                start = i
+            elif b and start is not None:
+                if i - start >= need:
+                    runs.append((start, i))
+                start = None
+        return (runs[0][0], runs[-1][1]) if runs else (0, len(bar))
 
     (top, bottom), (left, right) = span(rows), span(cols)
     h, w = dark.shape
