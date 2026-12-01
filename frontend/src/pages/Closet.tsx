@@ -61,9 +61,15 @@ export default function Closet() {
   // 지금 조건의 요청 이름. 결과(done)에 이 이름을 같이 저장해 두고, 이름이 같을 때만 그 결과를 쓴다.
   // 이름이 다르면(탭·색을 바꿨거나 다시 불러오는 중) 아직 결과가 없는 것이라 '불러오는 중'이다.
   // effect 안에서 '불러오는 중'으로 상태를 바꾸지 않고 그리는 중에 계산해서, 연달아 다시 그리는 일을 막는다
-  const key = `${view}|${category ?? ''}|${color ?? ''}|${tick}`
-  const [done, setDone] = useState<{ key: string; load: Load } | null>(null)
-  const load: Load = done && done.key === key ? done.load : { kind: 'loading' }
+  // base는 탭·종류·색만 담은 이름이고 key는 거기에 다시 불러오기 횟수(tick)를 더한 것이다.
+  // 삭제·추천 제외 변경 뒤 같은 조건으로 다시 불러올 때(base가 같음)는 '불러오는 중'으로 바꾸지 않고 전에 받은 목록을 그대로 둔다.
+  // 목록을 '불러오는 중' 한 줄로 바꾸면 화면 길이가 확 줄어 스크롤이 맨 위로 튀었다 (12/1). 새 목록이 오면 그때 바꿔 끼운다
+  const base = `${view}|${category ?? ''}|${color ?? ''}`
+  const key = `${base}|${tick}`
+  const [done, setDone] = useState<{ key: string; base: string; load: Load } | null>(null)
+  const load: Load = done && done.key === key ? done.load
+    : done && done.base === base && done.load.kind === 'ok' ? done.load
+    : { kind: 'loading' }
   /** 여러 벌 선택 모드인지, 고른 옷의 id. 목록이 바뀌어도(탭·색 변경) id는 그대로 두고, 지금 보이는 옷 중에 고른 것만 쓴다(picked) */
   const [selecting, setSelecting] = useState(false)
   const [sel, setSel] = useState<ReadonlySet<string>>(new Set())
@@ -74,16 +80,16 @@ export default function Closet() {
     // 빠르게 탭을 옮기면 먼저 보낸 요청의 응답이 나중에 도착할 수 있다. 그 결과가 새 목록을 덮지 않게 isStale로 버린다
     let isStale = false
     itemsApi.getItems(filter).then(
-      (list) => { if (!isStale) setDone({ key, load: { kind: 'ok', list } }) },
+      (list) => { if (!isStale) setDone({ key, base, load: { kind: 'ok', list } }) },
       (e) => {
         if (isStale) return
-        setDone({ key, load: { kind: 'error', message: errorText(e) } })
+        setDone({ key, base, load: { kind: 'error', message: errorText(e) } })
         // 로그인이 풀렸으면(401) 세션이 끝난 것이라 로그인 화면으로 보낸다. 끝나면 옷장으로 돌아온다 (API_CONVENTION 3장)
         if (e instanceof ApiError && e.status === 401) toLogin('/closet')
       },
     )
     return () => { isStale = true }
-  }, [key, view, category, color])
+  }, [key, base, view, category, color])
 
   /** 서버 목록에는 없는 색 이름이 올 일은 없다(서버가 18색으로 맞춤). 칩은 앱의 18색을 전부 보여 준다 (11/27) */
   const colors = Object.keys(COLORS)
