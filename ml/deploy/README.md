@@ -1,3 +1,18 @@
+# ML 배포
+
+## 지금 쓰는 방식: VM docker compose + 자동 배포
+
+- VM `~/clueless-ml/`: `docker-compose.yml`(이미지 `clueless-ml:latest`, 172.16.0.4:8000), `.env`(키, 값 비공개), `Clueless/`(저장소, 가중치는 `ml/weights`에 따로 복사)
+- **자동 배포** [`auto_deploy.sh`](auto_deploy.sh): azureuser cron이 5분마다 실행.
+  main에 `ml/` 변경이 머지되고 GitHub CI(`ml-tests`)가 통과하면 다시 빌드·재시작합니다. 3분 안에 `/ready`가 200이 아니면 바로 전 이미지로 되돌립니다.
+  VM이 GitHub에서 가져가는 방식이라 SSH 포트·Azure 자격 증명·GitHub 비밀값이 필요 없습니다. 기록은 `~/clueless-ml/deploy.log`.
+  ```
+  */5 * * * * /home/azureuser/clueless-ml/Clueless/ml/deploy/auto_deploy.sh >> /home/azureuser/clueless-ml/deploy.log 2>&1
+  ```
+- CI가 실패했거나 배포가 실패한 커밋은 다시 시도하지 않습니다 (`.auto_deploy_skip`). 고친 커밋을 머지하면 다시 배포됩니다.
+
+---
+
 # ML API를 Azure VM에 올리기 (Docker 없이, 예비용)
 
 > **예비용입니다.** 11/25 팀 결정으로 백엔드·DB·ML을 docker compose로 함께 올립니다 ([`docs/ml-api/README.md`](../../docs/ml-api/README.md) 5절). 도커를 쓸 수 없을 때만 이 방법을 씁니다.
