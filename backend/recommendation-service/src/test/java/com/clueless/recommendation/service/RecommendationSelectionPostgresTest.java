@@ -3,6 +3,7 @@ package com.clueless.recommendation.service;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -46,53 +47,46 @@ class RecommendationSelectionPostgresTest {
     }, new RecommendationMapper(new JsonMapper()), ml, new DataSourceTransactionManager(ds));
 
     @Test
-    void selectsLegacyRowReplacesOnlyActiveTodayAndReusesTheExactOriginalOnly() {
+    void selectsLegacyRowReplacesOnlyActiveTodayAndLeavesSavedOutfitsUnchanged() {
         long owner = user(), other = user();
-        long top = item(owner), bottom = item(owner), coat = item(owner);
+        long top = item(owner), bottom = item(owner), coat = item(owner), otherItem = item(other);
         var a = recommendation(owner, TODAY.start(), "Y", bottom, top);
         var b = recommendation(owner, TODAY.now(), "N", coat, bottom);
         var yesterday = recommendation(owner, TODAY.start().minusSeconds(1), "Y", coat);
         long pastCalendar = calendar(owner, YESTERDAY, "Y", coat);
         long hiddenCalendar = calendar(owner, KST_DATE, "N", coat);
-        long otherCalendar = calendar(other, KST_DATE, "Y");
-        long editedSubset = saved(owner, a, top);
-        long editedSuperset = saved(owner, a, top, bottom, coat);
-        long otherSource = saved(owner, b, top, bottom);
-        long otherOwner = saved(other, a, top, bottom);
+        long otherCalendar = calendar(other, KST_DATE, "Y", otherItem);
+        saved(owner, top);
+        saved(owner, top, bottom, coat);
+        saved(owner, top, bottom);
+        saved(owner, coat);
+        saved(other, otherItem);
+        var existing = savedOutfits(owner);
+        var otherExisting = savedOutfits(other);
         sql.sql("UPDATE closet_items SET disp_yn='N' WHERE id=?").param(top).update();
         sql.sql("UPDATE closet_items SET recommend_yn='N' WHERE id=?").param(bottom).update();
 
         service.select(owner, a);
         long active = activeCalendar(owner);
-        long originalA = savedIds(owner, a).stream().filter(id -> id != editedSubset && id != editedSuperset)
-                .findFirst().orElseThrow();
-        assertThat(calendarItems(active)).containsExactlyInAnyOrder(top, bottom);
-        assertThat(savedItems(originalA)).containsExactlyInAnyOrder(top, bottom);
-
-        service.select(owner, b);
-        assertThat(selectedToday(owner)).containsExactly(b);
-        assertThat(activeCalendar(owner)).isEqualTo(active);
-        assertThat(calendarItems(active)).containsExactlyInAnyOrder(bottom, coat);
-        long originalB = savedIds(owner, b).stream().filter(id -> id != otherSource).findFirst().orElseThrow();
-        assertThat(savedItems(originalB)).containsExactlyInAnyOrder(bottom, coat);
-
-        service.select(owner, a);
-        service.select(owner, a);
         assertThat(selectedToday(owner)).containsExactly(a);
-        assertThat(activeCalendar(owner)).isEqualTo(active);
         assertThat(calendarItems(active)).containsExactlyInAnyOrder(top, bottom);
-        assertThat(savedIds(owner, a)).containsExactlyInAnyOrder(originalA, editedSubset, editedSuperset);
-        assertThat(savedIds(owner, b)).containsExactlyInAnyOrder(originalB, otherSource);
-        assertThat(savedIds(other, a)).containsExactly(otherOwner);
-        assertThat(savedItems(editedSubset)).containsExactly(top);
-        assertThat(savedItems(editedSuperset)).containsExactlyInAnyOrder(top, bottom, coat);
-        assertThat(savedItems(otherSource)).containsExactlyInAnyOrder(top, bottom);
-        assertThat(savedItems(otherOwner)).containsExactlyInAnyOrder(top, bottom);
+        assertThat(savedOutfits(owner)).isEqualTo(existing);
+
+        for (var selection : List.of(b, a, a)) {
+            service.select(owner, selection);
+            assertThat(selectedToday(owner)).containsExactly(selection);
+            assertThat(activeCalendar(owner)).isEqualTo(active);
+            assertThat(calendarItems(active)).containsExactlyInAnyOrderElementsOf(
+                    selection.equals(a) ? List.of(top, bottom) : List.of(bottom, coat));
+            assertThat(savedOutfits(owner)).isEqualTo(existing);
+        }
+        assertThat(savedOutfits(other)).isEqualTo(otherExisting);
         assertThat(sql.sql("SELECT selected_yn FROM outfit_recs WHERE request_id=?").param(yesterday)
                 .query(String.class).single()).isEqualTo("Y");
         assertThat(calendarItems(pastCalendar)).containsExactly(coat);
         assertThat(calendarItems(hiddenCalendar)).containsExactly(coat);
-        assertThat(calendarItems(otherCalendar)).isEmpty();
+        assertThat(activeCalendar(other)).isEqualTo(otherCalendar);
+        assertThat(calendarItems(otherCalendar)).containsExactly(otherItem);
         assertThat(sql.sql("SELECT id FROM outfit_calendar WHERE user_id=?").param(owner).query(Long.class).list())
                 .containsExactlyInAnyOrder(active, pastCalendar, hiddenCalendar);
         verifyNoInteractions(ml);
@@ -121,12 +115,12 @@ class RecommendationSelectionPostgresTest {
         assertThat(selectedToday(other)).isEmpty();
         assertThat(sql.sql("SELECT id FROM outfit_calendar WHERE user_id IN (?, ?)")
                 .params(owner, other).query(Long.class).list()).isEmpty();
-        assertThat(sql.sql("SELECT id FROM saved_outfits WHERE user_id IN (?, ?)")
-                .params(owner, other).query(Long.class).list()).isEmpty();
+        assertThat(savedOutfits(owner)).isEmpty();
+        assertThat(savedOutfits(other)).isEmpty();
     }
 
     @Test
-    void rollsBackSelectionAndCalendarReplacementWhenSavingOriginalFails() {
+    void rollsBackSelectionAndCalendarReplacementWhenCalendarItemWriteFails() {
         long owner = user();
         long first = item(owner), rejected = item(owner);
         var a = recommendation(owner, TODAY.now(), "N", first);
@@ -134,22 +128,22 @@ class RecommendationSelectionPostgresTest {
         service.select(owner, a);
         long active = activeCalendar(owner);
         String constraint = "reject_selection_item_" + rejected;
-        sql.sql("ALTER TABLE saved_outfit_items ADD CONSTRAINT " + constraint
+        sql.sql("ALTER TABLE outfit_calendar_items ADD CONSTRAINT " + constraint
                 + " CHECK (closet_item_id <> " + rejected + ")").update();
         try {
             assertThatThrownBy(() -> service.select(owner, b))
                     .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining(constraint);
         } finally {
-            sql.sql("ALTER TABLE saved_outfit_items DROP CONSTRAINT " + constraint).update();
+            sql.sql("ALTER TABLE outfit_calendar_items DROP CONSTRAINT " + constraint).update();
         }
         assertThat(selectedToday(owner)).containsExactly(a);
         assertThat(activeCalendar(owner)).isEqualTo(active);
         assertThat(calendarItems(active)).containsExactly(first);
-        assertThat(savedIds(owner, b)).isEmpty();
+        assertThat(savedOutfits(owner)).isEmpty();
     }
 
     @Test
-    void simultaneousSelectionsDoNotDuplicateOriginalsOrSplitTheActiveCalendar() throws Exception {
+    void simultaneousSelectionsDoNotCreateSavedOutfitsOrSplitTheActiveCalendar() throws Exception {
         long owner = user();
         long top = item(owner), bottom = item(owner), coat = item(owner);
         var a = recommendation(owner, TODAY.now(), "N", top, bottom);
@@ -169,10 +163,7 @@ class RecommendationSelectionPostgresTest {
         assertThat(selected).hasSize(1);
         assertThat(calendarItems(activeCalendar(owner))).containsExactlyInAnyOrderElementsOf(
                 selected.contains(a) ? List.of(top, bottom) : List.of(bottom, coat));
-        assertThat(savedItems(savedIds(owner, a).getFirst())).containsExactlyInAnyOrder(top, bottom);
-        assertThat(savedItems(savedIds(owner, b).getFirst())).containsExactlyInAnyOrder(bottom, coat);
-        assertThat(savedIds(owner, a)).hasSize(1);
-        assertThat(savedIds(owner, b)).hasSize(1);
+        assertThat(savedOutfits(owner)).isEmpty();
     }
 
     private long user() {
@@ -204,13 +195,12 @@ class RecommendationSelectionPostgresTest {
         return id;
     }
 
-    private long saved(long owner, UUID source, long... items) {
-        long id = sql.sql("INSERT INTO saved_outfits(user_id,source_request_id) VALUES (?,?) RETURNING id")
-                .params(owner, source).query(Long.class).single();
+    private void saved(long owner, long... items) {
+        long id = sql.sql("INSERT INTO saved_outfits(user_id) VALUES (?) RETURNING id")
+                .param(owner).query(Long.class).single();
         for (long item : items) {
             sql.sql("INSERT INTO saved_outfit_items(saved_outfit_id,closet_item_id) VALUES (?,?)").params(id, item).update();
         }
-        return id;
     }
 
     private List<UUID> selectedToday(long owner) {
@@ -227,12 +217,11 @@ class RecommendationSelectionPostgresTest {
         return sql.sql("SELECT closet_item_id FROM outfit_calendar_items WHERE calendar_id=?").param(id).query(Long.class).list();
     }
 
-    private List<Long> savedIds(long owner, UUID source) {
-        return sql.sql("SELECT id FROM saved_outfits WHERE user_id=? AND source_request_id=?")
-                .params(owner, source).query(Long.class).list();
-    }
-
-    private List<Long> savedItems(long id) {
-        return sql.sql("SELECT closet_item_id FROM saved_outfit_items WHERE saved_outfit_id=?").param(id).query(Long.class).list();
+    private List<Map<String, Object>> savedOutfits(long owner) {
+        return sql.sql("""
+                SELECT s.id, s.saved_at, i.closet_item_id
+                FROM saved_outfits s LEFT JOIN saved_outfit_items i ON i.saved_outfit_id = s.id
+                WHERE s.user_id = ? ORDER BY s.id, i.closet_item_id
+                """).param(owner).query().listOfRows();
     }
 }
