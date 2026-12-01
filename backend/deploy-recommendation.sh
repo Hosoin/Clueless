@@ -17,17 +17,15 @@ case "$image" in
         ;;
 esac
 
-for file in compose.closet.yaml compose.closet-https.yaml compose.recommendation.yaml; do
-    [ -f "$file" ] || fail "Required Compose file not found: $file"
-done
+[ -f compose.recommendation.yaml ] || fail 'Required Compose file not found: compose.recommendation.yaml'
+docker network inspect clueless-closet-dev_default >/dev/null 2>&1 ||
+    fail 'Shared Docker network clueless-closet-dev_default is unavailable.'
 
 docker image inspect "$image" >/dev/null 2>&1 ||
     fail 'Target image is not available locally (or Docker is unavailable).'
 
 compose() {
     docker compose -p clueless-closet-dev \
-        -f compose.closet.yaml \
-        -f compose.closet-https.yaml \
         -f compose.recommendation.yaml \
         "$@"
 }
@@ -41,7 +39,7 @@ trap 'exit 1' HUP INT TERM
 
 printf 'services:\n  recommendation-service:\n    image: "%s"\n' "$image" > "$candidate"
 
-compose -f "$candidate" config --quiet ||
+compose -f "$candidate" config --quiet >/dev/null 2>&1 ||
     fail 'Compose validation failed; existing override and containers were not changed.'
 
 container=$(compose -f "$candidate" ps --status running -q recommendation-service) ||
@@ -56,6 +54,8 @@ if [ -n "$container" ]; then
         fail 'Cannot preserve the running image; deployment stopped.'
 
     printf 'Rollback image preserved: %s\n' "$rollback"
+else
+    printf '%s\n' 'No running recommendation-service container to preserve (first deployment).'
 fi
 
 mv -f "$candidate" "$override"
@@ -63,4 +63,4 @@ mv -f "$candidate" "$override"
 compose -f "$override" up -d --no-deps --force-recreate --no-build --pull never recommendation-service ||
     fail 'Compose up failed. The new override remains; retry or deploy the rollback image.'
 
-printf 'Recommendation deployment completed. Verify its local /test endpoint.\n'
+printf '%s\n' 'Recommendation deployment completed. Verify /test from the Compose network.'

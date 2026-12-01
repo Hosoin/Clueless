@@ -4,6 +4,8 @@ Java 21 JDK와 Gradle Wrapper를 사용하는 두 개의 Spring Boot 하위 프�
 
 **팀원용 문서:** [백엔드 로컬 실행 가이드](docs/LOCAL_SETUP.md) · [로그인·내 정보·로그아웃 API 명세](docs/AUTH_API.md)
 
+개발 VM의 추천 서비스 최초 배포·단독 재배포·롤백은 [추천 서비스 배포 가이드](docs/RECOMMENDATION_DEPLOYMENT.md)를 참고하세요. 기존 옷장 서비스 배포 절차와는 별도로 동작합니다.
+
 ## 서비스와 책임
 
 | 하위 프로젝트 | 책임 범위 | 로컬 포트 |
@@ -119,6 +121,13 @@ curl -i http://localhost:8082/test
 - `AZURE_STORAGE_CONNECTION_STRING`은 Blob 조회와 분석 미리보기용 SAS 발급에 사용합니다. SAS 발급에는 계정 키 인증이 필요합니다. `BLOB_DRAFTS_CONTAINER`는 ML이 쓰는 `closet-drafts` 컨테이너와 일치해야 하고, `BLOB_CONTAINER_NAME`은 기존 등록 의류 이미지의 컨테이너 설정입니다. 분석과 ML 크롭 프리뷰에는 후자 설정이 필요하지 않습니다.
 - 새 DB에는 [`db/closet/schema.sql`](db/closet/schema.sql)을 적용합니다. 기존 DB에는 [`001` → `002` → `003` → `004` 마이그레이션](db/closet/migrations)을 배포 전에 수동으로 한 번씩 적용합니다. 기존 등록 행은 `CONFIRMED`/`Y`로 보존되고, `002`부터 모든 신규 INSERT는 `status`를 명시해야 합니다. Spring은 SQL을 자동 적용하지 않습니다.
 - **배포 전 확인:** 비재촬영 응답에는 ML이 업로드한 `crop_blob` 키가 필요합니다(`closet-drafts/<UUID>.webp`). 현재 `main`의 base64 PNG만 반환하는 ML로는 비재촬영 분석이 `502`로 끝납니다. 또한 confirm은 DB 상태만 변경합니다. Blob 복사·이동은 하지 않으므로 원본 컨테이너의 수명 정책이 Blob을 삭제하면 확정된 의류의 미리보기도 사라집니다. Blob 호환 ML과 확정 Blob 보존 방안을 별도로 확인하세요.
+
+## 저장 코디 스키마 전환 (미배포 로컬 계약)
+
+- 신규 설치는 최신 [`schema.sql`](db/closet/schema.sql)을 사용합니다. 기존 DB는 007 적용 상태를 확인한 뒤에만 [`008_saved_outfit_id.sql`](db/closet/migrations/008_saved_outfit_id.sql)을 적용합니다. 008은 **empty-only**이며 저장 코디/구성 데이터가 있으면 중단합니다. 임의 삭제로 통과시키지 마세요.
+- `saved_outfits.id`는 내부 PK, 별도 자동 생성 UNIQUE bigint `outfit_id`는 외부 `savedOutfitId` 문자열입니다. `saved_outfit_items.saved_outfit_id`는 `outfit_id`를 참조하며 `source_request_id`는 제거됩니다. 목록은 `saved_at DESC, outfit_id DESC` 순입니다.
+- 신구 앱/DB는 호환되지 않습니다. 쓰기 중단 → 백업·카탈로그·적용 롤/앱 롤·시퀀스 권한 확인 → 008과 신규 앱 전환·검증 → 클라이언트 ID 캐시 무효화·목록 재조회 → 쓰기 재개 순서로 진행합니다. 이전 앱만 단독 롤백하지 마세요.
+- 상세 중단·복구 조건은 [DB 전환 절차](docs/OUTFIT_API.md#5-db-계약-및-반영-주의)를 따릅니다. 원격 DB 적용·배포 완료를 의미하지 않습니다.
 
 ## 의류 분석
 
