@@ -143,5 +143,20 @@ full = np.ones((100, 100), bool)
 assert {"가장자리에 걸림", "화면을 꽉 채움"} <= set(judge({**metrics(full), "worn": -0.03}))
 assert judge({**metrics(solid), "worn": 0.02}) == ["사람이 입음"]
 
+# 휴대폰 화면 캡처: 위아래 검은 띠(상태 표시줄·사진 넘김 점 포함)는 잘라 내고, 일반 사진의 검은 배경·옷은 그대로
+from PIL import Image as _Image  # noqa: E402
+
+from ml.background import trim_screen_bars  # noqa: E402
+
+shot = np.full((932, 432, 3), 12, np.uint8)  # JPEG라 검정이 0이 아님
+shot[20:28, 30:45] = 255  # 상태 표시줄 시계 (한 줄의 5% 미만)
+shot[200:700] = 180  # 가운데 사진
+shot[880:884, 200:212] = 255  # 사진 넘김 점
+assert trim_screen_bars(_Image.fromarray(shot)).size == (432, 500)
+dark_photo = np.full((620, 620, 3), 10, np.uint8)
+dark_photo[100:500, 200:400] = 30  # 검은 배경의 검은 바지 (정사각 사진은 캡처로 보지 않음)
+assert trim_screen_bars(_Image.fromarray(dark_photo)).size == (620, 620)
+assert trim_screen_bars(_Image.fromarray(np.full((932, 432, 3), 200, np.uint8))).size == (432, 932)  # 띠 없는 세로 이미지
+
 print("ok")
 
