@@ -10,6 +10,10 @@ import { toLogin } from '../nav'
 import { deleteItem, emit, hexOf, iga, setExcluded, setMemo, setName, worn } from '../store'
 import { O, closeAll, openModal, toast } from '../ui'
 
+/** 추천 제외를 바꾼 뒤 알림 문구. 앱 안 옷(lightbox)과 서버 옷(setClosetExcluded)이 같은 문구를 쓴다 */
+const EXCLUDED_TOAST = '이 옷은 추천에 넣지 않을게요. 옷장의 추천 제외에서 되돌릴 수 있어요'
+const INCLUDED_TOAST = '다시 추천에 넣을게요'
+
 /** 사진 크게 보기 */
 export function lightbox(it: Item) {
   openModal(() => (
@@ -33,7 +37,7 @@ export function lightbox(it: Item) {
       <div className="row2">
         <button className="btn" onClick={() => {
           setExcluded(it, !it.ex); closeAll()
-          toast(it.ex ? '이 옷은 추천에 넣지 않을게요. 옷장의 추천 제외에서 되돌릴 수 있어요' : '다시 추천에 넣을게요')
+          toast(it.ex ? EXCLUDED_TOAST : INCLUDED_TOAST)
         }}>{it.ex ? '다시 추천받기' : '추천에서 빼기'}</button>
         <button className="btn solid" onClick={closeAll}>닫기</button>
       </div>
@@ -110,7 +114,7 @@ function confirmDelete(it: Item) {
  * - 그 사이 사용자가 창을 닫았거나 다른 창으로 바뀌었으면(O.modal이 달라짐) 결과를 버린다. 안 그러면 닫은 창이 갑자기 다시 열린다
  * - 불러오지 못하면 창을 닫고 알림을 띄운다. 로그인이 풀렸으면(401) 알림 대신 로그인 화면으로 보낸다.
  *   404(이미 없는 옷)면 옷장 목록도 다시 불러오도록 onChanged를 부른다
- * - onChanged: 이 옷이 옷장에서 바뀌었을 때(삭제 성공, 이미 없는 옷, 이름·메모 변경) 부른다. 옷장 화면이 목록을 다시 불러온다
+ * - onChanged: 이 옷이 옷장에서 바뀌었을 때(삭제 성공, 이미 없는 옷, 이름·메모 변경, 추천 제외 변경) 부른다. 옷장 화면이 목록을 다시 불러온다
  */
 export function openClosetItem(item: ClosetListItem, onChanged: () => void) {
   const loading = () => <span className="spin-ring" role="status" aria-label={`${item.name ?? '옷'} 정보를 불러오는 중`} />
@@ -138,7 +142,7 @@ function goLoginIf401(e: unknown): boolean {
 const closetName = (d: ClosetDetail) => d.name ?? ''
 
 /** 서버 옷 상세 창. 앱 안 옷(lightbox)과 달리 입은 기록·AI 추천 횟수가 없어서 서버가 주는 값만 보여 준다.
- *  추천 제외를 바꾸는 API는 아직 연결하지 않아서 '추천에서 빼기' 버튼은 두지 않는다.
+ *  아래 버튼 줄은 앱 안 옷 창과 같다: [추천에서 빼기]·[다시 추천받기](setClosetExcluded, 서버에 저장) + [닫기].
  *  cls: 링(openClosetItem)에서 바로 넘어올 때는 'lb from-wait'로, 링 자리에서 창이 늘어나 보이지 않고 새로 떠오르게 한다 */
 function showClosetDetail(d: ClosetDetail, onChanged: () => void, cls = 'lb') {
   // 칩 색: 옷의 색 코드 → 없으면 색 이름의 대표 색 → 없으면 선 색
@@ -161,10 +165,43 @@ function showClosetDetail(d: ClosetDetail, onChanged: () => void, cls = 'lb') {
         {d.tags.length > 0 && <><dt>태그</dt><dd>{d.tags.join(', ')}</dd></>}
         <dt>AI 추천</dt><dd>{d.isExcluded ? '추천에서 뺀 옷' : '추천에 포함'}</dd>
       </dl>
-      <button className="btn solid full" onClick={closeAll}>닫기</button>
+      <div className="row2">
+        <button className="btn" disabled={isClosetExcludeBusy(d.id)} onClick={() => setClosetExcluded(d.id, !d.isExcluded, onChanged)}>
+          {d.isExcluded ? '다시 추천받기' : '추천에서 빼기'}</button>
+        <button className="btn solid" onClick={closeAll}>닫기</button>
+      </div>
       <button className="link danger lb-del" onClick={() => confirmDeleteClosetItem(d, onChanged)}>옷장에서 삭제</button>
     </>
   ), cls)
+}
+
+/** 추천 제외를 바꾸는 중인 서버 옷 id. 같은 옷에 요청이 두 번 가지 않게 막고, 버튼을 비활성화하는 데 쓴다 */
+const excludeBusy = new Set<string>()
+
+/** 이 서버 옷의 추천 제외를 바꾸는 중인지. 상세 창과 옷장의 추천 제외 탭이 버튼 상태에 쓴다 */
+export const isClosetExcludeBusy = (id: string) => excludeBusy.has(id)
+
+/**
+ * 서버 옷을 추천에서 빼거나(excluded: true) 다시 넣는다(false). 수정 API(PATCH)의 recommend_yn으로 서버에 저장한다.
+ * 상세 창의 버튼과 옷장 '추천 제외' 탭의 [다시 추천받기]가 같이 쓴다.
+ * - 성공하면 열린 창을 닫고 알림을 띄운 뒤 onChanged로 목록을 다시 불러오게 한다 (옷이 지금 목록에서 빠지거나 다른 탭으로 옮겨 가므로)
+ * - 같은 옷을 바꾸는 중이면 다시 보내지 않는다. 바꾸는 동안 emit()으로 다시 그려 버튼에 반영한다
+ * - 로그인이 풀렸으면(401) 로그인 화면으로 보내고, 이미 없는 옷(404)이면 창을 닫고 목록을 다시 불러온다.
+ *   그 밖의 실패는 창을 그대로 두고 알림만 띄워 다시 누를 수 있게 한다
+ */
+export async function setClosetExcluded(id: string, excluded: boolean, onChanged: () => void): Promise<void> {
+  if (excludeBusy.has(id)) return
+  excludeBusy.add(id); emit()
+  try {
+    await itemsApi.updateItem(id, { excluded })
+  } catch (e) {
+    if (goLoginIf401(e)) return
+    if (e instanceof ApiError && e.status === 404) { closeAll(); toast('이미 없는 옷이에요'); onChanged(); return }
+    return toast(errorText(e))
+  } finally {
+    excludeBusy.delete(id); emit()
+  }
+  closeAll(); toast(excluded ? EXCLUDED_TOAST : INCLUDED_TOAST); onChanged()
 }
 
 /**

@@ -208,7 +208,7 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
  *  - GET    /api/closet/items?category=&color=&recommend_yn=   옷장 목록 (최신 순)
  *  - GET    /api/closet/items/{id}                              옷 상세
  *  - DELETE /api/closet/items/{id}                              옷 삭제 (논리 삭제, 204 본문 없음)
- *  - PATCH  /api/closet/items/{id}                              옷 수정 (바꿀 칸만 보냄, 204 본문 없음)
+ *  - PATCH  /api/closet/items/{id}                              옷 수정 (바꿀 칸만 보냄, 추천 제외 켜고 끄기 포함, 204 본문 없음)
  *  - POST   /api/closet/items/{id}/confirm                      옷 확정 저장 (분석으로 만든 DRAFT를 옷장에 넣음, 204 본문 없음)
  * 서버 필드 이름은 이 파일 안에서 프론트 이름으로 바꾼다. 화면은 서버 필드 이름을 모른다 (API_CONVENTION 2장).
  * 옷 id는 서버가 큰 숫자(bigint)로 만들어서 문자열로 주고받는다. 앱의 Item.id(숫자)와는 다른 옷이라 따로 쓴다 (옷장 화면 전용).
@@ -374,10 +374,16 @@ export async function deleteItem(id: string): Promise<void> {
 }
 
 /** 확정 저장·수정에 보낼 수 있는 칸 (프론트 이름). 적지 않은(undefined) 칸은 서버가 그대로 둔다 (확정 저장은 분석한 값, 수정은 지금 값).
- *  서버가 받는 칸은 이름(50자까지)·종류·세부 종류·색·색 코드·스타일·태그·메모뿐이다. 스타일·태그는 아직 쓰지 않아 뺐다 */
+ *  서버가 받는 칸은 이름(50자까지)·종류·세부 종류·색·색 코드·스타일·태그·메모, 그리고 수정에서만 추천 제외다. 스타일·태그는 아직 쓰지 않아 뺐다
+ *  - excluded: 추천에서 뺄지(true) 되돌릴지(false). 서버 recommend_yn 'N'/'Y'로 보낸다.
+ *    수정(updateItem)에서만 쓴다. 확정 저장에 보내면 서버가 400을 줘서 createItem은 이 칸을 받지 않는다 (ConfirmEdit) */
 export type ClosetEdit = {
   name?: string; memo?: string | null; cat?: Category; sub?: string | null; color?: string; hex?: string | null
+  excluded?: boolean
 }
+
+/** 확정 저장(createItem)에 보낼 수 있는 칸. 추천 제외는 서버가 확정 저장에서 받지 않는다 (새 옷은 늘 추천에 포함) */
+export type ConfirmEdit = Omit<ClosetEdit, 'excluded'>
 
 /** ClosetEdit을 서버 칸 이름의 JSON으로 바꾼다. 적지 않은 칸은 빼고, 지우는 값은 서버 규칙대로 보낸다
  *  (세부 종류·색 코드는 null, 메모는 빈 문자열 ""). 메모를 null로 보내면 서버가 400을 주기 때문에 null이면 ""로 바꾼다 */
@@ -389,6 +395,7 @@ function editBody(e: ClosetEdit): Record<string, unknown> {
   if (e.color !== undefined) body.color = e.color
   if (e.hex !== undefined) body.hex = e.hex
   if (e.memo !== undefined) body.memo = e.memo ?? ''
+  if (e.excluded !== undefined) body.recommend_yn = e.excluded ? 'N' : 'Y'
   return body
 }
 
@@ -408,7 +415,8 @@ async function sendEdit(method: 'PATCH' | 'POST', path: string, edit: ClosetEdit
 }
 
 /**
- * 옷 한 벌을 수정한다 (PATCH /api/closet/items/{id}). 바꿀 칸만 edit에 적는다 (예: { name: '내 최애 티' }, { memo: null }은 메모 지우기).
+ * 옷 한 벌을 수정한다 (PATCH /api/closet/items/{id}). 바꿀 칸만 edit에 적는다
+ * (예: { name: '내 최애 티' }, { memo: null }은 메모 지우기, { excluded: true }는 추천에서 빼기).
  * 성공하면 본문 없이 끝난다. 없거나 남의 옷이면 ApiError(404), 값이 잘못되면(이름 50자 초과 등) 400
  */
 export async function updateItem(id: string, edit: ClosetEdit): Promise<void> {
@@ -416,6 +424,7 @@ export async function updateItem(id: string, edit: ClosetEdit): Promise<void> {
     if (!mockCloset.some((m) => m.id === id)) throw closetError(404)
     mockCloset = mockCloset.map((m) => m.id !== id ? m : {
       ...m, ...(edit.name !== undefined && { name: edit.name }), ...(edit.memo !== undefined && { memo: edit.memo || null }),
+      ...(edit.excluded !== undefined && { isExcluded: edit.excluded }),
     })
     return mock(undefined)
   }
@@ -429,7 +438,7 @@ export async function updateItem(id: string, edit: ClosetEdit): Promise<void> {
  * - 서버는 색이 없는 DRAFT를 확정하지 못해(400) 색은 꼭 있어야 한다. 이미 확정했거나 없는 옷이면 ApiError(404)
  * - 성공하면 204(본문 없음)라서 json()을 부르지 않는다. 403이면 토큰을 새로 받아 한 번만 다시 보낸다 (sendEdit)
  */
-export async function createItem(draftId: string, edit: ClosetEdit): Promise<void> {
+export async function createItem(draftId: string, edit: ConfirmEdit): Promise<void> {
   if (MOCK.closet) {
     // 가짜 데이터 상태에서는 가짜 옷장에도 바로 나오게 넣는다
     mockCloset = [{

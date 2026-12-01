@@ -17,7 +17,7 @@
 | --- | --- |
 | 화면 데이터 | `seed.ts` → `store.ts`의 `S` (메모리). 새로고침하면 처음 상태로 돌아감 |
 | BE | 두 서비스(`closet-service`, `recommendation-service`)가 `GET /test`를 응답. `closet-service`에는 Google 로그인과 세션 인증(`/api/auth/me`, `/api/auth/logout`)이 구현되어 있음. 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인됨(개발 서버 미확인). API 명세는 [`backend/docs/FE_API_HANDOFF.md`](../../backend/docs/FE_API_HANDOFF.md). 추천 API는 아직 없음 |
-| 프론트 `src/api/` | 로그인, 옷 사진 분석·확정 저장, 옷장 목록·상세·삭제·이름·메모 수정이 연결됨: `client.ts`(세션 쿠키·CSRF 요청, 가짜 데이터 스위치 `MOCK`·`mock`), `auth.ts`(로그인 확인·로그아웃·Google 로그인 주소), `items.ts`(사진 분석 `analyzeItemPhoto`, 확정 저장 `createItem`, 옷장 `getItems`·`getItem`·`deleteItem`·`updateItem`), `error.ts`. 추천 제외 변경(`PATCH`의 `recommend_yn`)과 추천 API는 아직 연결 안 됨 |
+| 프론트 `src/api/` | 로그인, 옷 사진 분석·확정 저장, 옷장 목록·상세·삭제·이름·메모 수정·추천 제외 변경이 연결됨: `client.ts`(세션 쿠키·CSRF 요청, 가짜 데이터 스위치 `MOCK`·`mock`), `auth.ts`(로그인 확인·로그아웃·Google 로그인 주소), `items.ts`(사진 분석 `analyzeItemPhoto`, 확정 저장 `createItem`, 옷장 `getItems`·`getItem`·`deleteItem`·`updateItem`), `error.ts`. 추천 API는 아직 연결 안 됨 |
 
 그래서 이 문서의 방식은 두 가지를 동시에 만족해야 합니다.
 
@@ -43,7 +43,7 @@ API가 하나씩 열리면 해당 부분만 가짜 데이터에서 실제 호출
 
 | 프론트 데이터 (용어 사전) | 타입 | 담당 서비스 | API 연결 | 지금 데이터 |
 | --- | --- | --- | --- | --- |
-| 옷 (`Item`): 조회, 등록, 삭제, 추천 제외 | `Item` | `closet-service` | 등록(분석·확정)·수정(`PATCH`)은 배포됨. 목록·상세 조회는 개발 서버에서 확인됨, 삭제는 로컬에서만 확인됨. 추천 제외(`PATCH`의 `recommend_yn`)는 코드에 있고 배포 전 | 옷장 화면은 목록·상세·삭제와 이름·메모 수정을, 옷 등록 화면은 분석·확정 저장을 서버로 부름(`VITE_MOCK_CLOSET=true`면 가짜 옷장). 홈·캘린더·추천은 가짜 데이터(`S.items`) |
+| 옷 (`Item`): 조회, 등록, 삭제, 추천 제외 | `Item` | `closet-service` | 등록(분석·확정)·수정(`PATCH`)은 배포됨. 목록·상세 조회는 개발 서버에서 확인됨, 삭제는 로컬에서만 확인됨. 추천 제외(`PATCH`의 `recommend_yn`)는 코드에 있고 배포 전 | 옷장 화면은 목록·상세·삭제와 이름·메모 수정·추천 제외 변경을, 옷 등록 화면은 분석·확정 저장을 서버로 부름(`VITE_MOCK_CLOSET=true`면 가짜 옷장). 홈·캘린더·추천은 가짜 데이터(`S.items`) |
 | 옷 사진 분석(AI가 고른 값)과 확정 저장 (`Upload`) | `Item`, `Category` | `closet-service` (BE가 ML을 부름) | API 있음([5장](#5-이미지와-파일)). 프론트는 분석(`Upload` → `analyzeItemPhoto`)과 확정 저장(`Upload` → `createItem`)을 연결 | `VITE_MOCK_CLOSET=true`면 `items.ts`의 가짜 분석 결과, 예시 사진은 화면 안의 가짜 결과 |
 | 추천 코디 (`Outfit`) | `Outfit` | `recommendation-service` | API 계약 미확정. 저장 모양(추천 이력 테이블 `outfit_recs`)은 확인됨, 아래 [추천 이력](#추천-이력-outfit_recs) | `store.ts`의 규칙 + 가짜 데이터 (`recId`는 가짜 UUID, `style`은 `null`) |
 | 저장한 코디 (`Saved`) | `Saved` | 미정 | 담당 미정 | 가짜 데이터 |
@@ -96,7 +96,7 @@ DB 제약만으로는 막을 수 없어서 BE의 추천 API가 저장하기 전�
 - 프론트에는 지금 바꿀 것이 없습니다. 추천 이력은 아직 화면에서 불러오지 않기 때문입니다(홈은 이번에 받은 추천만 차례로 보여 줌).
 - 나중에 '지난 추천 보기'처럼 추천 이력을 목록으로 불러오게 되면, 순서는 최신 추천이 먼저(`recommended_at` 내림차순, 같은 시각이면 `request_id` 내림차순)로 받기를 제안합니다. 이력이 쌓이면 이 인덱스 없이는 느려질 수 있어 목록 API를 만들 때 BE에 인덱스를 같이 요청합니다(BE 확인 필요 28번).
 
-- **아직 연결하지 않은 것:** 옷장의 '추천에서 빼기'는 앱 안(`setExcluded`)에서만 바뀌고 서버 `PATCH`의 `recommend_yn`으로는 보내지 않습니다(`api/items.ts`의 `ClosetEdit`에 칸이 없음). 서버 추천을 붙이기 전에 연결해야 합니다.
+- **연결함:** 옷장(서버 옷)의 '추천에서 빼기'·'다시 추천받기'는 `updateItem(id, { excluded })`로 서버 `PATCH`의 `recommend_yn`(`"N"`/`"Y"`)에 저장합니다(`components/lightbox.tsx`의 `setClosetExcluded`). 홈·캘린더가 쓰는 앱 안 옷(`S.items`)의 `setExcluded`는 가짜 데이터라 그대로 앱 안에서만 바뀝니다. `recommend_yn` 수정은 BE 문서상 배포 전(DB 마이그레이션 `004` 필요)이라 개발 서버에 반영되기 전에는 `400`이 날 수 있습니다.
 
 ## 1. API 기본 주소
 
@@ -374,10 +374,10 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
 | --- | --- | --- |
 | ①~④ 분석 | `analyzeItemPhoto(file)` | `POST /api/closet/analyze` |
 | ⑥ 확정 저장 | `createItem(draftId, input)` (DRAFT의 `id`와 확인 창에서 고친 값을 받음) | `POST /api/closet/items/{id}/confirm` |
-| 저장한 뒤 고치기 | `updateItem(id, input)` | `PATCH /api/closet/items/{id}` |
+| 저장한 뒤 고치기 | `updateItem(id, input)` (추천 제외는 `input.excluded`) | `PATCH /api/closet/items/{id}` |
 
 - 분석 응답에서 `sub_category`, `color`, `hex`는 `null`, `styles`는 빈 배열일 수 있습니다. 색을 고르지 못한 분석(`color: null`)은 확정할 때 `color`를 꼭 보내야 합니다.
-- 확정·수정에 보낼 수 있는 칸은 `name`(50자까지), `category`, `sub_category`, `color`, `hex`, `styles`, `tags`, `memo`뿐입니다. 수정(`PATCH`)에만 추천 제외 `recommend_yn`(`"Y"`/`"N"`, 배포 전)을 더 보낼 수 있습니다. `material`(재질)과 별명 칸은 없습니다.
+- 확정·수정에 보낼 수 있는 칸은 `name`(50자까지), `category`, `sub_category`, `color`, `hex`, `styles`, `tags`, `memo`뿐입니다. 수정(`PATCH`)에만 추천 제외 `recommend_yn`(`"Y"`/`"N"`, 배포 전)을 더 보낼 수 있습니다. 프론트는 `ClosetEdit.excluded`로 받아 바꾸고, 확정 저장(`createItem`)은 이 칸이 없는 `ConfirmEdit`만 받습니다. `material`(재질)과 별명 칸은 없습니다.
 - 색은 프론트 `COLORS` 18색 이름으로 맞춥니다(BE가 정규화, 배포 전). 18색이 아닌 색은 400입니다.
 - 상세 응답의 색 코드 키는 `color_hex`이고, 분석 응답·수정 요청은 `hex`입니다. 사진은 `preview_url`(예: `/api/closet/preview?id=42`, 없으면 `null`)을 같은 출처에서 `<img>`로 씁니다.
 - `id`는 JSON 문자열(bigint)입니다. `types.ts`의 `Item.id`는 숫자라서 변환 방법을 정해야 합니다([6장](#넘길-때-미리-알아-둘-것)).

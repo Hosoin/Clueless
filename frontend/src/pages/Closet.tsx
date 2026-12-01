@@ -5,7 +5,8 @@
 // - 옷 목록은 서버(closet-service)에서 불러온다 (api/items.ts의 getItems). 앱의 가짜 데이터(S.items)가 아니다.
 //   종류·색 거르기와 '추천 제외' 탭은 서버에 필터로 요청하고, 정렬(최근 넣은 순)은 서버가 정한 순서 그대로 보여 준다.
 //   종류·색·탭은 탭을 옮겨 다녀도 유지되도록 store의 S(cTab, cColor, cView)에 둔다. 목록 자체는 이 화면 안에만 둔다
-// - 카드를 누르면 상세(openClosetItem)가 열리고, 거기서 삭제할 수 있다. 삭제하면 목록을 다시 불러온다
+// - 카드를 누르면 상세(openClosetItem)가 열리고, 거기서 삭제·추천 제외 변경을 할 수 있다. 바꾸면 목록을 다시 불러온다
+// - '추천 제외' 탭의 [다시 추천받기]는 상세를 열지 않고 바로 서버에 저장한다 (setClosetExcluded). 저장하면 목록을 다시 불러온다
 // - '선택'을 누르면 여러 벌을 골라 한꺼번에 삭제할 수 있다 (closetBulk.tsx). 고르는 동안 카드를 누르면 상세 대신 선택이 바뀌고,
 //   화면 아래(하단 탭 바로 위)에 [삭제] 버튼이 붙는다
 import { useCallback, useEffect, useState } from 'react'
@@ -15,13 +16,12 @@ import * as itemsApi from '../api/items'
 import type { ClosetFilter, ClosetList, ClosetListItem } from '../api/items'
 import { ApiError, errorText } from '../api/error'
 import { ChevUp, Plus } from '../components/Icons'
-import { openClosetItem } from '../components/lightbox'
+import { isClosetExcludeBusy, openClosetItem, setClosetExcluded } from '../components/lightbox'
 import { confirmBulkDelete } from '../components/closetBulk'
 import { CATS, COLORS } from '../data/seed'
 import type { Category } from '../data/types'
 import { S, registerTabReset, setClosetColor, setClosetSort, setClosetTab, setClosetView, useApp } from '../store'
 import { toLogin } from '../nav'
-import { toast } from '../ui'
 
 /** 정렬 기준 (S.cSort는 이 순서의 번호). '자주 입은 순'은 입은 횟수가 많은 옷부터 (12/1 추가) */
 const SORTS = ['최근 넣은 순', '오래 안 입은 순', '최근 입은 순', '자주 입은 순', 'AI 추천 많은 순']
@@ -196,9 +196,11 @@ export default function Closet() {
                     {selecting && <Pick on={sel.has(i.id)} />}
                   </button>
                   <p>{i.name}</p>
-                  {/* 추천 제외를 바꾸는 API는 아직 연결하지 않았다. 서버 옷은 앱의 가짜 데이터(S.items)가 아니라서 로컬로도 바꿀 수 없다 */}
-                  {/* 행 전체가 상세를 여는 버튼이라, 이 버튼을 눌렀을 때는 상세가 같이 열리지 않게 클릭을 위로 올리지 않는다 */}
-                  {!selecting && <button className="btn" onClick={(e) => { stop(e); toast('다시 추천받기는 준비 중이에요') }}>다시 추천받기</button>}
+                  {/* 행 전체가 상세를 여는 버튼이라, 이 버튼을 눌렀을 때는 상세가 같이 열리지 않게 클릭을 위로 올리지 않는다.
+                      저장하는 동안에도 disabled를 쓰지 않는다: 비활성 버튼의 클릭은 브라우저에 따라 행으로 넘어가 상세가 열릴 수 있어서,
+                      글자만 바꾸고 다시 누르면 setClosetExcluded가 무시한다 */}
+                  {!selecting && <button className="btn" aria-busy={isClosetExcludeBusy(i.id)} onClick={(e) => { stop(e); setClosetExcluded(i.id, false, reload) }}>
+                    {isClosetExcludeBusy(i.id) ? '바꾸는 중' : '다시 추천받기'}</button>}
                 </div>
               )) : <div className="empty">추천에서 뺀 옷이 없어요</div>)}
             </div>
