@@ -26,8 +26,19 @@ export function applyTheme(theme: Theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BAR[theme])
 }
 
-/** 색 모드를 바꾸고 이 기기에 저장한다 (설정 화면의 스위치) */
-export function setTheme(theme: Theme) {
-  applyTheme(theme)
+/**
+ * 색 모드를 바꾸고 이 기기에 저장한다 (설정 화면의 스위치).
+ * 홈 화면에 추가한 앱으로 열려 있으면 바꾼 뒤 페이지를 새로 불러오고 true를 돌려준다.
+ * 이유: 아이폰 홈 화면 앱(iOS 26)은 맨 위 상태 표시줄 칸을 앱이 켜질 때 읽은 theme-color로 칠하고,
+ * 켜 둔 채 값을 바꾸면 다시 칠하지 않는다(WebKit 버그 301994). 그래서 다크 모드를 켜면 맨 위에 흰 띠,
+ * 끄면 검은 띠가 앱을 다시 켤 때까지 남았다. 다시 불러오면 index.html의 첫 스크립트가 저장된 색을 먼저 적용해서 띠가 없어진다.
+ * 로그인(서버 세션)과 서버의 옷장은 다시 받아 오지만, 메모리에만 있는 가짜 데이터는 처음 상태로 돌아간다.
+ * 일반 브라우저는 상태 표시줄을 바로 다시 칠하므로 새로 불러오지 않는다
+ */
+export function setTheme(theme: Theme): boolean {
   try { localStorage.setItem(KEY, theme) } catch { /* 저장소를 못 쓰면 이번에 켠 동안만 */ }
+  applyTheme(theme)
+  if (!matchMedia('(display-mode: standalone)').matches) return false
+  location.reload()
+  return true
 }
