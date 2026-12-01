@@ -44,6 +44,16 @@ const load = (k: string) => { try { return localStorage.getItem(k) } catch { ret
 const save = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* 못 쓰면 다음에 다시 묻는다 */ } }
 /** 위치 창에 답했다고 남긴다 (이제 홈이 저절로 묻지 않는다) */
 const markAnswered = () => save(ANSWERED, '1')
+/**
+ * 홈이 아닌 곳(첫 설정의 '내 위치 불러오기')에서 위치 안내 창에 답했을 때 홈과 같은 기록을 남긴다 (코드 리뷰 12/1 2번).
+ * 남기지 않으면 첫 설정에서 '허용 안 함'을 누른 사람도 홈에 오자마자 같은 창을 또 보고,
+ * 폰에서 위치를 막아 둔 사람에게는 '위치 권한이 꺼져 있어요' 창이 떴다.
+ * allowed: 앱 안내 창에서 '허용'을 눌렀으면 true (다음부터 홈이 창 없이 조용히 위치를 맞춘다. askWithWhy와 같은 기록)
+ */
+export function rememberLocationAnswer(allowed: boolean) {
+  markAnswered()
+  if (allowed) save(ALLOWED, '1')
+}
 /** 지금 홈 화면인지 (HashRouter라 주소의 # 뒤를 본다) */
 const onHome = () => ['', '/'].includes(location.hash.replace(/^#/, ''))
 /** 지금으로부터 1시간 안의 시각인지 */
