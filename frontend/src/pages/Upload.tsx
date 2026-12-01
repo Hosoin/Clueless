@@ -27,6 +27,7 @@ import { CATS, COLORS, /* MATERIALS, */ SUBS, photo } from '../data/seed'
 import type { Category } from '../data/types'
 import { resizeImage } from '../image'
 import { go, toLogin } from '../nav'
+import { loadAvatarGender } from '../avatarGender'
 import { S, addItems, emit, euro, present, registerModuleReset, resetClosetFilters, useApp } from '../store'
 import { askPermission, closeAll, closeModal, openModal, openSheet, toast } from '../ui'
 
@@ -608,7 +609,8 @@ function Confirm() {
         <>
           <h4>종류</h4>
           {/* 종류를 바꾸면 세부 종류는 그 종류에 맞지 않으므로 비운다 (예: 상의 → 하의면 '셔츠'가 남으면 안 됨) */}
-          <div className="opts">{CATS.filter((c) => !HIDDEN_CATS.includes(c)).map((c) => <button key={c} className={`opt ${b.cat === c ? 'on' : ''}`} onClick={() => { if (b.cat !== c) { b.sub = null; resetName(b) } b.cat = c; emit() }}>{c}</button>)}</div>
+          {/* 아바타 성별이 남자면 '원피스'를 뺀다 (12/1 요청). 단 AI가 이미 원피스로 골라 둔 사진은 고른 값이 보여야 바꿀 수 있어 그대로 둔다 */}
+          <div className="opts">{CATS.filter((c) => !HIDDEN_CATS.includes(c) && (c !== '원피스' || b.cat === '원피스' || loadAvatarGender() !== 'male')).map((c) => <button key={c} className={`opt ${b.cat === c ? 'on' : ''}`} onClick={() => { if (b.cat !== c) { b.sub = null; resetName(b) } b.cat = c; emit() }}>{c}</button>)}</div>
           {/* 세부 종류: 고른 종류에 맞는 것만 보여 줌 (SUBS). 같은 상의라도 셔츠·니트·티셔츠는 코디가 달라서 따로 고른다 */}
           {b.cat && (
             <>
