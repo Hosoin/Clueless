@@ -5,13 +5,17 @@
 //   종류·색 거르기와 '추천 제외' 탭은 서버에 필터로 요청하고, 정렬(최근 넣은 순)은 서버가 정한 순서 그대로 보여 준다.
 //   종류·색·탭은 탭을 옮겨 다녀도 유지되도록 store의 S(cTab, cColor, cView)에 둔다. 목록 자체는 이 화면 안에만 둔다
 // - 카드를 누르면 상세(openClosetItem)가 열리고, 거기서 삭제할 수 있다. 삭제하면 목록을 다시 불러온다
+// - '선택'을 누르면 여러 벌을 골라 한꺼번에 삭제할 수 있다 (closetBulk.tsx). 고르는 동안 카드를 누르면 상세 대신 선택이 바뀌고,
+//   화면 아래(하단 탭 바로 위)에 [삭제] 버튼이 붙는다
 import { useCallback, useEffect, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
 import * as itemsApi from '../api/items'
 import type { ClosetFilter, ClosetList, ClosetListItem } from '../api/items'
 import { ApiError, errorText } from '../api/error'
 import { Plus } from '../components/Icons'
 import { openClosetItem } from '../components/lightbox'
+import { confirmBulkDelete } from '../components/closetBulk'
 import { CATS, COLORS } from '../data/seed'
 import type { Category } from '../data/types'
 import { S, setClosetColor, setClosetSort, setClosetTab, setClosetView, useApp } from '../store'
@@ -30,13 +34,17 @@ type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: '
 /** 옷 사진 칸: 사진이 없으면(null) 사진 자리 글자 (옷 id가 서버 id라 Ph 컴포넌트는 쓰지 않는다).
  *  따로 누르는 동작은 없다. 누르면 바깥의 카드(div)가 받아서 상세를 연다. 사진뿐 아니라 이름을 눌러도 열리게 카드 전체가 받는다.
  *  키보드로 Enter·Space를 눌러도 클릭이 카드까지 올라가서 열린다 */
-function Photo({ item }: { item: ClosetListItem }) {
+function Photo({ item, picked }: { item: ClosetListItem; picked?: boolean }) {
   return (
-    <button className="ph" style={{ height: 136 }} aria-label={`${item.name ?? '옷'} 크게 보기`}>
+    <button className="ph" style={{ height: 136 }} aria-label={`${item.name ?? '옷'} ${picked === undefined ? '크게 보기' : '선택'}`} aria-pressed={picked}>
       {item.previewUrl ? <img src={item.previewUrl} alt="" /> : <p className="lbl">사진 자리</p>}
+      {picked !== undefined && <Pick on={picked} />}
     </button>
   )
 }
+
+/** 선택 모드에서 사진 왼쪽 위에 붙는 동그란 체크 표시. 골랐으면 먹색 바탕에 체크 */
+const Pick = ({ on }: { on: boolean }) => <i className={`cpick ${on ? 'on' : ''}`} aria-hidden="true" />
 
 /** 옷장 화면: 내 옷(종류 탭·정렬·색 거르기) / 추천 제외 */
 export default function Closet() {
@@ -55,6 +63,9 @@ export default function Closet() {
   const key = `${view}|${category ?? ''}|${color ?? ''}|${tick}`
   const [done, setDone] = useState<{ key: string; load: Load } | null>(null)
   const load: Load = done && done.key === key ? done.load : { kind: 'loading' }
+  /** 여러 벌 선택 모드인지, 고른 옷의 id. 목록이 바뀌어도(탭·색 변경) id는 그대로 두고, 지금 보이는 옷 중에 고른 것만 쓴다(picked) */
+  const [selecting, setSelecting] = useState(false)
+  const [sel, setSel] = useState<ReadonlySet<string>>(new Set())
 
   useEffect(() => {
     // 내 옷은 종류·색 필터, 추천 제외 탭은 recommend_yn=N만 보낸다 (추천 제외 탭에는 종류·색 칩이 없다)
@@ -79,7 +90,30 @@ export default function Closet() {
   const total = load.kind === 'ok' ? load.list.totalCount : 0
   // 목록 바로 위에 보여 주는 개수. 서버가 필터를 적용한 뒤의 개수(total_count)다
   const count = load.kind === 'loading' ? '불러오는 중이에요' : load.kind === 'error' ? '' : view === 'ex' ? `추천에서 뺀 옷 ${total}벌` : `총 ${total}벌`
-  const open = (item: ClosetListItem) => openClosetItem(item, reload)
+  const picked = items.filter((i) => sel.has(i.id))
+  const allPicked = items.length > 0 && picked.length === items.length
+  const startSelect = () => { setSel(new Set()); setSelecting(true) }
+  const stopSelect = () => { setSelecting(false); setSel(new Set()) }
+  const toggle = (id: string) => setSel((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
+  // 선택 모드면 카드를 눌러도 상세를 열지 않고 선택만 바꾼다
+  const open = (item: ClosetListItem) => selecting ? toggle(item.id) : openClosetItem(item, reload)
+  /** 여러 벌 삭제가 끝나면: 목록을 다시 불러오고, 실패한 옷만 선택된 채로 남긴다. 모두 됐으면 선택 모드를 끝낸다 */
+  const afterBulk = (failed: string[]) => {
+    reload()
+    if (failed.length) setSel(new Set(failed)); else stopSelect()
+  }
+  /** 개수 줄: 평소에는 개수와 [선택], 선택 모드에서는 고른 개수와 [전체 선택][취소] */
+  const countRow = (
+    <div className="crow">
+      <p className="ccount" id="c-count">{selecting ? `${picked.length}벌 선택` : count}</p>
+      {selecting ? <>
+        <button className="link" disabled={!items.length} onClick={() => setSel(allPicked ? new Set() : new Set(items.map((i) => i.id)))}>{allPicked ? '전체 해제' : '전체 선택'}</button>
+        <button className="link" onClick={stopSelect}>취소</button>
+      </> : load.kind === 'ok' && items.length > 0 && <button className="link" onClick={startSelect}>선택</button>}
+    </div>
+  )
+  /** 선택 모드의 '다시 추천받기'처럼 행 안의 다른 버튼은 막는다 (선택만 바뀌게) */
+  const stop = (e: MouseEvent) => e.stopPropagation()
 
   /** 불러오기 실패·로딩 자리. 목록 대신 보여 준다 */
   const status = load.kind === 'error' ? (
@@ -89,12 +123,13 @@ export default function Closet() {
   ) : load.kind === 'loading' ? <div className="empty span-all">불러오는 중이에요</div> : null
 
   return (
-    <section className="screen on" id="s-closet">
+    <section className={`screen on ${selecting ? 'selecting' : ''}`} id="s-closet">
       <div className="head"><div className="h1row"><h1>My <i>Wardrobe</i></h1><button className="addbtn" onClick={() => nav('/upload')}><Plus />옷 추가</button></div></div>
       <div className="pad">
+        {/* 내 옷과 추천 제외를 오가면 고르던 것은 버린다 (다른 목록의 옷이 보이지 않게 골라진 채 남지 않게) */}
         <div className="seg" id="c-seg">
-          <button className={view === 'items' ? 'on' : ''} onClick={() => setClosetView('items')}>내 옷</button>
-          <button className={view === 'ex' ? 'on' : ''} onClick={() => setClosetView('ex')}>추천 제외</button>
+          <button className={view === 'items' ? 'on' : ''} onClick={() => { stopSelect(); setClosetView('items') }}>내 옷</button>
+          <button className={view === 'ex' ? 'on' : ''} onClick={() => { stopSelect(); setClosetView('ex') }}>추천 제외</button>
         </div>
         {view === 'items' ? (
           <div>
@@ -111,11 +146,11 @@ export default function Closet() {
               {colors.map((c) => <button key={c} className={`pill ${S.cColor === c ? 'on' : ''}`} onClick={() => setClosetColor(c)}><i style={{ background: COLORS[c] }} />{c}</button>)}
             </div>
             {/* 개수 안내는 제목 밑이 아니라 지금 보는 목록 바로 위에 둠 */}
-            <p className="ccount" id="c-count">{count}</p>
+            {countRow}
             <div className="grid3 cgrid">
               {status ?? (items.length ? items.map((i) => (
-                <div className="card" key={i.id} onClick={() => open(i)}>
-                  <Photo item={i} />
+                <div className={`card ${sel.has(i.id) && selecting ? 'picked' : ''}`} key={i.id} onClick={() => open(i)}>
+                  <Photo item={i} picked={selecting ? sel.has(i.id) : undefined} />
                   <p className="t">{i.name}</p>
                 </div>
               )) : <div className="empty span-all">조건에 맞는 옷이 없어요</div>)}
@@ -124,23 +159,30 @@ export default function Closet() {
         ) : (
           <div>
             <p className="note mt16">여기 있는 옷은 오늘의 코디 추천에 넣지 않아요</p>
-            <p className="ccount" id="c-count">{count}</p>
+            {countRow}
             <div className="mt8">
               {status ?? (items.length ? items.map((i) => (
-                <div className="erow" key={i.id} onClick={() => open(i)}>
-                  <button className="ph" aria-label={`${i.name ?? '옷'} 크게 보기`}>
+                <div className={`erow ${sel.has(i.id) && selecting ? 'picked' : ''}`} key={i.id} onClick={() => open(i)}>
+                  <button className="ph" aria-label={`${i.name ?? '옷'} ${selecting ? '선택' : '크게 보기'}`} aria-pressed={selecting ? sel.has(i.id) : undefined}>
                     {i.previewUrl && <img src={i.previewUrl} alt="" />}
+                    {selecting && <Pick on={sel.has(i.id)} />}
                   </button>
                   <p>{i.name}</p>
                   {/* 추천 제외를 바꾸는 API는 아직 연결하지 않았다. 서버 옷은 앱의 가짜 데이터(S.items)가 아니라서 로컬로도 바꿀 수 없다 */}
                   {/* 행 전체가 상세를 여는 버튼이라, 이 버튼을 눌렀을 때는 상세가 같이 열리지 않게 클릭을 위로 올리지 않는다 */}
-                  <button className="btn" onClick={(e) => { e.stopPropagation(); toast('다시 추천받기는 준비 중이에요') }}>다시 추천받기</button>
+                  {!selecting && <button className="btn" onClick={(e) => { stop(e); toast('다시 추천받기는 준비 중이에요') }}>다시 추천받기</button>}
                 </div>
               )) : <div className="empty">추천에서 뺀 옷이 없어요</div>)}
             </div>
           </div>
         )}
       </div>
+      {/* 선택 모드의 삭제 버튼: 화면 칸의 마지막 자식 + sticky라 하단 탭 바로 위에 붙는다 (홈의 .hdock3과 같은 방식, luxe.css) */}
+      {selecting && (
+        <div className="hdock3 cdock">
+          <button className="btn solid danger" disabled={!picked.length} onClick={() => confirmBulkDelete(picked, afterBulk)}>삭제{picked.length ? ` ${picked.length}벌` : ''}</button>
+        </div>
+      )}
     </section>
   )
 }
