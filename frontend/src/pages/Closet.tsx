@@ -1,6 +1,7 @@
 // 옷장: 내 옷 / 추천 제외 (담당: B)
-// - Figma v4 3-1: 종류·정렬은 칩, 색은 18색 전부를 한 줄로 좌우로 넘겨 고른다. 옷은 3칸 격자
-// - 정렬은 '최근 넣은 순'만 쓴다. 나머지 기준은 아직 준비 중이라 누르면 알림만 띄운다 (11/27 팀 결정)
+// - Figma v4 3-1: 종류는 칩, 색은 18색 전부를 한 줄로 좌우로 넘겨 고른다. 옷은 3칸 격자
+// - 정렬은 개수 줄('총 N벌') 오른쪽의 드롭다운에서 고른다 (12/1 변경: 칩 줄이 길어 한 줄을 차지해서).
+//   '최근 넣은 순'만 쓴다. 나머지 기준은 서버에 기준 값이 없어 목록에 '준비 중'으로 흐리게 두고 고를 수 없게 했다 (11/27 팀 결정)
 // - 옷 목록은 서버(closet-service)에서 불러온다 (api/items.ts의 getItems). 앱의 가짜 데이터(S.items)가 아니다.
 //   종류·색 거르기와 '추천 제외' 탭은 서버에 필터로 요청하고, 정렬(최근 넣은 순)은 서버가 정한 순서 그대로 보여 준다.
 //   종류·색·탭은 탭을 옮겨 다녀도 유지되도록 store의 S(cTab, cColor, cView)에 둔다. 목록 자체는 이 화면 안에만 둔다
@@ -13,7 +14,7 @@ import { useNavigate } from 'react-router'
 import * as itemsApi from '../api/items'
 import type { ClosetFilter, ClosetList, ClosetListItem } from '../api/items'
 import { ApiError, errorText } from '../api/error'
-import { Plus } from '../components/Icons'
+import { ChevUp, Plus } from '../components/Icons'
 import { openClosetItem } from '../components/lightbox'
 import { confirmBulkDelete } from '../components/closetBulk'
 import { CATS, COLORS } from '../data/seed'
@@ -22,10 +23,10 @@ import { S, setClosetColor, setClosetSort, setClosetTab, setClosetView, useApp }
 import { toLogin } from '../nav'
 import { toast } from '../ui'
 
-/** 정렬 버튼 (S.cSort는 이 순서의 번호) */
-const SORTS = ['최근 넣은 순', '오래 안 입은 옷', '최근 입은 옷', 'AI 추천 많은 순']
-/** 지금 쓰는 정렬 번호. 0(최근 넣은 순)만 열어 두고, 나머지는 누르면 '준비 중' 알림만 띄운다.
- *  서버 목록에는 입은 날·AI 추천 횟수가 없어서 다른 정렬은 서버 정렬 기준이 생길 때 연결한다 */
+/** 정렬 기준 (S.cSort는 이 순서의 번호). '자주 입은 순'은 입은 횟수가 많은 옷부터 (12/1 추가) */
+const SORTS = ['최근 넣은 순', '오래 안 입은 순', '최근 입은 순', '자주 입은 순', 'AI 추천 많은 순']
+/** 지금 쓰는 정렬 번호. 0(최근 넣은 순)만 고를 수 있고, 나머지는 드롭다운에 '준비 중'으로 흐리게 보인다.
+ *  서버 목록에는 입은 날·입은 횟수·AI 추천 횟수가 없어서 다른 정렬은 서버 정렬 기준이 생길 때 여기에 번호를 더한다 */
 const READY_SORTS = [0]
 
 /** 목록 요청 상태. loading이면 목록 자리에 '불러오는 중', error면 문구와 '다시 불러오기' 버튼을 보여 준다 */
@@ -102,7 +103,35 @@ export default function Closet() {
     reload()
     if (failed.length) setSel(new Set(failed)); else stopSelect()
   }
-  /** 개수 줄: 평소에는 개수와 [선택], 선택 모드에서는 고른 개수와 [전체 선택][취소] */
+  /** 정렬 드롭다운이 펼쳐졌는지. 고르거나 바깥(가림막)을 누르면 닫힌다 */
+  const [sortOpen, setSortOpen] = useState(false)
+  /** 정렬 드롭다운: 지금 정렬 이름과 아래 화살표 버튼. 누르면 바로 아래로 기준 목록이 펼쳐진다.
+   *  '내 옷'에서만 보인다(추천 제외 목록은 정렬하지 않음). 선택 모드에서는 개수 줄 오른쪽을 [전체 선택][취소]가 쓰므로 숨긴다 */
+  const sortMenu = view === 'items' && !selecting && (
+    <div className="csort-dd">
+      <button className={`csort-btn ${sortOpen ? 'open' : ''}`} aria-haspopup="listbox" aria-expanded={sortOpen} onClick={() => setSortOpen((o) => !o)}>
+        {SORTS[S.cSort] ?? SORTS[0]}<ChevUp />
+      </button>
+      {sortOpen && <>
+        {/* 가림막: 목록 바깥 아무 곳이나 누르면 닫힌다 (투명) */}
+        <div className="csort-scrim" onClick={() => setSortOpen(false)} />
+        <ul className="csort-menu" role="listbox" aria-label="정렬">
+          {SORTS.map((s, i) => {
+            const ready = READY_SORTS.includes(i)
+            return (
+              <li key={s}>
+                <button role="option" aria-selected={i === S.cSort} className={i === S.cSort ? 'on' : ''} disabled={!ready}
+                  onClick={() => { setClosetSort(i); setSortOpen(false) }}>
+                  {s}{!ready && <span>준비 중</span>}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </>}
+    </div>
+  )
+  /** 개수 줄: 평소에는 개수 바로 오른쪽에 [선택], 맨 오른쪽에 [정렬 드롭다운], 선택 모드에서는 고른 개수와 [전체 선택][취소] */
   const countRow = (
     <div className="crow">
       <p className="ccount" id="c-count">{selecting ? `${picked.length}벌 선택` : count}</p>
@@ -110,6 +139,7 @@ export default function Closet() {
         <button className="link" disabled={!items.length} onClick={() => setSel(allPicked ? new Set() : new Set(items.map((i) => i.id)))}>{allPicked ? '전체 해제' : '전체 선택'}</button>
         <button className="link" onClick={stopSelect}>취소</button>
       </> : load.kind === 'ok' && items.length > 0 && <button className="link" onClick={startSelect}>선택</button>}
+      {sortMenu}
     </div>
   )
   /** 선택 모드의 '다시 추천받기'처럼 행 안의 다른 버튼은 막는다 (선택만 바뀌게) */
@@ -136,10 +166,6 @@ export default function Closet() {
             {/* 종류 칩: 줄이 길면 좌우로 넘긴다 */}
             <div className="scroller ccat" aria-label="종류">
               {['전체', ...CATS].map((t) => <button key={t} className={`pill ${t === (category ?? '전체') ? 'on' : ''}`} aria-pressed={t === (category ?? '전체')} onClick={() => setClosetTab(t)}>{t}</button>)}
-            </div>
-            <div className="scroller csort" aria-label="정렬">
-              {SORTS.map((s, i) => <button key={s} className={`pill ${i === S.cSort ? 'on' : ''}`} aria-pressed={i === S.cSort}
-                onClick={() => READY_SORTS.includes(i) ? setClosetSort(i) : toast(`'${s}' 정렬은 준비 중이에요`)}>{s}</button>)}
             </div>
             <div className="scroller" aria-label="색으로 거르기">
               <button className={`pill ${S.cColor ? '' : 'on'}`} onClick={() => setClosetColor(null)}>모든 색</button>

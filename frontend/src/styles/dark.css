@@ -27,6 +27,8 @@
 :root[data-theme="dark"] .sheet::before{background:#5C5853}
 :root[data-theme="dark"] .modal{border-color:#6E6A64;box-shadow:0 12px 40px rgba(0,0,0,.55)}
 :root[data-theme="dark"] .styleup{box-shadow:0 -10px 32px rgba(0,0,0,.45)}
+/* 옷장 정렬 드롭다운 목록 그림자 */
+:root[data-theme="dark"] .csort-menu{box-shadow:0 10px 28px rgba(0,0,0,.45)}
 /* 알림: 라이트에서는 검은 띠라, 다크에서는 밝은 띠로 뒤집는다 (글자는 --ivory라 저절로 어두워짐) */
 :root[data-theme="dark"] .toast{background:rgba(245,242,237,.96)}
 /* 커뮤니티 챌린지 띠(바탕 --ink가 밝아짐): 작은 글자를 어두운 색으로 */

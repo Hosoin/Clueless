@@ -424,9 +424,27 @@ nav button:nth-child(3)::after{display:none}
 /* 옷장 여러 벌 선택 삭제 (Closet.tsx 선택 모드, closetBulk.tsx) */
 /* 개수 줄: 왼쪽에 개수, 오른쪽에 [선택] 또는 [전체 선택][취소]. 링크 높이(44px) 때문에 줄이 벌어지지 않게 위 여백을 줄인다 */
 #s-closet .crow{display:flex;align-items:center;gap:4px;min-height:44px;margin-top:4px}  /* 링크가 없을 때(불러오는 중·0벌)도 높이를 지켜 목록이 들썩이지 않게 */
-#s-closet .crow .ccount{flex:1;margin:0}
+/* 평소: [총 N벌][선택] ……… [정렬 ⌄] — 선택은 개수 바로 오른쪽, 정렬 드롭다운은 맨 오른쪽 (12/1)
+   선택 모드: 개수가 남은 폭을 차지해 [전체 선택][취소]를 오른쪽 끝에 둔다 (예전 배치 그대로) */
+#s-closet .crow .ccount{flex:none;margin:0}
+#s-closet.selecting .crow .ccount{flex:1;margin:0}
 #s-closet .crow .link{color:var(--ink)}
 #s-closet .crow .link:disabled{opacity:.4}
+/* 정렬 드롭다운 (Closet.tsx의 sortMenu): 개수 줄 오른쪽의 '최근 넣은 순 ⌄' 글자 버튼. 누르면 바로 아래 오른쪽 끝에 맞춰 목록이 펼쳐진다.
+   화살표는 위 화살표(ChevUp)를 뒤집어 아래로 쓰고, 펼치면 원래대로(위) 돌린다 */
+.csort-dd{position:relative;margin-left:auto}
+.csort-btn{display:inline-flex;align-items:center;gap:2px;min-height:44px;padding:0 6px;border:none;background:none;font-size:13px;font-weight:500;color:var(--ink)}
+.csort-btn .chev{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;transform:rotate(180deg);transition:transform .2s ease}
+.csort-btn.open .chev{transform:none}
+/* 가림막: 투명하게 화면 전체를 덮어, 목록 바깥을 누르면 닫히게 한다 */
+.csort-scrim{position:fixed;inset:0;z-index:29}
+.csort-menu{position:absolute;right:0;top:calc(100% - 2px);z-index:30;min-width:176px;margin:0;padding:6px;list-style:none;background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 28px rgba(17,17,17,.14)}
+.csort-menu button{width:100%;min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 12px;border:none;border-radius:10px;background:none;font-size:14px;color:var(--ink);text-align:left}
+.csort-menu button.on{background:var(--ph2);font-weight:700}
+/* 아직 못 쓰는 기준: 흐리게, 오른쪽에 '준비 중' */
+.csort-menu button:disabled{color:var(--soft);cursor:default}
+.csort-menu button span{font-size:11px;color:var(--soft)}
+@media (prefers-reduced-motion:reduce){.csort-btn .chev{transition:none}}
 /* 사진 왼쪽 위 체크 동그라미: 안 고르면 흰 테두리 빈 원, 고르면 먹색 원에 흰 체크 */
 .cpick{position:absolute;top:8px;left:8px;width:22px;height:22px;border-radius:50%;border:1.5px solid #fff;background:rgba(17,17,17,.18);display:flex;align-items:center;justify-content:center}
 .cpick.on{background:var(--ink);border-color:var(--ink)}
