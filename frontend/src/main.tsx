@@ -18,6 +18,10 @@ import './styles/dark.css' // 다크 모드 색 (<html data-theme="dark">일 때
 import { applyTheme, loadTheme } from './theme'
 // 첫 화면을 그리기 전에 저장해 둔 색 모드를 적용한다 (밝은 화면이 잠깐 보였다 어두워지지 않게)
 applyTheme(loadTheme())
+import { applyScrollMode } from './scrollMode'
+// 모바일 브라우저에서는 페이지 전체가 스크롤되게 한다 (주소창·버튼 막대가 접히도록, scrollMode.ts).
+// 첫 화면을 그리기 전에 정해야 폰 틀이 고정됐다 풀리며 화면이 흔들리지 않는다
+applyScrollMode()
 import App from './App'
 
 // HashRouter: Capacitor로 앱에 넣었을 때도 화면 이동이 깨지지 않게 주소에 #을 쓴다

@@ -4,6 +4,7 @@
 // 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다, 코드 리뷰 29번)
 import type { ReactNode } from 'react'
 import { emit, registerModuleReset } from './store'
+import { scrollerOf, viewHeight } from './scrollMode'
 
 /** 창 안에 그릴 내용을 돌려주는 함수. 창이 다시 그려질 때마다 불려서 최신 상태(S)를 보여 준다 */
 type Render = () => ReactNode
@@ -69,17 +70,28 @@ export function handleOverlayPopState() {
   O.sheet = null; O.modal = null; emit()
 }
 
-/** 화면 안에서만 스크롤해서 el을 가운데로 (폰 틀 자체는 움직이지 않게) */
+/** 화면만 스크롤해서 el을 가운데로 (폰 틀 자체는 움직이지 않게).
+ *  스크롤하는 칸은 기기마다 다르다(scrollMode.ts): 화면 칸(.screen)이면 그 칸의 가운데,
+ *  페이지 전체면 위쪽 날짜·로고 줄과 하단 탭에 가리지 않는 가운데 자리로 옮긴다 */
 export function showIn(el: HTMLElement | null) {
-  const scr = el?.closest('.screen'); if (!el || !scr) return
-  const r = el.getBoundingClientRect(), b = scr.getBoundingClientRect()
+  const scr = scrollerOf(el); if (!el || !scr) return
+  const r = el.getBoundingClientRect()
+  if (scr === document.scrollingElement) {
+    // 페이지 전체 스크롤: 위쪽 줄(.top, sticky)은 위에, 하단 탭(nav, fixed)은 아래에 겹쳐 있어서 그 사이를 보이는 칸으로 본다
+    const top = document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0
+    const nav = document.querySelector('#nav')?.getBoundingClientRect().top ?? window.innerHeight
+    scr.scrollTop += (r.top - top) - (nav - top - r.height) / 2
+    return
+  }
+  const b = scr.getBoundingClientRect()
   scr.scrollTop += (r.top - b.top) - (scr.clientHeight - r.height) / 2
 }
 
 /** slideToEnd가 움직이는 시간(ms). 사용자가 내려가는 모습은 보되 기다린다고 느끼지 않을 만큼 짧게 잡았다 */
 const SLIDE_MS = 220
 /**
- * el이 들어 있는 화면(.screen)을 맨 아래까지 "슉" 내려 준다 (폰 틀 자체는 움직이지 않게).
+ * el이 들어 있는 화면을 맨 아래까지 "슉" 내려 준다 (폰 틀 자체는 움직이지 않게).
+ *   스크롤하는 칸은 화면 칸(.screen) 또는 페이지 전체다 (scrollMode.ts의 scrollerOf).
  * - 늘 화면 맨 아래까지 내린다. 예전(slideIn)에는 el의 아래 끝이 화면 아래에 닿을 만큼만 내려서,
  *   하단 탭이 보이는 채로 멈추면 맨 아래 버튼('이 코디 저장하기' 등)이 탭에 가렸다 (11/27 버그).
  *   맨 아래에 닿으면 하단 탭이 다시 나타나지만(Layout.tsx), 화면 아래에 탭 높이만큼 여백(.screen의 padding-bottom)이 있어 가리지 않는다.
@@ -89,8 +101,8 @@ const SLIDE_MS = 220
  * - 기기 설정에서 '동작 줄이기'를 켠 사용자에게는 애니메이션 없이 바로 옮긴다.
  */
 export function slideToEnd(el: HTMLElement | null) {
-  const scr = el?.closest('.screen'); if (!scr) return
-  const from = scr.scrollTop, to = scr.scrollHeight - scr.clientHeight, dist = to - from
+  const scr = scrollerOf(el); if (!scr) return
+  const from = scr.scrollTop, to = scr.scrollHeight - viewHeight(scr), dist = to - from
   if (dist <= 0) return
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { scr.scrollTop = to; return }
   const start = performance.now()
