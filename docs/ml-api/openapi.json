@@ -160,6 +160,63 @@
         }
       }
     },
+    "/v1/keywords/recommend": {
+      "post": {
+        "summary": "Keywords Recommend",
+        "description": "옷이 없거나 부족한 사용자에게 살 만한 옷 키워드 (백엔드가 코디 추천이 EMPTY_CLOSET·NO_COMBINATION일 때 부른다). 모델을 쓰지 않아 빠르다.",
+        "operationId": "keywords_recommend_v1_keywords_recommend_post",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeywordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeywordResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/outfits/recommend": {
       "post": {
         "summary": "Recommend Outfits",
@@ -855,6 +912,159 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "Keyword": {
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "title": "Keyword"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "subcategory": {
+            "type": "string",
+            "title": "Subcategory"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "hex": {
+            "type": "string",
+            "title": "Hex"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "search_url": {
+            "type": "string",
+            "title": "Search Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "keyword",
+          "category",
+          "subcategory",
+          "color",
+          "hex",
+          "score",
+          "reasons",
+          "search_url"
+        ],
+        "title": "Keyword"
+      },
+      "KeywordRequest": {
+        "properties": {
+          "styles": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "미니멀",
+                "클래식",
+                "스트리트",
+                "캐주얼",
+                "페미닌",
+                "스포티"
+              ]
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Styles"
+          },
+          "owned": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "상의",
+                "덧입기",
+                "하의",
+                "아우터",
+                "원피스"
+              ]
+            },
+            "type": "array",
+            "title": "Owned",
+            "default": []
+          },
+          "k": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "K",
+            "default": 6
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Location"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeatherIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForecastIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "KeywordRequest"
+      },
+      "KeywordResponse": {
+        "properties": {
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/Keyword"
+            },
+            "type": "array",
+            "title": "Keywords"
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weather"
+          }
+        },
+        "type": "object",
+        "required": [
+          "keywords"
+        ],
+        "title": "KeywordResponse"
+      },
       "Location": {
         "properties": {
           "lat": {
@@ -1219,6 +1429,10 @@
             "type": "number",
             "title": "Similarity"
           },
+          "color_shift": {
+            "type": "number",
+            "title": "Color Shift"
+          },
           "description": {
             "type": "string",
             "title": "Description"
@@ -1238,6 +1452,7 @@
           "avatar_png_base64",
           "passed",
           "similarity",
+          "color_shift",
           "description",
           "prompt_version",
           "cost_usd"

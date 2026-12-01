@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ml import blob, tidy
 from ml.garment import PROBE, STYLES, GarmentClassifier, style_scores
 from ml.vocab import to_front, to_internal
+from ml.keywords import load_prior, recommend_keywords
 from ml.recommend import Recommender, recommend
 from ml.trend import load_trend
 from ml.weather import get_weather, weather_from, weather_from_backend
@@ -356,6 +357,50 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
                       similarity=round(sim, 3), description=desc, prompt_version=tidy.PROMPT_VERSION, cost_usd=cost)
 
 
+def resolve_weather(req: "RecommendRequest | KeywordRequest") -> dict | None:
+    """날씨: weather(직접) > forecast(백엔드 /api/weather 응답) > location(기상청). 다 없으면 None."""
+    if req.weather:
+        w = req.weather
+        return weather_from(temp=w.temp, tmin=w.min, tmax=w.max, wind=w.wind, pop=w.pop, rain=w.rain, snow=w.snow)
+    if req.forecast:
+        return weather_from_backend([h.model_dump() for h in req.forecast.forecasts], [d.model_dump() for d in req.forecast.dailyTemperatures])
+    return get_weather(req.location.lat, req.location.lon) if req.location else None
+
+
+class KeywordRequest(BaseModel):
+    styles: list[StyleName] = Field(default_factory=list, max_length=6)  # user_info.preferred_styles. 없으면 기본 아이템
+    owned: list[Literal["상의", "덧입기", "하의", "아우터", "원피스"]] = []  # 옷장에 이미 있는 종류. 빈 옷장이면 [] (없는 칸을 먼저 추천)
+    k: int = Field(6, ge=1, le=12)
+    location: Location | None = None  # 날씨: 코디 추천과 같은 세 가지 중 하나 (weather > forecast > location)
+    weather: WeatherIn | None = None
+    forecast: ForecastIn | None = None
+
+
+class Keyword(BaseModel):
+    keyword: str  # 화면에 보일 이름 "베이지 코트" (색 + 세부 종류)
+    category: str  # 프론트 종류 (상의·덧입기·하의·아우터·원피스)
+    subcategory: str  # 프론트 세부 종류
+    color: str  # 프론트 색 이름
+    hex: str  # 색 견본 (프론트 FRONT_COLORS)
+    score: float
+    reasons: list[str]
+    search_url: str  # 네이버 쇼핑 검색 링크 (누르면 이동)
+
+
+class KeywordResponse(BaseModel):
+    keywords: list[Keyword]
+    weather: dict | None = None  # 쓴 날씨 요약 (코디 추천과 같은 형식). 몰랐으면 null
+
+
+@v1.post("/keywords/recommend", response_model=KeywordResponse)
+def keywords_recommend(req: KeywordRequest) -> KeywordResponse:
+    """옷이 없거나 부족한 사용자에게 살 만한 옷 키워드 (백엔드가 코디 추천이 EMPTY_CLOSET·NO_COMBINATION일 때 부른다). 모델을 쓰지 않아 빠르다."""
+    weather = resolve_weather(req)
+    out = recommend_keywords(load_prior(), list(req.styles), list(req.owned), k=req.k, weather=weather, trend=load_trend())
+    log_event(event="keywords", returned=len(out), styles=req.styles, owned=req.owned, feels=weather["feels"] if weather else None)
+    return KeywordResponse(keywords=out, weather=weather)
+
+
 @v1.post("/outfits/recommend", response_model=RecommendResponse)
 def recommend_outfits(req: RecommendRequest, rec: Recommender = Depends(get_recommender)) -> RecommendResponse:
     ids = [it.id for it in req.items]
@@ -365,13 +410,7 @@ def recommend_outfits(req: RecommendRequest, rec: Recommender = Depends(get_reco
         raise HTTPException(400, "include_id가 옷장 목록에 없습니다")
     emb = {it.id: np.asarray(it.embedding, dtype=np.float32) for it in req.items if it.embedding is not None}
     items = [{**to_internal(d), "front_subcategory": d.get("subcategory")} for d in (it.model_dump(exclude={"embedding", "styles", "meta"}) for it in req.items)]
-    if req.weather:
-        w = req.weather
-        weather = weather_from(temp=w.temp, tmin=w.min, tmax=w.max, wind=w.wind, pop=w.pop, rain=w.rain, snow=w.snow)
-    elif req.forecast:
-        weather = weather_from_backend([h.model_dump() for h in req.forecast.forecasts], [d.model_dump() for d in req.forecast.dailyTemperatures])
-    else:
-        weather = get_weather(req.location.lat, req.location.lon) if req.location else None  # 락 밖에서 (기상청 응답을 기다리는 동안 다른 요청을 막지 않게)
+    weather = resolve_weather(req)  # 락 밖에서 (기상청 응답을 기다리는 동안 다른 요청을 막지 않게)
     weights = {req.style: 1.0} if req.style else {s: w for s, w in (req.style_weights or {}).items() if w > 0} or None
     if weights and rec.style is None and emb:
         raise HTTPException(503, "스타일 모델(style_probe.pt)이 서버에 없습니다")
