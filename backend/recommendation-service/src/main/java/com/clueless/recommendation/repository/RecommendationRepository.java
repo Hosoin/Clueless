@@ -98,7 +98,6 @@ public class RecommendationRepository {
                     .param("requestId", requestId).update();
         }
         replaceCalendar(userId, day, ids);
-        saveOriginal(userId, requestId, ids);
         return true;
     }
 
@@ -132,24 +131,6 @@ public class RecommendationRepository {
                 INSERT INTO public.outfit_calendar_items (calendar_id, closet_item_id)
                 SELECT :calendarId, unnest(:ids)
                 """).param("calendarId", calendarId).param("ids", ids, Types.ARRAY).update();
-    }
-
-    private void saveOriginal(long userId, UUID requestId, Long[] ids) {
-        jdbc.sql("""
-                WITH original AS (
-                    INSERT INTO public.saved_outfits (user_id, source_request_id)
-                    SELECT :userId, :requestId
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM public.saved_outfits s
-                        WHERE s.user_id = :userId AND s.source_request_id = :requestId
-                          AND ARRAY(SELECT i.closet_item_id FROM public.saved_outfit_items i
-                                    WHERE i.saved_outfit_id = s.id ORDER BY i.closet_item_id) = :ids
-                    )
-                    RETURNING id
-                )
-                INSERT INTO public.saved_outfit_items (saved_outfit_id, closet_item_id)
-                SELECT id, unnest(:ids) FROM original
-                """).param("userId", userId).param("requestId", requestId).param("ids", ids, Types.ARRAY).update();
     }
 
     private JdbcClient.StatementSpec inDay(String sql, long userId, Day day) {
