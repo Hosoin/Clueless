@@ -29,15 +29,13 @@ from transformers import CLIPModel, CLIPProcessor
 
 from ml.analyze import CLIP, CLIP_REVISION
 from ml.background import BackgroundRemover, crop_with_fallback, mask_fill
+from ml.garment import ITEM_PROMPTS, WORN_PROMPTS
 
 MIN_FILL = 0.45
 MIN_MAIN_SHARE = 0.99  # 깨끗한 크롭은 0.997 이상. 0.94대는 옷 일부가 떨어져 나간 경우
 MAX_EDGE = 0.25  # 테두리 픽셀 중 옷인 비율. 상품 사진은 옷이 화면 끝까지 찍히는 일이 많아서 넉넉하게
 MIN_RATIO, MAX_RATIO = 0.15, 0.75  # 다시 찍기 기준(garment.MIN_MASK_RATIO)과 같게
-WORN_PROMPTS = ["a photo of a person wearing clothes", "a fashion model posing in an outfit", "a mirror selfie of a person wearing clothes"]
-ITEM_PROMPTS = ["a photo of a garment laid flat on the floor", "a photo of clothing on a hanger",
-                "a product photo of a garment on a plain background", "a photo of folded clothes"]
-WORN_MARGIN = 0.0  # 착용 문장 유사도 - 상품 문장 유사도가 이보다 크면 착용 사진
+WORN_MARGIN = 0.0  # 원본 사진 기준 착용 문장 유사도 - 상품 문장 유사도가 이보다 크면 착용 사진 (문장은 garment와 같음)
 EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
