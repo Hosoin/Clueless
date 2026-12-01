@@ -10,13 +10,14 @@ import { ApiError } from './error'
 export const CLOSET_URL: string = import.meta.env.VITE_CLOSET_API_URL ?? ''
 
 /** 서비스별 가짜 데이터 스위치 (API_CONVENTION 2장·6장). true면 서버를 부르지 않고 요청 함수 안의 가짜 데이터를 돌려준다.
- *  환경 변수는 이 파일에서만 읽는다. 지금 closet은 옷 사진 분석(api/items.ts)만 이 값을 본다.
+ *  환경 변수는 이 파일에서만 읽는다. closet은 옷(api/items.ts)과 캘린더·저장한 코디(api/calendar.ts)가 본다.
  *  region은 지역 불러오기(api/region.ts)가 본다. 켜면 위치 권한은 실제로 묻고, 지역 이름만 가짜를 준다 (카카오 키가 없을 때도 같음)
  *  'true'일 때만 켜지므로 값을 안 적으면 실제 서버를 부른다 */
 export const MOCK = {
   closet: import.meta.env.VITE_MOCK_CLOSET === 'true',
   region: import.meta.env.VITE_MOCK_REGION === 'true',
   weather: import.meta.env.VITE_MOCK_WEATHER === 'true', // 날씨(api/weather.ts). 기상청 키가 없는 로컬 백엔드에서 화면을 볼 때 켠다
+  recommendation: import.meta.env.VITE_MOCK_RECOMMENDATION === 'true', // 코디 추천·선택(api/outfits.ts). 백엔드 없이 홈 추천 흐름을 볼 때 켠다
 }
 
 /** 가짜 데이터도 바로 주지 않고 잠깐(ms) 기다렸다 준다. 서버 없이도 '확인 중' 같은 기다리는 화면을 볼 수 있게 */
