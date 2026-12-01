@@ -60,7 +60,7 @@ public class GarmentAnalysisClient implements AutoCloseable {
     }
 
     private GarmentAnalysisClient(String base, String key, ObjectMapper mapper, Duration timeout, boolean devOnly) {
-        this.endpoint = endpoint(base, devOnly);
+        this.endpoint = endpoint(base, devOnly, "/v1/garments/analyze");
         this.key = key;
         this.timeout = timeout;
         this.json = mapper.reader(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
@@ -117,7 +117,8 @@ public class GarmentAnalysisClient implements AutoCloseable {
         return failure(HttpStatus.BAD_GATEWAY);
     }
 
-    private static URI endpoint(String base, boolean devOnly) {
+    /** ML 기본 주소 + 경로. HTTPS와 루프백 HTTP(그리고 dev 프로필의 개발 서버)만 허용, 아니면 null. 정리 클라이언트도 같이 쓴다. */
+    static URI endpoint(String base, boolean devOnly, String path) {
         try {
             var uri = URI.create(base.strip());
             String host = uri.getHost();
@@ -136,7 +137,7 @@ public class GarmentAnalysisClient implements AutoCloseable {
                 // Do not resolve a plaintext destination through DNS.
                 safeBase = "http://127.0.0.1" + (uri.getPort() == -1 ? "" : ":" + uri.getPort()) + uri.getRawPath();
             }
-            return URI.create(safeBase.replaceFirst("/+$", "") + "/v1/garments/analyze");
+            return URI.create(safeBase.replaceFirst("/+$", "") + path);
         } catch (IllegalArgumentException ex) {
             return null;
         }

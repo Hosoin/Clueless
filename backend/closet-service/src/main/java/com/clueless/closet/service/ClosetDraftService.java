@@ -55,7 +55,11 @@ public class ClosetDraftService {
         }
         String subcategory = prediction(analysis.path("subcategory"));
         String rawColor = prediction(analysis.path("color_name"));
-        String hex = swatch(analysis.path("colors"), rawColor);
+        // ML이 color_name.hex를 주면 그 값(실제 옷 색, 없으면 팔레트 색). 예전 ML은 이름이 같은 colors[] 항목에서 찾는다 (60%가 null)
+        String hex = colorNameHex(analysis.path("color_name"));
+        if (hex == null) {
+            hex = swatch(analysis.path("colors"), rawColor);
+        }
         var standardColor = ClosetColor.fromLabel(rawColor);
         String color = standardColor == null ? null : standardColor.label();
         List<String> styles = styles(analysis.path("style"));
@@ -112,6 +116,11 @@ public class ClosetDraftService {
             styles.add(value);
         }
         return styles;
+    }
+
+    private static String colorNameHex(JsonNode colorName) {
+        String hex = text(colorName.path("hex"));
+        return hex != null && hex.matches("#[0-9A-Fa-f]{6}") ? hex.toUpperCase(Locale.ROOT) : null;
     }
 
     private static String swatch(JsonNode colors, String color) {

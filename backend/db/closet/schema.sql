@@ -32,14 +32,22 @@ CREATE TABLE public.closet_items (
     status text NOT NULL,
     disp_yn char(1) NOT NULL DEFAULT 'Y',
     recommend_yn char(1) NOT NULL DEFAULT 'Y',
+    tidy_status text NOT NULL DEFAULT 'NONE',
+    tidy_attempts integer NOT NULL DEFAULT 0,
+    tidy_blob text,
+    avatar_blob text,
+    tidy_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT closet_items_status_chk CHECK (status IN ('DRAFT', 'CONFIRMED')),
     CONSTRAINT closet_items_disp_yn_chk CHECK (disp_yn IN ('Y', 'N')),
-    CONSTRAINT closet_items_recommend_yn_chk CHECK (recommend_yn IN ('Y', 'N'))
+    CONSTRAINT closet_items_recommend_yn_chk CHECK (recommend_yn IN ('Y', 'N')),
+    CONSTRAINT closet_items_tidy_status_chk CHECK (tidy_status IN ('NONE', 'PENDING', 'RUNNING', 'DONE', 'FAILED'))
 );
 
 CREATE INDEX closet_items_user_id_idx ON public.closet_items (user_id);
+CREATE INDEX closet_items_tidy_queue_idx ON public.closet_items (tidy_at NULLS FIRST, id)
+    WHERE tidy_status IN ('PENDING', 'RUNNING');
 
 CREATE TABLE public.outfit_recs (
     request_id uuid PRIMARY KEY,

@@ -38,12 +38,12 @@ public class ClosetItemRepository {
 
     public Optional<DraftValues> lockDraft(long userId, long itemId) {
         return jdbc.sql("""
-                SELECT category, color FROM public.closet_items
+                SELECT category, color, image_blob FROM public.closet_items
                 WHERE user_id = ? AND id = ? AND status = 'DRAFT' AND disp_yn = 'Y'
                 FOR UPDATE
                 """)
                 .params(userId, itemId)
-                .query((rs, row) -> new DraftValues(rs.getString("category"), rs.getString("color")))
+                .query((rs, row) -> new DraftValues(rs.getString("category"), rs.getString("color"), rs.getString("image_blob")))
                 .optional();
     }
 
@@ -69,7 +69,9 @@ public class ClosetItemRepository {
     }
 
     public enum EditField {
-        NAME, CATEGORY, SUBCATEGORY, COLOR, STYLES, TAGS, MEMO, COLOR_HEX, RECOMMEND_YN;
+        NAME, CATEGORY, SUBCATEGORY, COLOR, STYLES, TAGS, MEMO, COLOR_HEX, RECOMMEND_YN,
+        // 확정 때 서비스가 정하는 값 (요청 본문으로는 받지 않는다)
+        IMAGE_BLOB, TIDY_STATUS;
 
         private int sqlType() {
             return this == STYLES || this == TAGS ? Types.ARRAY : Types.VARCHAR;
@@ -80,7 +82,7 @@ public class ClosetItemRepository {
         }
     }
 
-    public record DraftValues(String category, String color) { }
+    public record DraftValues(String category, String color, String imageBlob) { }
 
     public List<ListValues> findList(long userId, String category, List<String> colorLabels, String recommendYn) {
         String sql = """
@@ -137,13 +139,76 @@ public class ClosetItemRepository {
     public record DetailValues(long id, String name, String category, String subcategory, String color, String colorHex,
             String[] styles, String[] tags, String memo, String recommendYn, boolean hasImage) { }
 
+    /** 옷장 화면 사진: AI 정리가 끝났으면 정리 사진, 아니면 원래 크롭. */
     public Optional<String> findImageBlob(long userId, long itemId) {
         return jdbc.sql("""
-                SELECT image_blob FROM public.closet_items
+                SELECT CASE WHEN tidy_status = 'DONE' AND NULLIF(btrim(tidy_blob), '') IS NOT NULL THEN tidy_blob ELSE image_blob END
+                FROM public.closet_items
                 WHERE user_id = ? AND id = ? AND status = 'CONFIRMED' AND disp_yn = 'Y'
                 """)
                 .params(userId, itemId)
                 .query(String.class)
                 .optional();
     }
+
+    /** 대기 중인 정리 작업 하나를 RUNNING으로 가져간다. 여러 서버가 같은 행을 잡지 않게 SKIP LOCKED, 오래 멈춘 RUNNING은 다시 가져간다. */
+    public Optional<TidyJob> claimTidy(int maxAttempts, int staleSeconds) {
+        return jdbc.sql("""
+                UPDATE public.closet_items
+                SET tidy_status = 'RUNNING', tidy_attempts = tidy_attempts + 1, tidy_at = clock_timestamp()
+                WHERE id = (
+                    SELECT id FROM public.closet_items
+                    WHERE status = 'CONFIRMED' AND disp_yn = 'Y' AND tidy_attempts < :max
+                      AND (tidy_status = 'PENDING'
+                           OR tidy_status = 'RUNNING' AND tidy_at < clock_timestamp() - make_interval(secs => :stale))
+                    ORDER BY tidy_at NULLS FIRST, id
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED)
+                RETURNING id, user_id, image_blob, category, subcategory, color,
+                          meta_json -> 'sleeve' ->> 'name' AS sleeve, meta_json -> 'print' ->> 'name' AS print
+                """)
+                .param("max", maxAttempts).param("stale", staleSeconds)
+                .query((rs, row) -> new TidyJob(rs.getLong("id"), rs.getLong("user_id"), rs.getString("image_blob"),
+                        rs.getString("category"), rs.getString("subcategory"), rs.getString("color"),
+                        rs.getString("sleeve"), rs.getString("print")))
+                .optional();
+    }
+
+    /** 시도 횟수를 다 쓴 대기·멈춘 작업은 FAILED (원래 크롭을 계속 쓴다). */
+    public int failExhaustedTidy(int maxAttempts, int staleSeconds) {
+        return jdbc.sql("""
+                UPDATE public.closet_items SET tidy_status = 'FAILED', tidy_at = clock_timestamp()
+                WHERE tidy_attempts >= :max
+                  AND (tidy_status = 'PENDING'
+                       OR tidy_status = 'RUNNING' AND tidy_at < clock_timestamp() - make_interval(secs => :stale))
+                """)
+                .param("max", maxAttempts).param("stale", staleSeconds)
+                .update();
+    }
+
+    /** 다시 대기열 뒤로. refund면 이번 시도를 횟수에서 뺀다 (ML 처리량 한도 429처럼 옷 탓이 아닌 경우). */
+    public void retryTidy(long itemId, boolean refund) {
+        jdbc.sql("""
+                UPDATE public.closet_items
+                SET tidy_status = 'PENDING', tidy_at = clock_timestamp(),
+                    tidy_attempts = CASE WHEN :refund THEN greatest(tidy_attempts - 1, 0) ELSE tidy_attempts END
+                WHERE id = :id AND tidy_status = 'RUNNING'
+                """)
+                .param("refund", refund).param("id", itemId)
+                .update();
+    }
+
+    public void finishTidy(long itemId, boolean done, String tidyBlob, String avatarBlob) {
+        jdbc.sql("""
+                UPDATE public.closet_items
+                SET tidy_status = :status, tidy_blob = :tidy, avatar_blob = :avatar, tidy_at = clock_timestamp()
+                WHERE id = :id AND tidy_status = 'RUNNING'
+                """)
+                .param("status", done ? "DONE" : "FAILED").param("tidy", tidyBlob, Types.VARCHAR)
+                .param("avatar", avatarBlob, Types.VARCHAR).param("id", itemId)
+                .update();
+    }
+
+    public record TidyJob(long id, long userId, String imageBlob, String category, String subcategory, String color,
+            String sleeve, String print) { }
 }
