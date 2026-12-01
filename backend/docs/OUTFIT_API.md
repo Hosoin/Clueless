@@ -108,7 +108,7 @@
 
 ## 5. DB 계약 및 반영 주의
 
-근거: `db/closet/schema.sql`, `migrations/005_outfit_recs.sql`, `006_outfit_recs_selected_yn.sql`, `007_saved_outfits_and_calendar.sql`. 저장 코디·캘린더 테이블의 정의는 007을 기준으로 하며 실제 DB 반영 여부는 별도 확인한다.
+근거: `db/closet/schema.sql`, `migrations/005_outfit_recs.sql`, `006_outfit_recs_selected_yn.sql`, `007_saved_outfits_and_calendar.sql`, `008_saved_outfits_outfit_id.sql`. 저장 코디·캘린더 테이블의 정의는 007+008을 기준으로 하며 실제 DB 반영 여부는 별도 확인한다.
 
 | 테이블 | 사용 내용 |
 |---|---|
@@ -116,8 +116,8 @@
 | `public.closet_items` | 본인 추천 후보 조회, 선택된 옷 저장 직전 재확인 및 행 잠금 |
 | `public.outfit_recs` | UUID PK `request_id`, FK `user_id`, nullable `style`, timestamptz `recommended_at`, `selected_yn`(Y/N, 기본 N) |
 | `public.outfit_recs_items` | `request_id`+`closet_item_id` 복합 PK, 각 추천/옷 테이블 FK |
-| `public.saved_outfits` | identity PK `id`, FK `user_id`, nullable FK `source_request_id`, `saved_at`(timestamptz, 기본 now()) |
-| `public.saved_outfit_items` | `saved_outfit_id`+`closet_item_id` 복합 PK, 저장 코디 삭제 CASCADE·옷 삭제 RESTRICT |
+| `public.saved_outfits` | identity PK `id`(내부), 저장 코디 ID `outfit_id`(bigserial, UNIQUE, > 0), FK `user_id`, `saved_at`(timestamptz, 기본 now()). 추천 출처는 기록하지 않음 (008) |
+| `public.saved_outfit_items` | `saved_outfit_id`(→ `saved_outfits.outfit_id`)+`closet_item_id` 복합 PK, 저장 코디 삭제 CASCADE·옷 삭제 RESTRICT |
 | `public.outfit_calendar` | identity PK `id`, FK `user_id`, `outfit_date`(date), `disp_yn`(Y/N, 기본 Y). 활성 기록에만 `(user_id, outfit_date)` 유니크 인덱스 |
 | `public.outfit_calendar_items` | `calendar_id`+`closet_item_id` 복합 PK, 캘린더 삭제 CASCADE·옷 삭제 RESTRICT |
 

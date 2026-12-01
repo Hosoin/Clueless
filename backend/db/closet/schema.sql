@@ -59,12 +59,14 @@ CREATE TABLE public.outfit_recs_items (
 CREATE TABLE public.saved_outfits (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id bigint NOT NULL REFERENCES public.user_info(id),
-    source_request_id uuid REFERENCES public.outfit_recs(request_id),
-    saved_at timestamptz NOT NULL DEFAULT now()
+    saved_at timestamptz NOT NULL DEFAULT now(),
+    outfit_id bigserial NOT NULL,  -- 저장 코디를 밖에서 가리키는 ID (id는 내부 PK)
+    CONSTRAINT saved_outfits_outfit_id_key UNIQUE (outfit_id),
+    CONSTRAINT saved_outfits_outfit_id_positive_chk CHECK (outfit_id > 0)
 );
 
 CREATE TABLE public.saved_outfit_items (
-    saved_outfit_id bigint NOT NULL REFERENCES public.saved_outfits(id) ON DELETE CASCADE,
+    saved_outfit_id bigint NOT NULL REFERENCES public.saved_outfits(outfit_id) ON DELETE CASCADE,
     closet_item_id bigint NOT NULL REFERENCES public.closet_items(id) ON DELETE RESTRICT,
     PRIMARY KEY (saved_outfit_id, closet_item_id)
 );
