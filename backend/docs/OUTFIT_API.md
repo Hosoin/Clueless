@@ -1,6 +1,6 @@
 # 코디 추천 API — FE 연동 및 배포 확인표
 
-기준: 2026-12-01 PR #103 작업 중 소스 스냅샷 및 추천 선택 계약. 대상은 `recommendation-service`(기본 포트 8082)다. 이 문서는 코드상 계약을 설명하며 빌드·테스트 통과, DB 반영, 실제 배포 또는 FE E2E 완료를 뜻하지 않는다. 병렬 구현 중이므로 통합 시 아래 근거 파일과 다시 대조한다.
+기준: 2026-12-01 작업 중 소스 스냅샷 및 #108 선택 저장 계약. 대상은 `recommendation-service`(기본 포트 8082)다. 이 문서는 코드상 계약을 설명하며 빌드·테스트 통과, DB 반영, 실제 배포 또는 FE E2E 완료를 뜻하지 않는다. 병렬 구현 중이므로 통합 시 아래 근거 파일과 다시 대조한다.
 
 ## 1. 인증 및 공통 호출
 
@@ -74,11 +74,12 @@
 
 - 성공: `204 No Content`. JSON 파싱하지 않는다.
 - 본인의 **서울 기준 오늘** 추천만 선택할 수 있다. 타인·과거 날짜·존재하지 않는 UUID는 모두 `404 RECOMMENDATION_NOT_FOUND`다.
-- 선택·재선택은 오늘의 기존 `selected_yn`을 N으로 바꾸고 대상만 Y로 갱신하는 처리와 **KST 오늘의 활성 캘린더 및 구성 교체**만 하나의 트랜잭션으로 처리한다. 하나라도 실패하면 모두 롤백하며 부분 성공을 반환하지 않는다. 과거 날짜의 선택·캘린더는 변경하지 않는다.
+- #108의 선택 저장 계약: 오늘의 기존 선택을 N으로 바꾸고 대상만 Y로 갱신하는 처리, **KST 오늘의 활성 캘린더 및 구성 교체**만 하나의 트랜잭션으로 처리한다. 하나라도 실패하면 모두 롤백하며 부분 성공을 반환하지 않는다. 과거 날짜의 선택·캘린더는 변경하지 않는다.
 - 활성 캘린더는 본인·KST 오늘·`disp_yn='Y'`인 기록이다. 없으면 생성하고, 있으면 해당 기록의 옷 구성을 선택한 추천의 구성으로 교체한다.
-- 선택·재선택은 `saved_outfits`와 자식 테이블 `saved_outfit_items`에 쓰지 않는다. 기존 저장 코디·편집본을 생성·변경·삭제하지 않으며, 과거 선택 이력의 자동 backfill도 수행하지 않는다.
+- 선택·재선택은 `saved_outfits`와 `saved_outfit_items`를 생성·수정·삭제하지 않는다. 기존 저장 행은 그대로 유지하며, 삭제되거나 편집된 저장 코디를 재선택으로 복구하지 않는다. 저장 목록에 추가하려면 명시적으로 `POST /api/saved-outfits`를 호출한다.
+- 과거 선택 이력을 저장 목록으로 자동 backfill하지 않는다. **저장한 코디를 오늘 입기·다른 날에 배정하기** 또는 **그날의 옷 구성만 수정하기**에는 이 선택 API 대신 `closet-service`의 `PUT /api/calendar/{date}`를 사용한다([요청 예시](FE_API_HANDOFF.md#13-캘린더-등록전체-교체-미배포-로컬-계약)). 이 경로는 원본 추천의 선택 상태를 바꾸거나 코디를 자동 저장하지 않는다.
 - 선택은 추천 횟수를 추가 소비하지 않는다. UUID 경로는 표준 8-4-4-4-12 형태의 16진수(대소문자 허용)여야 한다.
-- 추천 이력·현재 선택·저장 코디·캘린더를 읽는 신규 GET은 이 문서의 선택 계약 범위에 포함하지 않는다. 선택 해제 API도 없다. 새로고침 후 상태 복원은 별도 계약 확인이 필요하다.
+- 추천 이력·현재 선택 조회 및 선택 해제 API는 제공하지 않는다. 저장 코디 목록은 별도 `closet-service`(8081)의 미배포 로컬 계약인 `GET /api/saved-outfits`로 조회한다([FE 연동 요약 §15](FE_API_HANDOFF.md#15-저장-코디-목록-조회-미배포-로컬-계약)). 본인 세션 쿠키가 필요하며 CSRF·날짜·본문·`user_id`는 불필요하다. 응답의 `savedOutfitId`로 `PUT /api/calendar/{date}`에 배정할 수 있다. 저장 코디 쓰기도 closet-service의 미배포 로컬 계약을 따른다([FE 연동 요약 §16](FE_API_HANDOFF.md#16-저장-코디-생성전체-교체삭제-미배포-로컬-계약)). `POST /api/saved-outfits`에 `{"calendarDate":"2026-12-02"}`를 보내면 매 요청 별도 새 저장을 만들고 `201`·`{"savedOutfitId":"42"}`를 반환한다. 추천 출처는 저장하지 않으며, 활성 날짜 없음은 `404`, 불완전 조합은 `409`다. `PUT /api/saved-outfits/{id}`는 `{"closetItemIds":["3","4"]}`로 기존 저장 구성만 전체 교체하고 ID·`savedAt`을 유지한다. 본인의 숨긴 확정 의류는 해당 저장에 이미 있던 것만 유지할 수 있다. `DELETE /api/saved-outfits/{id}`는 본문 없이 저장 코디와 구성만 물리 삭제하며 재삭제는 `404`다. PUT·DELETE 성공은 `204`·빈 본문이다. POST·PUT은 지정 필드만 있는 JSON으로 요청하며 입력 오류 `400`·크기 초과 `413`·지원하지 않는 Content-Type `415`를 구분한다. 모든 쓰기는 본인 세션과 같은 세션의 CSRF 토큰이 필요하다. DELETE 후 캘린더 조회와 다른 저장 코디·의류 유지 확인 절차는 §16을 따른다. 같은 추천을 재선택해도 저장 목록은 바뀌지 않으며 삭제한 저장 코디도 복구되지 않는다. 개발서버·실제 FE 쓰기 연동은 미검증이다. 캘린더 조회는 별도 `closet-service`(8081)의 로컬 계약인 `GET /api/calendar?month=YYYY-MM`, `GET /api/calendar/{date}`를 따른다([FE 연동 요약 §12](FE_API_HANDOFF.md#12-캘린더-조회-미배포-로컬-계약)). 세션 쿠키가 필요하고 GET에는 CSRF가 필요하지 않다. 별도 배포·FE 상태 복원 검증은 수행하지 않았다.
 
 ## 4. 오류 계약
 
@@ -108,7 +109,7 @@
 
 ## 5. DB 계약 및 반영 주의
 
-근거: `db/closet/schema.sql`, `migrations/005_outfit_recs.sql`, `006_outfit_recs_selected_yn.sql`, `007_saved_outfits_and_calendar.sql`. 저장 코디·캘린더 테이블의 정의는 007을 기준으로 하며 실제 DB 반영 여부는 별도 확인한다.
+근거: `db/closet/schema.sql`, `migrations/005_outfit_recs.sql`, `006_outfit_recs_selected_yn.sql`, `007_saved_outfits_and_calendar.sql`, `008_saved_outfit_id.sql`. 현재 저장 코디 계약은 신규 `schema.sql` 또는 007 다음 008 적용 상태를 기준으로 하며 실제 DB 반영 여부는 별도 확인한다.
 
 | 테이블 | 사용 내용 |
 |---|---|
@@ -116,18 +117,27 @@
 | `public.closet_items` | 본인 추천 후보 조회, 선택된 옷 저장 직전 재확인 및 행 잠금 |
 | `public.outfit_recs` | UUID PK `request_id`, FK `user_id`, nullable `style`, timestamptz `recommended_at`, `selected_yn`(Y/N, 기본 N) |
 | `public.outfit_recs_items` | `request_id`+`closet_item_id` 복합 PK, 각 추천/옷 테이블 FK |
-| `public.saved_outfits` | identity PK `id`, FK `user_id`, nullable FK `source_request_id`, `saved_at`(timestamptz, 기본 now()) |
-| `public.saved_outfit_items` | `saved_outfit_id`+`closet_item_id` 복합 PK, 저장 코디 삭제 CASCADE·옷 삭제 RESTRICT |
+| `public.saved_outfits` | 내부 identity PK `id`, 별도 자동 생성 UNIQUE bigint `outfit_id`(외부 `savedOutfitId` 문자열), FK `user_id`, `saved_at`(timestamptz, 기본 now()) |
+| `public.saved_outfit_items` | `saved_outfit_id`+`closet_item_id` 복합 PK, `saved_outfit_id`는 `saved_outfits.outfit_id` 참조, 저장 코디 삭제 CASCADE·옷 삭제 RESTRICT |
 | `public.outfit_calendar` | identity PK `id`, FK `user_id`, `outfit_date`(date), `disp_yn`(Y/N, 기본 Y). 활성 기록에만 `(user_id, outfit_date)` 유니크 인덱스 |
 | `public.outfit_calendar_items` | `calendar_id`+`closet_item_id` 복합 PK, 캘린더 삭제 CASCADE·옷 삭제 RESTRICT |
 
-추천 생성 시에는 추천 ID·회원·요청 스타일·시각·선택 여부와 옷 연결만 저장한다. 선택·재선택 시에는 `selected_yn`과 오늘 캘린더 및 그 옷 연결만 갱신하며, 저장 코디 두 테이블에는 쓰지 않는다. `reasons`, `template`, `roles`, `modelVersion`, 응답 당시 표시 정보·날씨 스냅샷은 저장하지 않는다. `style` 생략 시 적용한 선호 스타일도 별도 스냅샷으로 저장하지 않는다.
+추천 생성 시에는 추천 ID·회원·요청 스타일·시각·선택 여부와 옷 연결만 저장한다. #108 선택 시에는 `selected_yn`과 KST 오늘 캘린더 및 그 옷 연결만 갱신한다. 저장 코디 신규 생성은 명시적 `POST /api/saved-outfits`에서만 수행하며 캘린더 전체 구성을 복사한다. `source_request_id`는 제거되어 추천 출처를 저장·보존하지 않는다. 기존 저장 구성은 선택·재선택으로 바꾸지 않는다. 목록 정렬은 `saved_at DESC, outfit_id DESC`이며 내부 PK `id`를 외부 API 식별자로 사용하지 않는다. `reasons`, `template`, `roles`, `modelVersion`, 응답 당시 표시 정보·날씨 스냅샷은 저장하지 않는다. `style` 생략 시 적용한 선호 스타일도 별도 스냅샷으로 저장하지 않는다.
 
 신규 DB에만 전체 `schema.sql`을 사용한다. 기존 DB는 실제 구조와 이력을 먼저 확인한다. 005는 추천 두 테이블이 없는 DB용이며, 파일 주석상 dev DB에는 기존 테이블이 있어 구조를 확인하고 006부터 적용하도록 되어 있다. 이는 현 DB 조회 결과가 아니다. 006은 `selected_yn`을 한 번 추가하는 SQL로 반복 실행용이 아니다. 기존 추천은 기본 N이 된다. `spring.sql.init.mode=never`이므로 앱 시작이 migration 실행을 대신하지 않는다.
 
 007은 저장 코디·캘린더 4개 테이블과 활성 캘린더 유니크 인덱스를 추가한다. `IF NOT EXISTS`는 수동 생성된 기존 객체의 정의까지 검증하거나 보정하지 않는다. 적용 전 실제 컬럼·PK·FK·CHECK·부분 유니크 인덱스를 007과 대조하고, 차이가 있으면 별도 정합화 절차를 확인한다. 이 문서 작업에서는 개발 DB 조회·적용을 수행하지 않았다.
 
-일일 단일 선택 및 횟수 제한은 서비스의 회원 행 잠금과 트랜잭션으로 조정한다. `outfit_recs` 자체에 날짜별 한도·하루 단일 선택 유니크 제약은 없다. 007의 활성 캘린더 유니크 인덱스는 이와 별개다. 선택·재선택에는 저장 코디의 source+구성 중복 확인이나 자동 저장이 필요하지 않다.
+### 008 전환 절차 (empty-only, 실행 전 필수 확인)
+
+- **신규 설치:** 최신 `schema.sql`만 사용한다. 신규 스키마에 007·008을 다시 적용하지 않는다.
+- **기존 DB:** 007 적용 상태와 실제 카탈로그(컬럼·기본값/identity·PK·UNIQUE·FK·인덱스)를 대조한 뒤에만 `008_saved_outfit_id.sql`을 한 번 적용한다. 008은 007 다음의 **empty-only migration**이며 데이터 이관 도구가 아니다.
+- **쓰기 중단:** 신구 앱/DB 스키마는 호환되지 않는다. 관련 앱·배치의 쓰기를 중단하고 진행 중 트랜잭션을 정리한 다음, 백업과 복구 가능성을 확인한다. 적용 계정의 DDL 소유권/롤과 앱 실행 롤의 테이블·새 시퀀스 권한을 확인한다.
+- **비어 있지 않으면 중단:** `saved_outfits` 또는 `saved_outfit_items`에 데이터가 있으면 적용을 중단한다. 통과를 위해 임의 DELETE/TRUNCATE하거나 스키마를 재생성하지 않는다. 별도 데이터 이관·승인 계획이 필요하다.
+- **적용 후 검증:** 내부 `id` PK와 별도 자동 생성 UNIQUE bigint `outfit_id`, 구성 FK의 `outfit_id` 참조, `source_request_id` 제거, 목록 정렬 및 실제 앱 롤의 INSERT/시퀀스 사용 권한을 확인한다. 기존 클라이언트의 savedOutfitId 캐시를 무효화하고 새 목록을 조회한 뒤 신규 앱과 함께 쓰기를 재개한다.
+- **롤백:** 이전 앱만 단독으로 되돌리지 않는다. 쓰기를 다시 중단하고 앱·DB를 함께 복구할 검증된 계획과 백업을 사용한다. 이 문서 작업에서는 외부 DB 조회·적용·권한 검증을 수행하지 않았다.
+
+일일 단일 선택 및 횟수 제한은 서비스의 회원 행 잠금과 트랜잭션으로 조정한다. `outfit_recs` 자체에 날짜별 한도·하루 단일 선택 유니크 제약은 없다. 007의 활성 캘린더 유니크 인덱스는 이와 별개다. 명시적 저장 POST는 같은 날짜·구성을 보내도 매번 새 행을 생성하며 구성 중복 제거를 수행하지 않는다.
 
 ## 6. 설정 및 배포 체크리스트 — 미검증 항목
 
@@ -136,9 +146,8 @@
 - [ ] Java 21 및 현재 Gradle/Spring Boot 구성으로 통합 빌드·관련 테스트를 실행하고 결과 확인.
 - [ ] `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_CA_CERT`를 배포 환경에 공급. 추천 서비스의 기본 DB TLS는 `verify-full`이며 CA 파일 접근·호스트 인증 확인.
 - [ ] `dev-no-ca`는 prod/production이 아닌 조건에서 `sslmode=require`로 바뀌는 개발용 예외다. 운영에 검증 생략 설정을 적용하지 않음.
-- [ ] 실제 DB 테이블·FK·권한·`selected_yn` 및 007 반영 상태를 확인. 수동 생성된 저장 코디·캘린더 객체가 있으면 007의 실제 정의와 대조. 파괴적 schema 재적용 금지.
-- [ ] 선택·재선택에서 `selected_yn`과 KST 오늘 활성 캘린더/구성 교체의 전체 롤백을 검증. 최초 선택·동일 추천 재선택·다른 추천으로 변경 모두 `saved_outfits`/`saved_outfit_items` 쓰기가 없고 기존 저장 코디·편집본 및 과거 기록이 변하지 않는지 확인.
-- [ ] 추천 서비스 DB 계정의 선택 경로에는 추천 조회·선택 갱신 및 캘린더/구성 조회·생성·교체에 필요한 권한을 확인한다. 저장 코디 두 테이블과 해당 identity 시퀀스의 쓰기 권한을 선택·재선택의 필수 조건으로 요구하지 않으며, 그 쓰기 권한 없이도 선택이 성공하는지 검증한다.
+- [ ] 실제 DB 테이블·FK·권한·`selected_yn` 및 007→008 반영 상태를 확인. 수동 생성된 저장 코디·캘린더 객체가 있으면 007의 실제 정의와 대조. 파괴적 schema 재적용 금지.
+- [ ] 선택 갱신·KST 오늘 활성 캘린더/구성 교체의 전체 롤백과 과거 기록 비변경을 검증. 추천 서비스 DB 권한은 이 선택 경로에 저장 코디 INSERT/UPDATE/DELETE를 요구하지 않는지 확인. 선택·재선택·실패 시 기존 저장 목록/편집본이 그대로이며 삭제한 저장이 복구되지 않는지 확인. 명시적 저장 POST에서만 캘린더 전체 구성으로 새 행이 생기고 외부 `outfit_id`가 자동 발급되는지 별도 검증.
 - [ ] `CLOSET_API_BASE_URL` 설정. 기본 `http://127.0.0.1:8081`; 다른 컨테이너/서버에서는 loopback이 closet-service가 아님. HTTPS origin 또는 HTTP loopback만 허용하며 경로·사용자정보·쿼리·fragment는 허용하지 않음. 잘못된 값은 생성자에서 실패.
 - [ ] closet-service의 `/api/internal/session/verify` POST가 쿠키와 CSRF를 검증하고 `200 application/json`의 문자열 `id`를 반환하는지 통합 확인. 인증 연결은 3초, 날씨 연결은 5초 제한이며 HTTP redirect를 따라가지 않음.
 - [ ] `ML_API_URL`, `ML_API_KEY`를 서버에 공급. URL에는 클라이언트가 `/v1/outfits/recommend`를 붙이므로 전체 endpoint를 중복 입력하지 않음. HTTPS 또는 HTTP loopback 허용. 단독 `dev` profile에서만 코드의 정확한 사설 HTTP 개발 주소 예외가 있음. 사설 HTTP 주소 전반이 허용되는 것은 아님.

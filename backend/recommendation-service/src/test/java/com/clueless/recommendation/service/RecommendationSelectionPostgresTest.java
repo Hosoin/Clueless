@@ -196,10 +196,13 @@ class RecommendationSelectionPostgresTest {
     }
 
     private void saved(long owner, long... items) {
-        long id = sql.sql("INSERT INTO saved_outfits(user_id) VALUES (?) RETURNING id")
-                .param(owner).query(Long.class).single();
+        long outfitId = sql.sql("""
+                INSERT INTO saved_outfits(user_id,outfit_id)
+                VALUES (?, 9007199254740993 + nextval(pg_get_serial_sequence('public.saved_outfits', 'outfit_id')))
+                RETURNING outfit_id
+                """).param(owner).query(Long.class).single();
         for (long item : items) {
-            sql.sql("INSERT INTO saved_outfit_items(saved_outfit_id,closet_item_id) VALUES (?,?)").params(id, item).update();
+            sql.sql("INSERT INTO saved_outfit_items(saved_outfit_id,closet_item_id) VALUES (?,?)").params(outfitId, item).update();
         }
     }
 
@@ -219,9 +222,9 @@ class RecommendationSelectionPostgresTest {
 
     private List<Map<String, Object>> savedOutfits(long owner) {
         return sql.sql("""
-                SELECT s.id, s.saved_at, i.closet_item_id
-                FROM saved_outfits s LEFT JOIN saved_outfit_items i ON i.saved_outfit_id = s.id
-                WHERE s.user_id = ? ORDER BY s.id, i.closet_item_id
+                SELECT s.id, s.outfit_id, s.saved_at, i.closet_item_id
+                FROM saved_outfits s LEFT JOIN saved_outfit_items i ON i.saved_outfit_id = s.outfit_id
+                WHERE s.user_id = ? ORDER BY s.outfit_id, i.closet_item_id
                 """).param(owner).query().listOfRows();
     }
 }
