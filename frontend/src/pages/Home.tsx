@@ -5,8 +5,10 @@
 //   [스타일 추천]을 누르면 위로 스타일 목록(추천·미니멀·캐주얼…)이 펼쳐지고, 기본 선택은 '추천'. 제목 아래 STYLE 칩 줄은 이 목록으로 옮겼다
 // - 카드 바로 아래에 [이 코디로 입을래요][아바타로 보기] (11/26 화면과 같은 버튼). 겹쳐 입기는 카드 위 작은 글자 버튼
 // - [아바타로 보기]를 누르면 같은 화면이 'My Avatar' 보기로 바뀐다 (S.view = 'avatar'). 제목 옆 '닫기'로 돌아옴
+//   아바타 보기(12/1 재구성): 흰 카드 왼쪽에 아바타 칸(점선), 오른쪽에 지금 입은 옷 사진을 세로로 놓고 맨 아래에 [+ 겹쳐 입기].
+//   옷 사진을 누르면 그 줄의 옷 고르기 창이 열린다(덧입기 등 겹쳐 입은 옷은 그 창의 '빼기'로 뺀다). 카드 바로 아래 [이 코디로 입을래요] (안내 문구는 12/1에 뺌)
 import { useEffect, useRef, useState } from 'react'
-import { Arrow, ChevUp, SpinIc, StyleIc, TabIcon } from '../components/Icons'
+import { Arrow, ChevUp, Plus, SpinIc, StyleIc, TabIcon } from '../components/Icons'
 import { Ph, PhPair } from '../components/Ph'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
@@ -97,8 +99,9 @@ export default function Home() {
   // 룩북과 아바타 보기에서 같이 쓰는 '이 코디로 입을래요' 버튼.
   // 돌아가는 중(S.spinning)에도 막는다. 안 막으면 지나가던 아무 코디나 오늘 입은 기록과 chosenKey에 남고,
   // 돌기가 끝나 줄이 추천 코디로 바뀐 뒤에도 캘린더에는 틀린 코디가 그대로 남는다 (코드 리뷰 11/27 1번)
+  // 아바타 보기에서는 하나뿐인 주요 버튼이라 검은 버튼(solid)으로 그린다 (12/1 시안)
   const wearBtn = (
-    <button className="btn" disabled={isChosen || S.spinning} onClick={() => chooseToday(c)}>{isChosen ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
+    <button className={`btn ${isAvatar ? 'solid full' : ''}`} disabled={isChosen || S.spinning} onClick={() => chooseToday(c)}>{isChosen ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
   )
 
 
@@ -130,7 +133,6 @@ export default function Home() {
             {/* 추천 방식 표시('요즘 유행대로'): 화면에서 잠시 숨김 (11/27). 설정의 추천 방식 줄과 함께 숨겼다
             {!isAvatar && <span className="hmode">{S.pref.mode === 'taste' ? '내 취향대로' : '요즘 유행대로'}</span>} */}
           </div>
-          {isAvatar && <p className="avsub">홈에서 고른 코디를 입혀 봤어요. 여기서 바꾸면 홈 코디도 같이 바뀌어요</p>}
         </div>
         {!isAvatar ? (
           <>
@@ -153,18 +155,26 @@ export default function Home() {
           </>
         ) : (
           <>
-            <Avatar c={c} />
-            <div className="arows">
-              {rows.map(([k, label]) => (
-                <div className="arow" key={k}>
-                  <p className="k">{label}{isExtra(k) && <button className="link xs" onClick={() => enableExtra(k, false)}>빼기</button>}</p>
-                  <button className="n pickname" onClick={() => openPicker(k)}>{c[k] ? c[k]!.name : '없음'} <span>고르기</span></button>
-                  <button className="arrow" aria-label={`이전 ${label}`} disabled={L[k].length <= 1} onClick={() => stepFit(k, -1)}><Arrow dir={-1} /></button>
-                  <button className="arrow" aria-label={`다음 ${label}`} disabled={L[k].length <= 1} onClick={() => stepFit(k, 1)}><Arrow dir={1} /></button>
-                </div>
-              ))}
+            {/* 흰 카드: 왼쪽 아바타 칸 + 오른쪽 옷 사진 줄 (12/1 시안) */}
+            <div className="avcard">
+              <Avatar c={c} />
+              {/* 옷 사진은 룩북 카드와 같은 순서(겉옷이 위, ROW_ORDER). 누르면 그 줄의 옷 고르기 창 (돌아가는 중에는 막음) */}
+              <div className="avcol">
+                {order.map((k) => (
+                  <button key={k} className="avpc" disabled={S.spinning} aria-label={`${label[k]} ${c[k]?.name ?? '없음'}, 눌러서 다른 옷 고르기`} onClick={() => openPicker(k)}>
+                    <Ph item={c[k]} as="span" />
+                    <span className="k">{label[k]}</span>
+                  </button>
+                ))}
+                {/* 겹쳐 입기: 아직 안 켠 겹(덧입기·재킷·코트) 중 옷이 있는 첫 줄을 켠다. 켤 줄이 없으면 칸을 숨긴다 (룩북의 '+ 겹쳐 입기'와 같은 동작) */}
+                {next && (
+                  <button className="avpc avadd" disabled={S.spinning} onClick={() => { const first = L[next][0]; if (first) selectItem(next, first.id) }}>
+                    <span className="ph"><Plus /><b>겹쳐 입기</b></span>
+                  </button>
+                )}
+              </div>
             </div>
-            {/* 아바타 보기에서는 입기 버튼 하나만 (디자인 2-3) */}
+            {/* 아바타 보기에서는 입기 버튼 하나만 */}
             <div className="hdock2">{wearBtn}</div>
           </>
         )}
@@ -269,7 +279,10 @@ function Avatar({ c }: { c: Combo }) {
       try { window.renderAvatar(el, data) } catch (e) {
         const p = document.createElement('p'); p.className = 'avph'; p.textContent = `avatar.js 오류: ${e instanceof Error ? e.message : String(e)}`; el.replaceChildren(p)
       }
-    } else el.innerHTML = '<p class="avph">아바타 자리 (avatar.js의 renderAvatar가 아직 없어요)</p>'
+    } else {
+      // avatar.js의 renderAvatar가 아직 없으면(불러오기 실패 등) 사람 모양 아이콘과 '아바타 자리'만 보여 준다 (12/1 시안)
+      el.innerHTML = '<div class="avph"><svg viewBox="0 0 48 64" aria-hidden="true"><circle cx="24" cy="10" r="7"/><path d="M10 22h28l-6 16v22M16 60V38l-6-16"/></svg><p>아바타 자리</p></div>'
+    }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="astage" ref={ref} />
 }
