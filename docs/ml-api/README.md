@@ -33,12 +33,6 @@
 3. 백엔드: 응답(옷 id 목록, 점수, 근거)에 이미지 URL을 붙여 앱에 전달, 추천 기록 저장 (`model_version` 포함)
 4. 앱 → 백엔드: 좋아요·싫어요·입을래요 → 평가 저장 (추천 id와 연결)
 
-**옷이 없거나 부족할 때: 키워드 추천** (`POST /v1/keywords/recommend`)
-1. 백엔드: 코디 추천이 `EMPTY_CLOSET`(옷 없음)이나 `NO_COMBINATION`(조합 안 나옴)이면 ML 키워드 API를 부른다
-   - `styles`: `user_info.preferred_styles`, `owned`: 옷장에 이미 있는 종류(빈 옷장이면 `[]`), 날씨는 코디 추천과 같은 `forecast`
-2. ML 응답: `[{keyword: "베이지 코트", category, subcategory, color, hex, reasons, search_url}]`. 없는 칸(상의·하의, 추우면 아우터)부터, 오늘 날씨에 맞는 종류만
-3. 앱: 키워드 카드(색 견본 `hex` + 이유), 누르면 `search_url`(네이버 쇼핑 검색)로 이동. 모델을 쓰지 않아 빠름 (수 ms)
-
 ## 이름 기준 (앱 화면 = 공식)
 
 API의 모든 이름은 **프론트 `frontend/src/data/seed.ts`와 같아요**: 종류(`CATS` 5개, 덧입기 포함), 세부 종류(`SUBS`), 색(`COLORS` 18개), 무늬(`PATTERNS`), 스타일(`STYLES`).
