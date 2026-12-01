@@ -11,6 +11,11 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
       DB_CA_CERT: /run/certs/db-ca.crt
       CLOSET_API_BASE_URL: ${CLOSET_API_BASE_URL:-http://closet-service:8081}
+      # 추천 코드(#103 OutfitMlClient)가 ML /v1/outfits/recommend를 부른다. 옷장 서비스와 같은 ML·같은 키 (backend/.env)
+      # ML은 VM 내부 HTTP(172.16.0.4:8000)라 dev 프로필 + 이 주소 그대로일 때만 허용된다 (아니면 503 ML_UNAVAILABLE)
+      ML_API_URL: ${ML_API_URL:?ML_API_URL is required}
+      ML_API_KEY: ${ML_API_KEY:?ML_API_KEY is required}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
     volumes:
       - ./certs/ca.crt:/run/certs/db-ca.crt:ro
 
