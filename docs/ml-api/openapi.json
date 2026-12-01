@@ -774,6 +774,22 @@
             "type": "boolean",
             "title": "Retake"
           },
+          "retake_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "worn",
+                  "small",
+                  "bg_fail"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retake Reason"
+          },
           "needs_review": {
             "type": "boolean",
             "title": "Needs Review"

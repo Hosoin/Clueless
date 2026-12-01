@@ -160,5 +160,12 @@ dark_photo[100:500, 200:400] = 30  # 검은 배경의 검은 바지 (정사각 �
 assert trim_screen_bars(_Image.fromarray(dark_photo)).size == (620, 620)
 assert trim_screen_bars(_Image.fromarray(np.full((932, 432, 3), 200, np.uint8))).size == (432, 932)  # 띠 없는 세로 이미지
 
+# 다시 찍기 이유: 착용 사진이 먼저, 그다음 너무 작음, 배경 제거 실패
+from ml.garment import retake_reason  # noqa: E402
+
+assert retake_reason(0.04, 0.5, 0.9) == "worn"  # 실사용 착용 사진 점수 +0.042
+assert retake_reason(-0.05, 0.10, 0.9) == "small" and retake_reason(-0.05, 0.5, 0.2) == "bg_fail"
+assert retake_reason(-0.014, 0.5, 0.9) is None  # 실사용 비착용 사진 중 가장 높은 점수
+
 print("ok")
 
