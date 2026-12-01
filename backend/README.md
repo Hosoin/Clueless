@@ -4,6 +4,8 @@ Java 21 JDK와 Gradle Wrapper를 사용하는 두 개의 Spring Boot 하위 프�
 
 **팀원용 문서:** [백엔드 로컬 실행 가이드](docs/LOCAL_SETUP.md) · [로그인·내 정보·로그아웃 API 명세](docs/AUTH_API.md)
 
+개발 VM의 추천 서비스 최초 배포·단독 재배포·롤백은 [추천 서비스 배포 가이드](docs/RECOMMENDATION_DEPLOYMENT.md)를 참고하세요. 기존 옷장 서비스 배포 절차와는 별도로 동작합니다.
+
 ## 서비스와 책임
 
 | 하위 프로젝트 | 책임 범위 | 로컬 포트 |
