@@ -136,7 +136,7 @@ curl -i http://localhost:8082/test
 
 | 분석 결과 | `200 OK` 응답 및 저장 |
 | --- | --- |
-| 재촬영 필요 | `{"retake":true}`만 반환합니다. DB 저장과 ID 발급은 없습니다. |
+| 재촬영 필요 | `{"retake":true,"retake_reason":…}`만 반환합니다. DB 저장과 ID 발급은 없습니다. `retake_reason`은 `worn`(사람이 입고 찍음 → "옷만 펴 놓거나 옷걸이에 걸어 찍어 주세요"), `small`(옷이 너무 작게 찍힘 → "옷이 화면에 꽉 차게"), `bg_fail`(배경과 옷이 구분되지 않음 → "옷과 다른 색 바닥에서") 또는 `null`(이유 모름, 기본 안내)입니다. |
 | 재촬영 불필요 | 본인의 `DRAFT`를 저장한 뒤 `id`, `previewImg`, `category`, `sub_category`, `color`, `hex`, `styles`, `name`, `retake`를 반환합니다. `id`는 bigint의 **문자열**이며 `retake`는 `false`입니다. 예측값이 없으면 `sub_category`, `color`, `hex`는 JSON `null`, `styles`는 빈 배열일 수 있습니다. |
 
 `previewImg`는 WebP Blob 하나를 읽는 HTTPS 전용 SAS URL(발급 후 5분 유효)입니다. 재사용할 영구 주소가 아니며 로깅·공유하지 마세요. 잘못된 multipart는 `400`, 초과 크기는 `413`, 지원하지 않는 형식은 `415`, ML이 읽지 못한 이미지는 `422`입니다. 연동 오류는 `502`/`503`/`504`로 응답하며 상위 응답 내용이나 접속 정보를 반환하지 않습니다.
