@@ -280,6 +280,20 @@ html.winscroll .stick{bottom:var(--navh)}
 .alias-field{margin-top:16px}
 .lb .ph.big{cursor:default}                  /* 크게 보기 사진은 누르는 곳이 아니라 보여 주기만 함 */
 .lb .link.lb-del{display:block;margin:6px auto 0}  /* 크게 보기 맨 아래 '옷장에서 삭제' 링크 */
+/* 로딩 링: 회색 동그라미 위로 진한 한 조각이 돈다. 색은 글자색(currentColor)을 따라가서 다크 모드에서도 보인다 */
+.spin-ring{display:inline-block;width:28px;height:28px;border:3px solid var(--line);border-top-color:currentColor;border-radius:50%;animation:spin-ring .8s linear infinite}
+@keyframes spin-ring{to{transform:rotate(360deg)}}
+/* 움직임 줄이기 설정이면 천천히 돈다 (멈추면 불러오는 중인지 알 수 없어서 완전히 끄지는 않음) */
+@media (prefers-reduced-motion:reduce){.spin-ring{animation-duration:2.4s}}
+/* 서버 옷 상세를 불러오는 동안: 창 틀(배경·테두리·그림자) 없이 어두운 화면 가운데에 링만 보인다 (lightbox.tsx openClosetItem).
+   어두운 바탕 위라 링은 흰색. :root를 붙인 건 .modal 기본 모양과 다크 모드 규칙(dark.css)보다 우선하게 하려고 */
+:root .modal.wait{left:50%;right:auto;width:auto;padding:12px;background:none;border:none;box-shadow:none;overflow:visible;transform:translate(-50%,-50%);color:#fff;line-height:0;transition:opacity .2s}
+:root .modal.wait .spin-ring{width:40px;height:40px;border-color:rgba(255,255,255,.3);border-top-color:currentColor}
+/* 링 다음에 여는 상세 창: 같은 창 칸이라 그냥 두면 링 크기에서 창 크기로 늘어나는 모습이 된다.
+   늘어나는 움직임은 끄고, 다른 창을 열 때처럼 살짝 아래에서 떠오르게 한다 */
+.modal.from-wait{transition:none;animation:lb-in .2s ease-out}
+@keyframes lb-in{from{opacity:0;transform:translateY(-46%) scale(.98)}to{opacity:1;transform:translateY(-50%)}}
+@media (prefers-reduced-motion:reduce){.modal.from-wait{animation:none}}
 
 /* 옷장: 카드와 추천 제외 행 전체를 눌러 상세를 연다 (사진 버튼도 같은 손 모양) */
 #s-closet .card,#s-closet .erow,#s-closet .erow .ph{cursor:pointer}

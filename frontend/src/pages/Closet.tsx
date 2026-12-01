@@ -79,7 +79,7 @@ export default function Closet() {
   const total = load.kind === 'ok' ? load.list.totalCount : 0
   // 목록 바로 위에 보여 주는 개수. 서버가 필터를 적용한 뒤의 개수(total_count)다
   const count = load.kind === 'loading' ? '불러오는 중이에요' : load.kind === 'error' ? '' : view === 'ex' ? `추천에서 뺀 옷 ${total}벌` : `총 ${total}벌`
-  const open = (id: string) => openClosetItem(id, reload)
+  const open = (item: ClosetListItem) => openClosetItem(item, reload)
 
   /** 불러오기 실패·로딩 자리. 목록 대신 보여 준다 */
   const status = load.kind === 'error' ? (
@@ -114,7 +114,7 @@ export default function Closet() {
             <p className="ccount" id="c-count">{count}</p>
             <div className="grid3 cgrid">
               {status ?? (items.length ? items.map((i) => (
-                <div className="card" key={i.id} onClick={() => open(i.id)}>
+                <div className="card" key={i.id} onClick={() => open(i)}>
                   <Photo item={i} />
                   <p className="t">{i.name}</p>
                 </div>
@@ -127,7 +127,7 @@ export default function Closet() {
             <p className="ccount" id="c-count">{count}</p>
             <div className="mt8">
               {status ?? (items.length ? items.map((i) => (
-                <div className="erow" key={i.id} onClick={() => open(i.id)}>
+                <div className="erow" key={i.id} onClick={() => open(i)}>
                   <button className="ph" aria-label={`${i.name ?? '옷'} 크게 보기`}>
                     {i.previewUrl && <img src={i.previewUrl} alt="" />}
                   </button>

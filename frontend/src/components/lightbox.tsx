@@ -2,7 +2,7 @@
 // lightbox는 앱 안의 옷(Item, 가짜 데이터)용이고, openClosetItem은 옷장 화면의 서버 옷(상세 API로 불러옴)용이다.
 // 창을 여는 함수만 있는 파일이다. 옷 사진 칸 컴포넌트(Ph.tsx)와 한 파일에 있으면 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다 (코드 리뷰 29번)
 import * as itemsApi from '../api/items'
-import type { ClosetDetail } from '../api/items'
+import type { ClosetDetail, ClosetListItem } from '../api/items'
 import { ApiError, errorText } from '../api/error'
 import { COLORS } from '../data/seed'
 import type { Item } from '../data/types'
@@ -104,17 +104,19 @@ function confirmDelete(it: Item) {
 
 /**
  * 옷장 화면의 서버 옷 크게 보기. 상세 API(GET /api/closet/items/{id})로 불러와서 보여 준다.
- * - 불러오는 동안은 '불러오는 중' 창을 띄운다. 그 사이 사용자가 창을 닫았거나 다른 창으로 바뀌었으면(O.modal이 달라짐) 결과를 버린다.
- *   안 그러면 닫은 창이 갑자기 다시 열린다
+ * - 누르면 화면을 어둡게 하고 가운데에 로딩 링만 돌린다(창 틀 없이, luxe.css .modal.wait). 상세가 오면 다 채운 창을 연다.
+ *   링이 도는 동안 바깥을 누르거나 뒤로가기를 하면 취소된다 (가운데 창으로 띄워서 닫는 방법이 다른 창과 같다)
+ * - item은 목록에서 누른 옷이다. 링의 읽어 주는 문구에 이름을 쓴다
+ * - 그 사이 사용자가 창을 닫았거나 다른 창으로 바뀌었으면(O.modal이 달라짐) 결과를 버린다. 안 그러면 닫은 창이 갑자기 다시 열린다
  * - 불러오지 못하면 창을 닫고 알림을 띄운다. 로그인이 풀렸으면(401) 알림 대신 로그인 화면으로 보낸다.
  *   404(이미 없는 옷)면 옷장 목록도 다시 불러오도록 onChanged를 부른다
  * - onChanged: 이 옷이 옷장에서 바뀌었을 때(삭제 성공, 이미 없는 옷, 이름·메모 변경) 부른다. 옷장 화면이 목록을 다시 불러온다
  */
-export function openClosetItem(id: string, onChanged: () => void) {
-  const loading = () => <p className="sub">불러오는 중이에요</p>
-  openModal(loading, 'lb')
-  itemsApi.getItem(id).then((d) => {
-    if (O.modal === loading) showClosetDetail(d, onChanged)
+export function openClosetItem(item: ClosetListItem, onChanged: () => void) {
+  const loading = () => <span className="spin-ring" role="status" aria-label={`${item.name ?? '옷'} 정보를 불러오는 중`} />
+  openModal(loading, 'wait')
+  itemsApi.getItem(item.id).then((d) => {
+    if (O.modal === loading) showClosetDetail(d, onChanged, 'lb from-wait')
   }).catch((e) => {
     if (O.modal !== loading) return
     if (goLoginIf401(e)) return
@@ -136,8 +138,9 @@ function goLoginIf401(e: unknown): boolean {
 const closetName = (d: ClosetDetail) => d.name ?? ''
 
 /** 서버 옷 상세 창. 앱 안 옷(lightbox)과 달리 입은 기록·AI 추천 횟수가 없어서 서버가 주는 값만 보여 준다.
- *  추천 제외를 바꾸는 API는 아직 연결하지 않아서 '추천에서 빼기' 버튼은 두지 않는다 */
-function showClosetDetail(d: ClosetDetail, onChanged: () => void) {
+ *  추천 제외를 바꾸는 API는 아직 연결하지 않아서 '추천에서 빼기' 버튼은 두지 않는다.
+ *  cls: 링(openClosetItem)에서 바로 넘어올 때는 'lb from-wait'로, 링 자리에서 창이 늘어나 보이지 않고 새로 떠오르게 한다 */
+function showClosetDetail(d: ClosetDetail, onChanged: () => void, cls = 'lb') {
   // 칩 색: 옷의 색 코드 → 없으면 색 이름의 대표 색 → 없으면 선 색
   const chip = d.hex || (d.color && COLORS[d.color]) || 'var(--line)'
   openModal(() => (
@@ -161,7 +164,7 @@ function showClosetDetail(d: ClosetDetail, onChanged: () => void) {
       <button className="btn solid full" onClick={closeAll}>닫기</button>
       <button className="link danger lb-del" onClick={() => confirmDeleteClosetItem(d, onChanged)}>옷장에서 삭제</button>
     </>
-  ), 'lb')
+  ), cls)
 }
 
 /**
