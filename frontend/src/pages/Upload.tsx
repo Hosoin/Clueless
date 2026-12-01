@@ -363,9 +363,10 @@ export default function Upload() {
         </div>
         <input type="file" ref={album} accept="image/*" multiple hidden onChange={(e) => { startBatch(e.target.files); e.target.value = '' }} />
         <input type="file" ref={shot} accept="image/*" capture="environment" hidden onChange={(e) => { startBatch(e.target.files); e.target.value = '' }} />
+        {/* 사진을 고르기 전에는 안내 문구만 보여 준다. '예시 사진으로 해 보기' 버튼은 앱 안의 가짜 옷 사진을 쓰는 것이라
+            실제 사용자(빈 옷장)에게 맞지 않아 뺐다 (12/1 요청). startBatch(null)의 예시 사진 흐름은 코드에 남겨 둔다 */}
         {!batch.length ? (
-          <div className="empty" style={{ paddingTop: 56 }}>아직 고른 사진이 없어요<br />
-            <button className="btn cta" onClick={() => startBatch(null)}>예시 사진으로 해 보기</button></div>
+          <div className="empty" style={{ paddingTop: 56 }}>아직 고른 사진이 없어요</div>
         ) : (
           <>
             <div className="prog"><b>{batch.length}장 중 {done}장 정리했어요</b><span>{progressNote}</span></div>
