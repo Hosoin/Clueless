@@ -1,6 +1,8 @@
 # 캘린더·저장 코디·추천 기록 API (제안, 구현 전)
 
-상태: **명세 초안 (2026-12-01)**. 팀 검토 후 구현. 코디 추천·선택 API([OUTFIT_API.md](OUTFIT_API.md), #103)가 이미 `outfit_calendar`·`saved_outfits`에 **쓰기만** 하고 읽는 API가 없어, FE 캘린더·저장 코디·추천 기록 화면이 아직 가짜 데이터로 돈다.
+상태: **명세 초안 (2026-12-01)**. 팀 검토 후 구현 (구현 이슈 #108과 맞춰 정함). 코디 추천 선택 API([OUTFIT_API.md](OUTFIT_API.md), #103)가 오늘 `outfit_calendar`에 **쓰기만** 하고 읽는 API가 없어, FE 캘린더·저장 코디·추천 기록 화면이 아직 가짜 데이터로 돈다.
+
+테이블 기준: 개발 DB 12/1 15:09 변경 반영 — 저장 코디는 `saved_outfits.outfit_id`로 가리키고(`id`는 내부 PK), 추천 출처(`source_request_id`)는 기록하지 않는다 (마이그레이션 008, #132).
 
 ## 0. 공통
 
@@ -34,10 +36,10 @@
 - 200:
 ```json
 { "days": [
-    { "date": "2026-12-01", "source_request_id": "123e4567-…", "items": [ItemRef, …] },
-    { "date": "2026-12-05", "source_request_id": null, "items": [ItemRef] } ] }
+    { "date": "2026-12-01", "items": [ItemRef, …] },
+    { "date": "2026-12-05", "items": [ItemRef] } ] }
 ```
-- 기록이 있는 날만, 날짜 오름차순. `source_request_id`: 추천을 골라 만든 날이면 그 추천 id, 직접 넣었으면 `null`
+- 기록이 있는 날만, 날짜 오름차순. `items`는 그날 넣은 옷 전체 (달력 칸의 대표 상의 1벌·아래 카드 2벌처럼 줄여 보여 주는 것은 FE 표시 규칙)
 
 ### 1-2. 하루 넣기·바꾸기 — `PUT /api/outfits/calendar/{date}`
 
@@ -55,14 +57,14 @@
 
 ## 2. 저장 코디
 
-테이블: `saved_outfits` + `saved_outfit_items`. 추천을 고르면 자동 저장되고(#103), 사용자가 직접 저장도 한다 (FE `Saved`).
+테이블: `saved_outfits` + `saved_outfit_items`. 사용자가 저장 버튼을 누를 때만 저장한다 (추천 선택은 저장 코디에 쓰지 않음, FE `Saved`). 밖으로 보이는 ID는 **`outfit_id`**.
 
 ### 2-1. 목록 — `GET /api/outfits/saved?limit=20&before=<id>`
 
-- 최신 저장 순. `limit` 1~50(기본 20), `before`는 다음 쪽 불러오기용(이 id보다 오래된 것)
+- 최신 저장 순. `limit` 1~50(기본 20), `before`는 다음 쪽 불러오기용(이 `outfit_id`보다 오래된 것)
 - 200:
 ```json
-{ "outfits": [ { "id": "15", "saved_at": "2026-12-01T09:12:00+09:00", "source_request_id": "123e…", "items": [ItemRef, …] } ],
+{ "outfits": [ { "outfit_id": "15", "saved_at": "2026-12-01T09:12:00+09:00", "items": [ItemRef, …] } ],
   "next_before": "9" }
 ```
 - 다음 쪽이 없으면 `next_before: null`
@@ -70,12 +72,12 @@
 ### 2-2. 저장 — `POST /api/outfits/saved`
 
 ```json
-{ "item_ids": ["42", "51"], "source_request_id": null }
+{ "item_ids": ["42", "51"] }
 ```
-- 201 `{"id":"16"}`. **옷 구성이 같은 저장 코디가 이미 있으면** 새로 만들지 않고 200 `{"id":"15"}` (FE '저장했어요' 표시와 같은 규칙)
-- `item_ids` 규칙은 1-2와 같음. `source_request_id`는 선택(본인 추천만, 아니면 404)
+- 201 `{"outfit_id":"16"}`. **옷 구성이 같은 저장 코디가 이미 있으면** 새로 만들지 않고 200 `{"outfit_id":"15"}` (FE '저장했어요' 표시와 같은 규칙)
+- `item_ids` 규칙은 1-2와 같음. 코디 행과 구성 의류는 한 트랜잭션으로 저장
 
-### 2-3. 삭제 — `DELETE /api/outfits/saved/{id}` → 204
+### 2-3. 삭제 — `DELETE /api/outfits/saved/{outfit_id}` → 204
 
 - 테이블에 숨김 칸이 없어 실제로 지운다 (`saved_outfit_items`는 CASCADE)
 
@@ -113,4 +115,4 @@ FE `Item`에 있는데 서버가 아직 안 주는 값. 위 테이블에서 계�
 3. 2 저장 코디
 4. 3 추천 기록, 4 옷장 값
 
-DB 변경 없음 (#103의 005~007 테이블 그대로). 1-2 동시 수정은 `(user_id, outfit_date) WHERE disp_yn='Y'` 고유 인덱스로 막고, 추천 선택과 같은 잠금 순서를 쓴다.
+DB 변경 없음 (#103의 005~007 + #132의 008 그대로). 1-2 동시 수정은 `(user_id, outfit_date) WHERE disp_yn='Y'` 고유 인덱스로 막고, 추천 선택과 같은 잠금 순서를 쓴다.
