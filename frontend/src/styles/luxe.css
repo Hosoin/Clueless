@@ -239,6 +239,8 @@ html.winscroll .stick{bottom:var(--navh)}
 /* 아바타 카드 바로 아래 [이 코디로 입을래요] */
 .avcard + .hdock2{margin-top:16px}
 .avcard + .hdock2 .btn{min-height:52px;border-radius:14px}
+/* 아바타 보기 맨 아래 안내: 성별은 MY › 설정에서 바꾼다 (12/1) */
+.avnote{margin:14px 0 0;font-size:12px;line-height:1.5;color:var(--soft);text-align:center}
 
 /* 프로필 사진 */
 .avatar,.uav{overflow:hidden}

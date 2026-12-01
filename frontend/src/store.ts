@@ -81,7 +81,7 @@ export const S = {
   myTab: 'posts' as 'posts' | 'saved', // MY: 내 게시물 / 저장한 글
   postFrom: 'community' as string, // 글 보기에서 돌아갈 화면
   loginBack: '/' as string, // 로그인 뒤 돌아갈 화면
-  ob: null as null | { step: 'mode' | 'taste' | 'region' | 'nick'; mode: 'trend' | 'taste'; styles: string[]; nick: string }, // 첫 설정 진행 상태 (단계, 고른 값). 지역은 고르는 즉시 S.region에 넣으므로 여기에 두지 않는다
+  ob: null as null | { step: 'mode' | 'taste' | 'gender' | 'region' | 'nick'; mode: 'trend' | 'taste'; styles: string[]; nick: string }, // 첫 설정 진행 상태 (단계, 고른 값). 지역은 고르는 즉시 S.region에 넣으므로 여기에 두지 않는다
   // 새로 만드는 것의 id를 정할 때 1씩 늘리는 수 (예시 데이터의 id와 겹치지 않게 큰 수에서 시작)
   uid: 100, // 옷 등록 화면의 사진 칸
   sid: 9, // 저장한 코디

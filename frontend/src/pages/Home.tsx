@@ -5,6 +5,8 @@
 //   [스타일 추천]을 누르면 위로 스타일 목록(추천·미니멀·캐주얼…)이 펼쳐지고, 기본 선택은 '추천'. 제목 아래 STYLE 칩 줄은 이 목록으로 옮겼다
 // - 카드 바로 아래에 [이 코디로 입을래요][아바타로 보기] (11/26 화면과 같은 버튼). 겹쳐 입기는 카드 위 작은 글자 버튼
 // - [아바타로 보기]를 누르면 같은 화면이 'My Avatar' 보기로 바뀐다 (S.view = 'avatar'). 제목 옆 '닫기'로 돌아옴
+//   아바타 성별(avatarGender.ts)을 아직 안 골랐으면(첫 설정 전에 가입한 계정 등) 먼저 가운데 창에서 묻고 들어간다 (12/1).
+//   남자 아바타는 그림이 없어 아바타 칸에 '준비 중'만 보여 준다. 성별은 MY › 설정에서 바꾼다(맨 아래 안내 문구)
 //   아바타 보기(12/1 재구성): 흰 카드 왼쪽에 아바타 칸(점선), 오른쪽에 지금 입은 옷 사진을 세로로 놓고 맨 아래에 [+ 겹쳐 입기].
 //   옷 사진을 누르면 그 줄의 옷 고르기 창이 열린다(덧입기 등 겹쳐 입은 옷은 그 창의 '빼기'로 뺀다). 카드 바로 아래 [이 코디로 입을래요] (안내 문구는 12/1에 뺌)
 import { useEffect, useRef, useState } from 'react'
@@ -21,9 +23,10 @@ import { sidoEnglish } from '../api/region'
 import { autoLocate, locateNow } from '../locate'
 import { closeAll, closeModal, openModal, openSheet, showIn, toast } from '../ui'
 import { scrollToTop } from '../scrollMode'
+import { GENDER_LABEL, loadAvatarGender, saveAvatarGender } from '../avatarGender'
 
 declare global {
-  interface Window { renderAvatar?: (el: HTMLElement, outfit: unknown) => void }
+  interface Window { renderAvatar?: (el: HTMLElement, outfit: unknown, options?: { gender?: 'female' | 'male' }) => void }
 }
 
 /** 카드 줄을 위에서부터 놓는 순서: 겉에 입는 옷이 위 (코트 → 재킷 → 덧입기 → 상의 → 하의) */
@@ -47,6 +50,23 @@ const styleReason = (name: string) => {
 }
 
 /** 지금 맞춘 코디를 오늘 입은 옷으로 남기고, 같은 코디면 버튼을 '정했어요'로 바꿔 둔다 */
+/**
+ * 아바타 성별을 아직 안 골랐으면 가운데 창에서 먼저 묻고, 고르면 이 기기에 저장한 뒤 enter(아바타 보기로 들어가기)를 부른다.
+ * 이미 골랐으면 묻지 않고 바로 enter. 첫 설정에서 고르게 바뀌기 전(12/1)에 가입한 계정을 위한 창이다
+ */
+function askGender(enter: () => void) {
+  if (loadAvatarGender()) return enter()
+  openModal(() => (
+    <>
+      <h3>아바타 성별을 골라 주세요</h3><p className="sub">MY › 설정에서 바꿀 수 있어요</p>
+      <div className="row2 mt18">
+        {(['female', 'male'] as const).map((g) => (
+          <button key={g} className="btn" onClick={() => { saveAvatarGender(g); closeModal(); enter() }}>{GENDER_LABEL[g]} 아바타</button>
+        ))}
+      </div>
+    </>
+  ))
+}
 function chooseToday(c: Combo) {
   askToday(() => wearComboToday(wearList(c), comboKey(c)))
 }
@@ -151,7 +171,7 @@ export default function Home() {
           <div className="hdock2">
             <div className="row2">
               {wearBtn}
-              <button className="btn avbtn" disabled={S.spinning} onClick={() => setView('avatar')}><TabIcon name="my" />아바타로 보기</button>
+              <button className="btn avbtn" disabled={S.spinning} onClick={() => askGender(() => setView('avatar'))}><TabIcon name="my" />아바타로 보기</button>
             </div>
           </div>
           </>
@@ -178,6 +198,8 @@ export default function Home() {
             </div>
             {/* 아바타 보기에서는 입기 버튼 하나만 */}
             <div className="hdock2">{wearBtn}</div>
+            {/* 맨 아래 여백: 성별을 바꾸는 곳 안내 (12/1) */}
+            <p className="avnote">아바타 성별은 MY › 설정에서 바꿀 수 있어요</p>
           </>
         )}
       </div>
@@ -271,14 +293,21 @@ function SpinImg({ src, rolling }: { src: string; rolling: boolean }) {
 /** 아바타: 그리는 일은 public/avatar.js의 window.renderAvatar가 맡음. 줄이 멈출 때만 갈아입힘 */
 function Avatar({ c }: { c: Combo }) {
   const ref = useRef<HTMLDivElement>(null)
-  const key = S.spinning ? `spin-${S.spinKeys.size}` : comboKey(c)
+  // 성별을 안 골랐으면 [아바타로 보기]에서 먼저 묻지만(askGender), 혹시 비어 있으면 여자로 그린다
+  const gender = loadAvatarGender() ?? 'female'
+  const key = `${gender}-${S.spinning ? `spin-${S.spinKeys.size}` : comboKey(c)}`
   useEffect(() => {
     const el = ref.current; if (!el) return
+    // 남자 아바타는 아직 그림이 없어 사람 모양 아이콘과 '준비 중'만 보여 준다. 그림을 받으면 이 분기를 지우고 아래 renderAvatar에 gender를 넘긴다
+    if (gender === 'male') {
+      el.innerHTML = '<div class="avph"><svg viewBox="0 0 48 64" aria-hidden="true"><circle cx="24" cy="10" r="7"/><path d="M10 22h28l-6 16v22M16 60V38l-6-16"/></svg><p>남자 아바타는 준비 중이에요</p></div>'
+      return
+    }
     const f = (it: Item | null) => it ? { id: it.id, name: it.name, category: it.cat, color: it.color, colorHex: hexOf(it), image: it.img || null } : null
     const data = { top: f(c.t), layer: f(c.m), jacket: f(c.j), coat: f(c.o), bottom: f(c.b), isDress: c.dress }
     if (typeof window.renderAvatar === 'function') {
       // 오류 메시지는 HTML로 넣지 않고 글자(textContent)로만 넣는다. 메시지에 데이터가 섞여 있어도 태그로 해석되지 않게 (코드 리뷰 20번)
-      try { window.renderAvatar(el, data) } catch (e) {
+      try { window.renderAvatar(el, data, { gender }) } catch (e) {
         const p = document.createElement('p'); p.className = 'avph'; p.textContent = `avatar.js 오류: ${e instanceof Error ? e.message : String(e)}`; el.replaceChildren(p)
       }
     } else {

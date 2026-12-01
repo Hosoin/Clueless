@@ -1,4 +1,6 @@
-// 첫 로그인 설정: 좋아하는 스타일 → 내 지역 → 닉네임 (담당: C)
+// 첫 로그인 설정: 좋아하는 스타일 → 아바타 성별 → 내 지역 → 닉네임 (담당: C)
+// - 아바타 성별(12/1 추가): 여자·남자 중 하나를 골라야 다음으로 넘어간다(기본값 없음). 누르는 즉시 이 기기에 저장한다(avatarGender.ts).
+//   서버에는 보내지 않는다. 남자 아바타는 아직 준비 중이지만 고를 수는 있다
 // - 추천 방식(유행대로·취향대로) 단계는 잠시 숨김 (11/27). 방식은 기본값(S.pref.mode)을 그대로 쓴다.
 //   다시 보이게 하려면 아래 steps와 step을 예전 줄로 되돌리고 'mode' 화면 주석을 푼다
 // - 내 지역: '내 위치 불러오기'를 누르면 앱의 권한 안내 창 → 브라우저 위치 권한 창 → 시/군/구 이름(api/region.ts) 순서로 진행한다.
@@ -15,6 +17,8 @@ import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
 // 추천 방식 단계를 숨긴 동안 쓰지 않음: import { MODES } from '../data/seed'
 import { applyRegion } from '../locate'
+import { GENDER_LABEL, loadAvatarGender, saveAvatarGender } from '../avatarGender'
+import type { AvatarGender } from '../avatarGender'
 import { S, finishOnboarding, updateOnboarding, useApp } from '../store'
 import { askPermission } from '../ui'
 
@@ -28,16 +32,18 @@ export default function Onboard() {
   const [regionErr, setRegionErr] = useState('')
   // '시작하기'를 눌러 서버에 저장하는 중인지 (버튼 연타로 저장 요청이 여러 번 가지 않게 막는다)
   const [saving, setSaving] = useState(false)
+  // 아바타 성별 단계에서 고른 값. 이 기기에 이미 골라 둔 값이 있으면 그걸로 시작한다(없으면 null이라 골라야 넘어감)
+  const [gender, setGender] = useState<AvatarGender | null>(loadAvatarGender)
   const ob = S.ob
   // 첫 설정 진행 정보가 없으면: 로그인 전이면 로그인 화면, 첫 설정을 이미 마쳤으면(끝낼 때 비움) 홈으로
   if (!ob) return <Navigate to={S.loggedIn ? '/' : '/login'} replace />
   // 예전: const steps = ob.mode === 'taste' ? (['mode', 'taste', 'nick'] as const) : (['mode', 'nick'] as const)
-  const steps = ['taste', 'region', 'nick'] as const
+  const steps = ['taste', 'gender', 'region', 'nick'] as const
   // 첫 설정은 store.ts에서 'mode' 단계로 시작하므로, 숨긴 동안에는 그 단계를 스타일 단계로 본다
   const step = ob.step === 'mode' ? 'taste' : ob.step
   const i = (steps as readonly string[]).indexOf(step), n = steps.length
   const set = updateOnboarding
-  const ok = step !== 'taste' || ob.styles.length > 0
+  const ok = step === 'taste' ? ob.styles.length > 0 : step === 'gender' ? gender !== null : true
   /** 내 지역 불러오기. 앱의 권한 안내 창에서 '허용'을 누르면 위치를 받아 S.region에 넣는다 (이번에 앱을 켠 동안 허용했으면 창 없이 바로).
    *  실패하면 이유를 버튼 아래에 보여 주고, 다시 누르면 다시 시도한다 */
   const findRegion = () => askPermission('location', async () => {
@@ -97,6 +103,19 @@ export default function Onboard() {
             <StyleGrid picked={ob.styles} onChange={(f) => set({ styles: f(ob.styles) })} />
           </>
         )}
+        {step === 'gender' && (
+          <>
+            <h2>아바타 성별을<br />골라 주세요</h2><p className="sub">홈의 아바타에 코디를 입혀 볼 때 써요</p>
+            {/* 스타일 고르기와 같은 칸 모양(ob-styles·ob-sty)을 쓴다. 누르면 바로 이 기기에 저장한다 */}
+            <div className="ob-styles" role="radiogroup" aria-label="아바타 성별">
+              {(['female', 'male'] as const).map((g) => (
+                <button key={g} className={`ob-sty ${gender === g ? 'on' : ''}`} role="radio" aria-checked={gender === g} onClick={() => { setGender(g); saveAvatarGender(g) }}>
+                  <b>{GENDER_LABEL[g]} 아바타</b>{g === 'female' && <span>아바타에 코디를 입혀 봐요</span>}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         {step === 'region' && (
           <>
             <h2>지금 계신 지역을<br />알려 주세요</h2><p className="sub">오늘 날씨에 맞는 코디를 추천할 때 써요. 시/군/구까지만 저장해요</p>
@@ -123,6 +142,7 @@ export default function Onboard() {
         {/* 내 지역은 꼭 정하지 않아도 되므로, 아직 안 불러왔으면 '건너뛰기'로 보여 준다. 불러오는 중에는 결과가 엉뚱하게 남지 않게 막는다 */}
         <button className="btn solid full" disabled={!ok || saving || (step === 'region' && locating)} onClick={next}>{step === 'nick' ? (saving ? '저장하는 중' : '시작하기') : step === 'region' && !S.region ? '건너뛰기' : '다음'}</button>
         {step === 'taste' && <p className="note">나중에 설정에서 바꿀 수 있어요</p>}
+        {step === 'gender' && <p className="note">나중에 MY › 설정에서 바꿀 수 있어요</p>}
         {step === 'region' && !S.region && <p className="note">건너뛰어도 코디 추천은 그대로 쓸 수 있어요</p>}
       </div>
     </section>
