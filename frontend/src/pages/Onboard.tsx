@@ -16,7 +16,7 @@ import { RegionError, fetchRegion, regionLabel } from '../api/region'
 import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
 // 추천 방식 단계를 숨긴 동안 쓰지 않음: import { MODES } from '../data/seed'
-import { applyRegion } from '../locate'
+import { applyRegion, rememberLocationAnswer } from '../locate'
 import { GENDER_LABEL, loadAvatarGender, saveAvatarGender } from '../avatarGender'
 import type { AvatarGender } from '../avatarGender'
 import { S, finishOnboarding, updateOnboarding, useApp } from '../store'
@@ -46,7 +46,10 @@ export default function Onboard() {
   const ok = step === 'taste' ? ob.styles.length > 0 : step === 'gender' ? gender !== null : true
   /** 내 지역 불러오기. 앱의 권한 안내 창에서 '허용'을 누르면 위치를 받아 S.region에 넣는다 (이번에 앱을 켠 동안 허용했으면 창 없이 바로).
    *  실패하면 이유를 버튼 아래에 보여 주고, 다시 누르면 다시 시도한다 */
+  // 앱 안내 창에 답하면(허용·허용 안 함) 홈과 같은 기록을 남긴다(locate.tsx의 rememberLocationAnswer). 그래야 홈에 와서 같은 창을 또 띄우지 않는다.
+  // 허용했는데 폰에서 위치를 막아 둬서 못 읽은 경우도 '허용'으로 남긴다: 홈은 그때 창 없이 조용히 다시 시도하고 못 읽으면 그냥 넘어간다
   const findRegion = () => askPermission('location', async () => {
+    rememberLocationAnswer(true)
     setRegionErr(''); setLocating(true)
     try {
       applyRegion(await fetchRegion()) // S.region에 넣고 그 지역 날씨도 불러온다 (위쪽 날씨 칸)
@@ -55,7 +58,7 @@ export default function Onboard() {
     } finally {
       setLocating(false)
     }
-  })
+  }, undefined, () => rememberLocationAnswer(false))
   const next = async () => {
     if (step !== 'nick') return set({ step: steps[i + 1] })
     const v = ob.nick.trim()
