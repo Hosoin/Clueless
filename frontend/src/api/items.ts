@@ -237,10 +237,11 @@ export type ClosetFilter = { category?: Category; color?: string; recommend?: 'Y
 
 /** 옷 상세. 목록에는 없는 값들이다. name·sub·color·hex·memo·previewUrl은 null일 수 있고 styles·tags는 빈 배열일 수 있다
  *  - hex: 이 옷의 색 코드. 색 필터의 대표 색(COLORS)과 다를 수 있다
- *  - isExcluded: 추천에서 뺀 옷(recommend_yn이 'N')인지 */
+ *  - isExcluded: 추천에서 뺀 옷(recommend_yn이 'N')인지
+ *  - wearCount: 입은 횟수. 캘린더에 이 옷이 들어간 서로 다른 날 수(서울 기준 오늘까지)를 서버가 센다. 한 번도 안 입었으면 0 */
 export type ClosetDetail = {
   id: string; name: string | null; cat: Category; sub: string | null; color: string | null; hex: string | null
-  styles: string[]; tags: string[]; memo: string | null; isExcluded: boolean; previewUrl: string | null
+  styles: string[]; tags: string[]; memo: string | null; isExcluded: boolean; previewUrl: string | null; wearCount: number
 }
 
 /** 목록·상세 요청의 시간 제한(밀리초). 백엔드가 응답하지 않아도 무한히 기다리지 않게 한다 */
@@ -287,11 +288,41 @@ const textList = (v: unknown): string[] => Array.isArray(v) ? v.filter(isText) :
 
 /** 가짜 데이터 상태에서 쓰는 옷장. 서버의 CONFIRMED 옷을 흉내 낸다. 삭제하면 여기서 빠지고, 새로고침하면 처음으로 돌아온다 */
 let mockCloset: ClosetDetail[] = [
-  { id: '104', name: '아이보리 니트', cat: '상의', sub: '니트', color: '아이보리', hex: '#F1E9D6', styles: ['미니멀'], tags: ['데일리'], memo: null, isExcluded: false, previewUrl: null },
-  { id: '103', name: '블랙 슬랙스', cat: '하의', sub: '슬랙스', color: '블랙', hex: '#1E2235', styles: ['클래식'], tags: [], memo: '출근할 때 입기 좋음', isExcluded: false, previewUrl: null },
-  { id: '102', name: '카멜 코트', cat: '아우터', sub: '코트', color: '카멜', hex: null, styles: [], tags: [], memo: null, isExcluded: true, previewUrl: null },
-  { id: '101', name: '화이트 셔츠', cat: '상의', sub: '셔츠', color: '화이트', hex: '#FFFDF7', styles: ['클래식'], tags: ['데일리'], memo: null, isExcluded: true, previewUrl: null },
+  { id: '104', name: '아이보리 니트', cat: '상의', sub: '니트', color: '아이보리', hex: '#F1E9D6', styles: ['미니멀'], tags: ['데일리'], memo: null, isExcluded: false, previewUrl: null, wearCount: 3 },
+  { id: '103', name: '블랙 슬랙스', cat: '하의', sub: '슬랙스', color: '블랙', hex: '#1E2235', styles: ['클래식'], tags: [], memo: '출근할 때 입기 좋음', isExcluded: false, previewUrl: null, wearCount: 12 },
+  { id: '102', name: '카멜 코트', cat: '아우터', sub: '코트', color: '카멜', hex: null, styles: [], tags: [], memo: null, isExcluded: true, previewUrl: null, wearCount: 0 },
+  { id: '101', name: '화이트 셔츠', cat: '상의', sub: '셔츠', color: '화이트', hex: '#FFFDF7', styles: ['클래식'], tags: ['데일리'], memo: null, isExcluded: true, previewUrl: null, wearCount: 1 },
 ]
+
+/** 가짜 옷장의 정렬용 값 (화면에는 안 보이고 목록 순서에만 쓴다). 서버는 캘린더·추천 기록으로 세는 값이라 가짜 옷마다 정해 둔다.
+ *  - lastWornDaysAgo: 마지막으로 입은 날이 오늘부터 며칠 전인지. null = 한 번도 안 입음 (wearCount 0과 맞춘다)
+ *  - recCount: 오늘의 코디에 추천된 횟수
+ *  여기 없는 옷(가짜 옷장에서 새로 등록한 옷)은 안 입음·추천 0으로 본다 */
+const MOCK_SORT_VALUES: Record<string, { lastWornDaysAgo: number | null; recCount: number }> = {
+  '104': { lastWornDaysAgo: 2, recCount: 2 },
+  '103': { lastWornDaysAgo: 1, recCount: 7 },
+  '102': { lastWornDaysAgo: null, recCount: 9 },
+  '101': { lastWornDaysAgo: 30, recCount: 0 },
+}
+
+/** 가짜 옷장 목록을 서버와 같은 규칙으로 정렬한다 (12/2: 가짜 옷장에서는 정렬을 바꿔도 순서가 그대로였다).
+ *  - 정렬 없음: 최근 넣은 순 (mockCloset 순서 그대로)
+ *  - recently_worn 최근 입은 순(안 입은 옷은 끝) / least_recently_worn 오래 안 입은 순(안 입은 옷이 처음)
+ *  - most_worn 입은 횟수가 많은 순(안 입은 옷은 끝) / most_recommended 추천 많은 순
+ *  값이 같으면 서버처럼 최근 넣은 순을 지킨다 (sort는 안정 정렬이라 원래 순서가 남는다) */
+function sortMockCloset(list: ClosetDetail[], sort?: ClosetSort): ClosetDetail[] {
+  if (!sort) return list
+  const v = (m: ClosetDetail) => MOCK_SORT_VALUES[m.id] ?? { lastWornDaysAgo: null, recCount: 0 }
+  // 며칠 전 → 정렬 값. 안 입은 옷은 최근 입은 순에서 끝, 오래 안 입은 순에서 처음에 오도록 무한대로 둔다
+  const ago = (m: ClosetDetail) => v(m).lastWornDaysAgo ?? Infinity
+  const by: Record<ClosetSort, (x: ClosetDetail, y: ClosetDetail) => number> = {
+    recently_worn: (x, y) => ago(x) - ago(y) || 0,
+    least_recently_worn: (x, y) => ago(y) - ago(x) || 0,
+    most_worn: (x, y) => y.wearCount - x.wearCount,
+    most_recommended: (x, y) => v(y).recCount - v(x).recCount,
+  }
+  return [...list].sort(by[sort])
+}
 
 /**
  * 옷장 목록을 불러온다 (GET /api/closet/items). 순서는 서버가 정하고(filter.sort, 없으면 최근 넣은 순), 필터는 모두 선택이다.
@@ -303,8 +334,9 @@ let mockCloset: ClosetDetail[] = [
  */
 export async function getItems(filter: ClosetFilter = {}): Promise<ClosetList> {
   if (MOCK.closet) {
-    const list = mockCloset.filter((m) => (!filter.category || m.cat === filter.category) && (!filter.color || m.color === filter.color)
+    const found = mockCloset.filter((m) => (!filter.category || m.cat === filter.category) && (!filter.color || m.color === filter.color)
       && (!filter.recommend || m.isExcluded === (filter.recommend === 'N')))
+    const list = sortMockCloset(found, filter.sort)
     return mock({ totalCount: list.length, items: list.map((m) => ({ id: m.id, name: m.name, previewUrl: m.previewUrl })) })
   }
 
@@ -359,6 +391,8 @@ export async function getItem(id: string): Promise<ClosetDetail> {
     memo: isText(raw.memo) ? raw.memo : null,
     isExcluded: raw.recommend_yn === 'N',
     previewUrl: previewSrc(raw.preview_url),
+    // 입은 횟수: 0 이상의 정수일 때만 쓰고, 없거나 이상한 값이면 0(아직 안 입음)으로 본다. 화면 하나 때문에 상세 전체를 실패로 만들지 않으려고
+    wearCount: typeof raw.wearCount === 'number' && Number.isInteger(raw.wearCount) && raw.wearCount > 0 ? raw.wearCount : 0,
   }
 }
 
@@ -454,7 +488,7 @@ export async function createItem(draftId: string, edit: ConfirmEdit): Promise<vo
     // 가짜 데이터 상태에서는 가짜 옷장에도 바로 나오게 넣는다
     mockCloset = [{
       id: draftId, name: edit.name ?? null, cat: edit.cat ?? '상의', sub: edit.sub ?? null, color: edit.color ?? null, hex: edit.hex ?? null,
-      styles: [], tags: [], memo: edit.memo || null, isExcluded: false, previewUrl: null,
+      styles: [], tags: [], memo: edit.memo || null, isExcluded: false, previewUrl: null, wearCount: 0,
     }, ...mockCloset]
     return mock(undefined)
   }

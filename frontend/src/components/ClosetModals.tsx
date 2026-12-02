@@ -55,7 +55,8 @@ export function SeedItemDetail({ id, onEditName, onEditMemo, onDelete }: { id: n
  *  명세상 null일 수 있어 타입은 그대로 두고, null이면 빈 글자로 둔다 */
 const closetName = (d: ClosetDetail) => d.name ?? ''
 
-/** 서버 옷 상세 창의 내용. 앱 안 옷(SeedItemDetail)과 달리 입은 기록·AI 추천 횟수가 없어서 서버가 주는 값만 보여 준다.
+/** 서버 옷 상세 창의 내용. 앱 안 옷(SeedItemDetail)과 달리 AI 추천 횟수가 없어서 서버가 주는 값만 보여 준다.
+ *  입은 횟수는 서버가 캘린더로 센 wearCount다 ('3번 입음', 0이면 '아직 안 입음').
  *  아래 버튼 줄은 앱 안 옷 창과 같다: [추천에서 빼기]·[다시 추천받기](서버에 저장) + [닫기].
  *  onEdit(field): 이름·메모 '변경', onDelete: '옷장에서 삭제' */
 export function ClosetDetailView({ d, onEdit, onDelete }: { d: ClosetDetail; onEdit: (field: 'name' | 'memo') => void; onDelete: () => void }) {
@@ -88,6 +89,7 @@ export function ClosetDetailView({ d, onEdit, onDelete }: { d: ClosetDetail; onE
         <dt>색</dt><dd>{d.color || '고르지 않음'}</dd>
         {d.styles.length > 0 && <><dt>스타일</dt><dd>{d.styles.join(', ')}</dd></>}
         {d.tags.length > 0 && <><dt>태그</dt><dd>{d.tags.join(', ')}</dd></>}
+        <dt>입은 횟수</dt><dd>{d.wearCount > 0 ? `${d.wearCount}번 입음` : '아직 안 입음'}</dd>
         <dt>AI 추천</dt><dd>{d.isExcluded ? '추천에서 뺀 옷' : '추천에 포함'}</dd>
       </dl>
       <div className="row2">
