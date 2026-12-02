@@ -16,6 +16,8 @@ services:
       ML_API_URL: ${ML_API_URL:?ML_API_URL is required}
       ML_API_KEY: ${ML_API_KEY:?ML_API_KEY is required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      # API 문서(Swagger UI). 개발 VM에서만 backend/.env에 true (기본 꺼짐)
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     volumes:
       - ./certs/ca.crt:/run/certs/db-ca.crt:ro
 
