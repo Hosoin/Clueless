@@ -90,10 +90,10 @@ frontend/
 │  │  ├─ CommunityFriends.tsx  친구: 닉네임#코드로 찾기, 받은·보낸 친구 요청, 친구 목록
 │  │  ├─ CommunityFriend.tsx   친구 프로필: 친구가 보여 주는 옷, 친구 글
 │  │  ├─ CommunityShare.tsx    친구에게 보여 줄 내 옷 고르기
-│  │  ├─ CommunityOotd.tsx     오늘 코디 올리기 (입은 기록 + 사진 한 장 + 한 줄)
+│  │  ├─ CommunityOotd.tsx     오늘 코디 올리기 (착용 사진 한 장 + 한 줄)
 │  │  ├─ CommunityAskWrite.tsx 코디 골라 달라고 하기 (누구에게 → 상황 → 후보 옷, 3단계)
 │  │  ├─ CommunityAsk.tsx      코디 부탁 보기: 친구 부탁은 골라 주기, 내 부탁은 받은 조합 보고 정하기
-│  │  ├─ Post.tsx         글 보기: 댓글, 내 옷장과 비교, 따라 입기
+│  │  ├─ Post.tsx         글 보기: 사진·한 줄·좋아요, 댓글·답글
 │  │  ├─ My.tsx           MY: 프로필(닉네임#코드·소개), 친구 수, 내 OOTD 격자
 │  │  ├─ Settings.tsx     설정
 │  │  ├─ Withdraw.tsx     회원 탈퇴 안내 (탈퇴 API 전까지 '준비 중' 알림만)

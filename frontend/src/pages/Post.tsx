@@ -1,4 +1,4 @@
-// 커뮤니티 글 보기: 사진·설명·좋아요, 입은 옷, 댓글·답글·댓글 좋아요 (담당: C)
+// 커뮤니티 글 보기: 사진·설명·좋아요, 댓글·답글·댓글 좋아요 (담당: C)
 // 댓글도 친구끼리만 주고받는다. 이름은 친구 닉네임으로 보여 주고, 모양은 커뮤니티 목업의 댓글(동그라미·이름·@상대·시간·좋아요·답글 달기·하트)을 따른다 (12/2)
 // 12/2 친구 개편: 친구 글과 내 글만 볼 수 있다(친구가 아닌 사람의 글 주소로 오면 커뮤니티로 돌려보냄).
 // 팔로우·글 저장 버튼과 챌린지 표시, 내 글의 공개 범위 표시는 없앴다.
@@ -8,10 +8,10 @@ import { Navigate, useNavigate, useParams } from 'react-router'
 import { Back, Cmt, Heart } from '../components/Icons'
 import { Face } from '../components/Face'
 import { writeSheet } from '../sheets'
-import type { Comment, Item } from '../data/types'
+import type { Comment } from '../data/types'
 import { go, toLogin } from '../nav'
 import { deleteMyPost } from '../actions'
-import { clothOf, nameOf } from '../rules'
+import { nameOf } from '../rules'
 import { useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
 import { useViewStore } from '../stores/view'
@@ -22,7 +22,7 @@ import { closeAll, openModal, showIn, toast } from '../ui'
 export default function Post() {
   const nav = useNavigate()
   const { id } = useParams()
-  const { posts, items, liked, friends, addComment, deleteComment, setReplyTo, toggleCommentLike, toggleLike } = useMockStore()
+  const { posts, liked, friends, addComment, deleteComment, setReplyTo, toggleCommentLike, toggleLike } = useMockStore()
   const { loggedIn, me } = useSessionStore()
   const postFrom = useViewStore((s) => s.postFrom)
   const p = posts.find((x) => x.id === Number(id))
@@ -37,8 +37,6 @@ export default function Post() {
   // 친구 글·내 글이 아니면 볼 수 없다 (커뮤니티는 친구끼리만). 주소를 직접 쳐서 들어온 경우를 막는다
   if (!p.mine && !friends.some((f) => f.user === p.user)) return <Navigate to="/community" replace />
   const mine = !!p.mine
-  // 입은 옷: 글의 옷 id(wear의 세 번째 값)로 내 옷장·예시 옷에서 찾고, 사진이 있는 옷만
-  const worn = p.wear.map((w) => (w[2] ? clothOf(items, w[2]) : undefined)).filter((it): it is Item => !!it?.img)
   const who = mine ? me.nick : friends.find((f) => f.user === p.user)?.nick ?? p.user
   // 댓글 목록은 글을 만들 때 채워 둔다 (stores/mock.ts의 withComments). 그리는 중에는 읽기만 한다 (코드 리뷰 23번)
   const cm = p.cmList ?? [], reTo = p.replyTo != null ? cm[p.replyTo] : undefined
@@ -105,10 +103,8 @@ export default function Post() {
           <button className={`pc-heart ${liked.has(p.id) ? 'on' : ''}`} aria-pressed={liked.has(p.id)} aria-label="좋아요" onClick={() => { if (needLogin('로그인하면 좋아요를 누를 수 있어요')) return; toggleLike(p.id) }}><Heart on={liked.has(p.id)} />{p.likes}</button>
           <button className="pc-heart" aria-label="댓글 쓰기" onClick={() => setFocusIn(Date.now())}><Cmt />{p.cmts}</button>
         </div>
-        <p className="pc-sub">{p.ago}{worn.length > 0 && ` · 입은 옷 ${worn.length}벌`}</p>
-        {/* 입은 옷 (커뮤니티 목업): 이 코디로 입은 옷 사진을 한 줄로. 옷장에 없어 사진이 없는 옷(예: 예시 글의 벨트)은 뺀다.
-            서버 테이블 초안(ootd_posts)에는 글과 옷을 잇는 칸이 없어서, 연결할 때 백엔드에 요청해야 한다 (12/2) */}
-        {worn.length > 0 && <div className="pc-worn">{worn.map((it) => <span key={it.id} className="cm-tile"><img src={it.img} alt={it.name} /></span>)}</div>}
+        {/* 입은 옷은 보여 주지 않는다 (12/2): 오늘 코디는 사진과 한 줄만 올리고, 테이블 초안(ootd_posts)에도 글과 옷을 잇는 칸이 없다 */}
+        <p className="pc-sub">{p.ago}</p>
         <p className="secttl">댓글 {p.cmts}</p>
         {cm.map((c, i) => <Fragment key={i}>{row(c, i)}{c.replies.map((r, j) => row(r, i, j))}</Fragment>)}
         {mine && (
