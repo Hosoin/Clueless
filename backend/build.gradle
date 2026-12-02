@@ -23,6 +23,8 @@ subprojects {
         implementation 'org.springframework.boot:spring-boot-starter-webmvc'
         implementation 'org.springframework.boot:spring-boot-starter-jdbc'
         runtimeOnly 'org.postgresql:postgresql'
+        // API 문서(Swagger UI). SWAGGER_ENABLED=true일 때만 열린다 (기본 꺼짐)
+        implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
         testImplementation 'org.springframework.boot:spring-boot-starter-test'
         testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }

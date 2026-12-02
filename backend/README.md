@@ -99,6 +99,30 @@ curl -i http://localhost:8082/test
 
 `/test`는 인증 없이 사용할 수 있는 기동 확인용 API입니다. 옷장 서비스의 루트 경로(`/`)는 미인증 시 `401`을 반환할 수 있으므로 기동 확인에는 `/test`를 사용하세요.
 
+## API 문서 (Swagger)
+
+`SWAGGER_ENABLED=true`일 때만 열립니다 (기본 꺼짐, 운영에서는 켜지 않음).
+
+| 서비스 | 화면 | OpenAPI JSON |
+| --- | --- | --- |
+| 옷장 (8081) | `/swagger/closet/ui.html` | `/swagger/closet/api-docs` |
+| 코디 추천 (8082) | `/swagger/outfits/ui.html` | `/swagger/outfits/api-docs` |
+
+- 로컬: `SWAGGER_ENABLED=true ./gradlew :closet-service:bootRun` → `http://localhost:8081/swagger/closet/ui.html`
+- 같은 주소에서 Google 로그인 뒤 열면 세션 쿠키가 같이 갑니다. 값을 바꾸는 요청은 `GET /api/auth/me` 응답 헤더 `X-CSRF-TOKEN`을 **Authorize → csrf**에 넣습니다.
+- 컨트롤러가 요청 본문을 직접 읽어 springdoc이 형식을 모르므로, 요청·응답 예시와 오류 코드는 각 서비스의 `config/OpenApiDocs.java`에 적습니다. **API를 추가·변경하면 여기도 같이 고칩니다** (`SwaggerDocsTests`가 경로 불일치를 잡음).
+- VM(Caddy)에서 보려면 사이트 블록에 두 경로를 추가합니다 (추천 경로와 같은 방식):
+  ```caddyfile
+  handle /swagger/closet/* {
+      reverse_proxy closet-service:8081
+  }
+  handle /swagger/outfits/* {
+      reverse_proxy recommendation-service:8082
+  }
+  ```
+  편집 뒤 `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`로 확인하고 Caddy만 reload합니다.
+- 컨테이너에 값이 전달돼야 켜집니다. 추천 서비스는 `compose.recommendation.yaml`이 `SWAGGER_ENABLED`를 넘깁니다(기본 false). 옷장 서비스도 VM의 옷장 compose `environment`(또는 `env_file`)에 `SWAGGER_ENABLED`가 있어야 합니다.
+
 ## 옷장 서비스 Google 로그인
 
 `GOOGLE_CLIENT_ID`와 `GOOGLE_CLIENT_SECRET`을 모두 설정한 뒤 `/oauth2/authorization/google`로 시작합니다. 로컬 콜백 주소는 `http://localhost:8081/login/oauth2/code/google`입니다. 요청 범위는 `openid profile email`입니다.
