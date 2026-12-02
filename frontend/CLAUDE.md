@@ -61,6 +61,7 @@
 | 저장한 코디 | `Saved` | `Look` + 저장한 날 |
 | 입은 기록 | `Hist` | 날짜(`date`, `YYYY-MM-DD`)에 입은 옷 id 목록 |
 | 마지막으로 입은 날 | `Item.lastWorn` | 입은 기록에서 계산한 날짜(`YYYY-MM-DD`). `null` = 아직 안 입음 |
+| 입은 횟수 | `ClosetDetail.wearCount` | 서버 옷 상세의 입은 횟수(캘린더에 들어간 서로 다른 날 수). 옷 크게 보기에 'N번 입음', 0이면 '아직 안 입음' |
 | 입을 계획 | `Plan` | 날짜(`date`)에 입을 옷 id 목록 |
 | 최근 입은 옷 | `isPast`, `recentDays` | 어제부터 `recentDays`일(기본 3일, 설정에서 3·7·14일, `useSettingsStore`) 안에 입은 옷. 추천에서 뺌 |
 | 오래 안 입은 옷 | `forgotten` | 90일 넘게 안 입었거나 한 번도 안 입은 옷 |
