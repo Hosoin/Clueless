@@ -49,7 +49,7 @@ public class ClosetTidyWorker {
     void process(TidyJob job) {
         var image = blobs.readPreview(job.userId(), job.imageBlob());
         if (image.isEmpty()) {
-            items.finishTidy(job.id(), false, null, null);
+            items.finishTidy(job.id(), job.token(), false, null, null);
             return;
         }
         var fields = new HashMap<String, String>();
@@ -61,18 +61,22 @@ public class ClosetTidyWorker {
         var result = ml.tidy(image.get().bytes(), image.get().mediaType().getSubtype(), fields);
         if (result.status() != HttpStatus.OK) {
             log.info("tidy item {} not done: {}", job.id(), result.status().value());
-            items.retryTidy(job.id(), result.status() == HttpStatus.TOO_MANY_REQUESTS);
+            items.retryTidy(job.id(), job.token(), result.status() == HttpStatus.TOO_MANY_REQUESTS);
             return;
         }
         if (!result.passed()) {
-            items.finishTidy(job.id(), false, null, null);
+            items.finishTidy(job.id(), job.token(), false, null, null);
             return;
         }
+        // 시도마다 다른 경로: 멈췄다가 늦게 끝난 앞 시도가 지금 시도의 사진을 덮어쓰지 못하게
         String base = "items/" + job.userId() + "/";
-        String tidy = base + "tidy/" + job.id() + ".webp";
-        String avatar = base + "avatar/" + job.id() + ".png";
+        String tidy = base + "tidy/" + job.id() + "-" + job.token() + ".webp";
+        String avatar = base + "avatar/" + job.id() + "-" + job.token() + ".png";
         blobs.upload(tidy, result.display(), "image/webp");
         blobs.upload(avatar, result.avatar(), "image/png");
-        items.finishTidy(job.id(), true, tidy, avatar);
+        if (!items.finishTidy(job.id(), job.token(), true, tidy, avatar)) {
+            blobs.deleteQuietly(tidy); // 이미 다른 시도가 맡음 → 내 사진은 버린다
+            blobs.deleteQuietly(avatar);
+        }
     }
 }

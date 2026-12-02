@@ -1,8 +1,6 @@
 package com.clueless.closet.service;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -15,6 +13,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -72,35 +73,58 @@ public class GarmentTidyClient implements AutoCloseable {
                 .header("x-api-key", key)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
+        // 헤더 뒤 본문이 멈춰도 워커가 묶이지 않게: 본문까지 받는 전체 시간을 제한하고, 넘으면 취소한다 (HttpRequest.timeout은 헤더까지만)
+        var pending = client.sendAsync(request, info -> info.statusCode() == 200
+                && MediaType.APPLICATION_JSON.equalsTypeAndSubtype(MediaType.parseMediaType(info.headers().firstValue("Content-Type").orElse("text/plain")))
+                ? GarmentAnalysisClient.boundedBody(MAX_JSON_BYTES) : HttpResponse.BodySubscribers.replacing((byte[]) null));
         try {
-            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream in = response.body()) {
-                if (response.statusCode() != 200) {
-                    return failure(response.statusCode() == 429 ? HttpStatus.TOO_MANY_REQUESTS
-                            : response.statusCode() == 503 ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY);
-                }
-                String type = response.headers().firstValue("Content-Type").orElse("");
-                byte[] bytes = in.readNBytes(MAX_JSON_BYTES + 1);
-                if (bytes.length > MAX_JSON_BYTES || !MediaType.APPLICATION_JSON.equalsTypeAndSubtype(MediaType.parseMediaType(type))) {
-                    return failure(HttpStatus.BAD_GATEWAY);
-                }
-                JsonNode json = mapper.readTree(bytes);
-                var display = Base64.getDecoder().decode(json.path("image_webp_base64").asString(""));
-                var avatar = Base64.getDecoder().decode(json.path("avatar_png_base64").asString(""));
-                if (display.length == 0 || avatar.length == 0 || !json.path("passed").isBoolean()) {
-                    return failure(HttpStatus.BAD_GATEWAY);
-                }
-                return new Result(HttpStatus.OK, display, avatar, json.path("passed").booleanValue());
+            var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            if (response.statusCode() != 200) {
+                return failure(response.statusCode() == 429 ? HttpStatus.TOO_MANY_REQUESTS
+                        : response.statusCode() == 503 ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY);
             }
-        } catch (HttpTimeoutException ex) {
+            if (response.body() == null) {
+                return failure(HttpStatus.BAD_GATEWAY);
+            }
+            JsonNode json = mapper.readTree(response.body());
+            var display = Base64.getDecoder().decode(json.path("image_webp_base64").asString(""));
+            var avatar = Base64.getDecoder().decode(json.path("avatar_png_base64").asString(""));
+            // 이미지가 아닌 바이트를 정리 완료로 저장하면 미리보기가 415가 된다 → 형식이 맞을 때만 받는다
+            if (!isWebp(display) || !isPng(avatar) || !json.path("passed").isBoolean()) {
+                return failure(HttpStatus.BAD_GATEWAY);
+            }
+            return new Result(HttpStatus.OK, display, avatar, json.path("passed").booleanValue());
+        } catch (TimeoutException ex) {
+            pending.cancel(true);
             return failure(HttpStatus.GATEWAY_TIMEOUT);
         } catch (InterruptedException ex) {
+            pending.cancel(true);
             Thread.currentThread().interrupt();
             return failure(HttpStatus.SERVICE_UNAVAILABLE);
-        } catch (IOException | RuntimeException ex) {
+        } catch (ExecutionException ex) {
+            return failure(ex.getCause() instanceof HttpTimeoutException ? HttpStatus.GATEWAY_TIMEOUT : HttpStatus.BAD_GATEWAY);
+        } catch (RuntimeException ex) {
             // Do not expose upstream bodies, parser diagnostics or connection details.
             return failure(HttpStatus.BAD_GATEWAY);
         }
+    }
+
+    static boolean isWebp(byte[] b) {
+        return b.length > 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
+    }
+
+    static boolean isPng(byte[] b) {
+        byte[] sig = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+        if (b.length <= sig.length) {
+            return false;
+        }
+        for (int i = 0; i < sig.length; i++) {
+            if (b[i] != sig[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void write(ByteArrayOutputStream out, String text) {

@@ -296,17 +296,30 @@ class ClosetDraftPostgresTest {
     private static void checkTidyQueue(JdbcTemplate db, ClosetItemRepository items, long owner, long id) throws Exception {
         db.update("UPDATE public.closet_items SET tidy_status = 'NONE' WHERE tidy_status = 'PENDING' AND id <> ?", id);
         assertThat(race(i -> items.claimTidy(3, 600).isPresent() ? 1 : 0)).containsExactlyInAnyOrder(1, 0);
-        assertThat(db.queryForMap("SELECT tidy_status, tidy_attempts FROM public.closet_items WHERE id = ?", id))
-                .containsEntry("tidy_status", "RUNNING").containsEntry("tidy_attempts", 1);
-        items.retryTidy(id, true);
+        var first = db.queryForMap("SELECT tidy_status, tidy_attempts, tidy_token FROM public.closet_items WHERE id = ?", id);
+        assertThat(first).containsEntry("tidy_status", "RUNNING").containsEntry("tidy_attempts", 1);
+        var firstToken = (java.util.UUID) first.get("tidy_token");
+        assertThat(items.retryTidy(id, java.util.UUID.randomUUID(), true)).isFalse(); // 다른 시도의 토큰은 못 바꿈
+        assertThat(items.retryTidy(id, firstToken, true)).isTrue();
         var job = items.claimTidy(3, 600).orElseThrow();
         assertThat(job.id()).isEqualTo(id);
         assertThat(job.imageBlob()).isEqualTo(promoted(owner, id));
+        assertThat(job.token()).isNotEqualTo(firstToken);
         assertThat(db.queryForObject("SELECT tidy_attempts FROM public.closet_items WHERE id = ?", Integer.class, id)).isEqualTo(1);
         assertThat(items.claimTidy(3, 600)).isEmpty();
-        String tidy = "items/" + owner + "/tidy/" + id + ".webp";
-        items.finishTidy(id, true, tidy, "items/" + owner + "/avatar/" + id + ".png");
+
+        // A가 멈춘 사이 B가 다시 가져가면, 늦게 끝난 A는 성공이든 실패든 아무것도 바꾸지 못한다
+        db.update("UPDATE public.closet_items SET tidy_at = clock_timestamp() - interval '11 minutes' WHERE id = ?", id);
+        var b = items.claimTidy(3, 600).orElseThrow();
+        assertThat(items.finishTidy(id, job.token(), true, "items/" + owner + "/tidy/a.webp", "items/" + owner + "/avatar/a.png")).isFalse();
+        assertThat(items.finishTidy(id, job.token(), false, null, null)).isFalse();
+        assertThat(db.queryForMap("SELECT tidy_status, tidy_blob FROM public.closet_items WHERE id = ?", id))
+                .containsEntry("tidy_status", "RUNNING").containsEntry("tidy_blob", null);
+        String tidy = "items/" + owner + "/tidy/" + id + "-" + b.token() + ".webp";
+        assertThat(items.finishTidy(id, b.token(), true, tidy, "items/" + owner + "/avatar/" + id + "-" + b.token() + ".png")).isTrue();
         assertThat(items.findImageBlob(owner, id)).contains(tidy);
+        assertThat(db.queryForObject("SELECT tidy_token FROM public.closet_items WHERE id = ?", Object.class, id)).isNull();
+
         db.update("UPDATE public.closet_items SET tidy_status = 'PENDING', tidy_attempts = 3 WHERE id = ?", id);
         assertThat(items.failExhaustedTidy(3, 600)).isEqualTo(1);
         assertThat(items.claimTidy(3, 600)).isEmpty();

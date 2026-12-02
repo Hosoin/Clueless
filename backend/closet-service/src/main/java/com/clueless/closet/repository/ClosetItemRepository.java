@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -195,7 +196,7 @@ public class ClosetItemRepository {
     public Optional<TidyJob> claimTidy(int maxAttempts, int staleSeconds) {
         return jdbc.sql("""
                 UPDATE public.closet_items
-                SET tidy_status = 'RUNNING', tidy_attempts = tidy_attempts + 1, tidy_at = clock_timestamp()
+                SET tidy_status = 'RUNNING', tidy_attempts = tidy_attempts + 1, tidy_at = clock_timestamp(), tidy_token = gen_random_uuid()
                 WHERE id = (
                     SELECT id FROM public.closet_items
                     WHERE status = 'CONFIRMED' AND disp_yn = 'Y' AND tidy_attempts < :max
@@ -204,11 +205,11 @@ public class ClosetItemRepository {
                     ORDER BY tidy_at NULLS FIRST, id
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
-                RETURNING id, user_id, image_blob, category, subcategory, color,
+                RETURNING id, tidy_token, user_id, image_blob, category, subcategory, color,
                           meta_json -> 'sleeve' ->> 'name' AS sleeve, meta_json -> 'print' ->> 'name' AS print
                 """)
                 .param("max", maxAttempts).param("stale", staleSeconds)
-                .query((rs, row) -> new TidyJob(rs.getLong("id"), rs.getLong("user_id"), rs.getString("image_blob"),
+                .query((rs, row) -> new TidyJob(rs.getLong("id"), rs.getObject("tidy_token", UUID.class), rs.getLong("user_id"), rs.getString("image_blob"),
                         rs.getString("category"), rs.getString("subcategory"), rs.getString("color"),
                         rs.getString("sleeve"), rs.getString("print")))
                 .optional();
@@ -226,29 +227,30 @@ public class ClosetItemRepository {
                 .update();
     }
 
-    /** 다시 대기열 뒤로. refund면 이번 시도를 횟수에서 뺀다 (ML 처리량 한도 429처럼 옷 탓이 아닌 경우). */
-    public void retryTidy(long itemId, boolean refund) {
-        jdbc.sql("""
+    /** 다시 대기열 뒤로. refund면 이번 시도를 횟수에서 뺀다 (ML 처리량 한도 429처럼 옷 탓이 아닌 경우). 지금 시도(token)일 때만. */
+    public boolean retryTidy(long itemId, UUID token, boolean refund) {
+        return jdbc.sql("""
                 UPDATE public.closet_items
-                SET tidy_status = 'PENDING', tidy_at = clock_timestamp(),
+                SET tidy_status = 'PENDING', tidy_at = clock_timestamp(), tidy_token = NULL,
                     tidy_attempts = CASE WHEN :refund THEN greatest(tidy_attempts - 1, 0) ELSE tidy_attempts END
-                WHERE id = :id AND tidy_status = 'RUNNING'
+                WHERE id = :id AND tidy_status = 'RUNNING' AND tidy_token = :token
                 """)
-                .param("refund", refund).param("id", itemId)
-                .update();
+                .param("refund", refund).param("id", itemId).param("token", token)
+                .update() == 1;
     }
 
-    public void finishTidy(long itemId, boolean done, String tidyBlob, String avatarBlob) {
-        jdbc.sql("""
+    /** 결과를 쓴다. 지금 시도(token)가 아니면(멈춰서 다른 서버가 다시 가져감) 아무것도 바꾸지 않고 false. */
+    public boolean finishTidy(long itemId, UUID token, boolean done, String tidyBlob, String avatarBlob) {
+        return jdbc.sql("""
                 UPDATE public.closet_items
-                SET tidy_status = :status, tidy_blob = :tidy, avatar_blob = :avatar, tidy_at = clock_timestamp()
-                WHERE id = :id AND tidy_status = 'RUNNING'
+                SET tidy_status = :status, tidy_blob = :tidy, avatar_blob = :avatar, tidy_at = clock_timestamp(), tidy_token = NULL
+                WHERE id = :id AND tidy_status = 'RUNNING' AND tidy_token = :token
                 """)
                 .param("status", done ? "DONE" : "FAILED").param("tidy", tidyBlob, Types.VARCHAR)
-                .param("avatar", avatarBlob, Types.VARCHAR).param("id", itemId)
-                .update();
+                .param("avatar", avatarBlob, Types.VARCHAR).param("id", itemId).param("token", token)
+                .update() == 1;
     }
 
-    public record TidyJob(long id, long userId, String imageBlob, String category, String subcategory, String color,
+    public record TidyJob(long id, UUID token, long userId, String imageBlob, String category, String subcategory, String color,
             String sleeve, String print) { }
 }

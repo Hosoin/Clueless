@@ -82,7 +82,7 @@ public class GarmentAnalysisClient implements AutoCloseable {
         var pending = client.sendAsync(request, info -> {
             var type = info.headers().firstValue("Content-Type").orElse("");
             return info.statusCode() == 200 && MediaType.APPLICATION_JSON.equalsTypeAndSubtype(MediaType.parseMediaType(type))
-                    ? boundedBody() : replacing((byte[]) null);
+                    ? boundedBody(MAX_JSON_BYTES) : replacing((byte[]) null);
         });
         try {
             var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -143,10 +143,11 @@ public class GarmentAnalysisClient implements AutoCloseable {
         }
     }
 
-    private static BodySubscriber<byte[]> boundedBody() {
+    /** 크기 제한 본문 (넘으면 받기를 멈추고 오류). 정리 클라이언트도 같이 쓴다. */
+    static BodySubscriber<byte[]> boundedBody(int maxBytes) {
         var delegate = ofByteArray();
         return new BodySubscriber<>() {
-            private int remaining = MAX_JSON_BYTES;
+            private int remaining = maxBytes;
             private Subscription subscription;
 
             @Override

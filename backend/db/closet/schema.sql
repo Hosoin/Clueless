@@ -38,6 +38,7 @@ CREATE TABLE public.closet_items (
     tidy_blob text,
     avatar_blob text,
     tidy_at timestamptz,
+    tidy_token uuid,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT closet_items_status_chk CHECK (status IN ('DRAFT', 'CONFIRMED')),

@@ -183,6 +183,18 @@ public class ClosetPreviewBlobClient {
         }
     }
 
+    /** 등록 의류 컨테이너에서 지운다 (없거나 실패해도 조용히). 쓸모없어진 정리 사진 정리용. */
+    public void deleteQuietly(String key) {
+        if (items == null || !key.startsWith("items/") || !KEY.matcher(key).matches()) {
+            return;
+        }
+        try {
+            items.getBlobClient(key).deleteIfExists();
+        } catch (RuntimeException ignored) {
+            // 남은 파일은 미리보기에 쓰이지 않는다 (DB가 가리키지 않음)
+        }
+    }
+
     private Optional<byte[]> download(BlobContainerClient container, String key) {
         var buffer = new ByteArrayOutputStream();
         var limited = new OutputStream() {
