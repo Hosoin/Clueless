@@ -57,6 +57,31 @@ class RecommendationQuotaPostgresTest {
         }
     }
 
+    @Test
+    void concurrentRequestsOfOneUserGetDifferentOutfits() throws Exception {
+        var ds = new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:" + System.getenv("OUTFIT_TEMP_POSTGRES_PORT") + "/be78_fresh", "closet_test", "");
+        var sql = JdbcClient.create(ds);
+        long owner = user(sql);
+        long a = sql.sql("INSERT INTO closet_items(user_id,category,color,status) VALUES (?,'원피스','블랙','CONFIRMED') RETURNING id").param(owner).query(Long.class).single();
+        long b = sql.sql("INSERT INTO closet_items(user_id,category,color,status) VALUES (?,'원피스','화이트','CONFIRMED') RETURNING id").param(owner).query(Long.class).single();
+        var json = new JsonMapper();
+        try (var ml = mock(OutfitMlClient.class)) {
+            var start = new java.util.concurrent.CountDownLatch(2);
+            when(ml.recommend(any())).thenAnswer(i -> { // 두 요청이 모두 ML 응답을 받은 뒤에 저장하러 가게
+                start.countDown();
+                start.await(10, TimeUnit.SECONDS);
+                return json.readTree("{\"outfits\":[{\"items\":[\"" + a + "\"],\"roles\":{},\"template\":\"원피스\",\"reasons\":[\"a\"]},"
+                        + "{\"items\":[\"" + b + "\"],\"roles\":{},\"template\":\"원피스\",\"reasons\":[\"b\"]}],\"model_version\":\"test\"}");
+            });
+            var service = new RecommendationServiceImpl(new RecommendationRepository(sql), new RecommendationMapper(json), ml, new DataSourceTransactionManager(ds));
+            Callable<String> attempt = () -> service.recommend(owner, null, () -> null).items().get(0).id();
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var jobs = pool.invokeAll(List.of(attempt, attempt), 20, TimeUnit.SECONDS);
+                assertThat(List.of(jobs.get(0).get(), jobs.get(1).get())).containsExactlyInAnyOrder(Long.toString(a), Long.toString(b));
+            }
+        }
+    }
+
     private long user(JdbcClient jdbc) {
         return jdbc.sql("INSERT INTO user_info(auth_provider,provider_user_id) VALUES ('TEST',?) RETURNING id").param(UUID.randomUUID().toString()).query(Long.class).single();
     }
