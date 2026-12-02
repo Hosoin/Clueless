@@ -7,10 +7,11 @@
 //   둘 다 TanStack Query의 useMutation으로 보낸다(queries/outfits.ts). 실패해도 자동으로 다시 요청하지 않는다(다시 보내면 새 추천·횟수 소비)
 // - 오늘의 추천 흐름 (12/2 개편):
 //   1) 오늘 받은 추천이 없으면 가짜 코디 대신 처음 안내('오늘의 추천 코디 5개를 볼 수 있어요!')와 [코디 추천받기]만 보여 준다
-//   2) 누르면 카드 줄마다 내 옷장 사진이 빠르게 돌다가(로딩 표시 대신) 위에서부터 차례로 받은 추천에 멈춘다. 최소 약 1초
+//   2) 누르면 카드 줄마다 내 옷장 사진이 빠르게 돌다가(로딩 표시 대신) 위에서부터 차례로 받은 추천에 멈춘다. 1초에 끝남
 //      (12/1에 지운 가짜 코디 돌리기 spinTo의 애니메이션을 서버 추천에 맞게 되살림: Spin, SpinImg)
 //   3) 한 번 받으면 버튼이 [다음 추천 코디]로 바뀌고, 누를 때마다 새로 받는다(하루 5회, 한국 시간)
 //   4) 5개를 다 받았거나 서버가 오늘 횟수를 다 썼다고 하면(429) 버튼을 막지 않고, 서버에 보내지 않은 채 받은 추천을 1→5→1로 돌려 보여 준다
+//      마지막 추천을 보고 있으면 버튼 글자가 [처음 코디 다시 보기]가 되고, 1번째로 돌아가면 '오늘 추천을 모두 봤다'는 알림을 띄운다
 //   서버는 지난 추천을 다시 주지 않아서, 오늘 받은 추천은 이 기기에 계정·날짜별로 저장한다(todayRecs.ts). 새로고침해도 남고 다음 날 처음 안내로 돌아간다
 // - Figma v4 2-1: 추천 코디의 옷을 카드 줄로 보여 준다(줄마다 사진 · 종류 · 이름). 손으로 맞추던 화살표·밀기 줄은 12/2에 첫 화면에서 뺐다
 // - 하단 탭 바로 위에 [스타일 추천][다음 추천 코디] 줄을 고정해 둔다(11/30 시안). 옷 줄이 몇 개든 위치가 같고 스크롤해도 늘 보인다.
@@ -144,14 +145,15 @@ function askToday(onSave: () => void) {
 /** 돌리기 한 번의 상태 (Home의 useState·useRef). 추천을 받는 동안·돌려 볼 때 카드 줄마다 옷장 사진이 빠르게 돌다가 위에서부터 차례로 멈춘다.
  *  - rows: 줄마다 옷 종류. 도착한 추천이 있으면 그 추천의 옷 종류, 없으면 지금 보이는 추천(또는 GUESS_ROWS)으로 시작한다
  *  - target: 멈출 추천. 서버 응답이 오기 전에는 null이라 계속 돈다
- *  - startAt·settleAt: 돌기 시작한 시각, 멈추기 시작한 시각(밀리초). 응답이 빨리 와도 MIN_SPIN_MS는 돈다
+ *  - startAt·endAt: 돌기 시작한 시각, 마지막 줄이 멈출 시각(밀리초). endAt은 멈출 추천을 알게 된 때 정한다:
+ *    보통은 시작 + SPIN_MS(1초)라 1초 만에 끝나고, 서버 응답이 그보다 늦으면 응답이 온 뒤 줄들이 차례로 멈출 만큼만 더 돈다
  *  - frame: 몇 번째 장면인지 (줄마다 보여 줄 옷장 사진을 고르는 데 씀). stopped: 위에서부터 멈춘 줄 수
  *  - cycleTo: 오늘 받은 추천을 다시 돌려 볼 때(서버 요청 없음) 멈춘 뒤 보여 줄 번호. 새로 받는 중이면 null */
-type Spin = { rows: string[]; target: Recommendation | null; startAt: number; settleAt: number | null; frame: number; stopped: number; cycleTo: number | null }
-/** 최소로 도는 시간(밀리초). 예전 가짜 코디 돌리기(12/1에 지운 spinTo)와 같은 약 1초 */
-const MIN_SPIN_MS = 1000
-/** 장면 하나의 길이(밀리초)와 줄 하나가 멈춘 뒤 다음 줄이 멈추기까지의 간격 */
-const FRAME_MS = 90, STOP_GAP_MS = 160
+type Spin = { rows: string[]; target: Recommendation | null; startAt: number; endAt: number | null; frame: number; stopped: number; cycleTo: number | null }
+/** 돌리기 전체 시간(밀리초). 누른 뒤 1초에 마지막 줄이 멈춘다 (12/2 요청. 예전에는 1초를 돈 뒤 줄이 하나씩 멈춰 약 1.6초 걸렸다) */
+const SPIN_MS = 1000
+/** 장면 하나의 길이(밀리초)와 위 줄이 멈춘 뒤 아래 줄이 멈추기까지의 간격. 줄 3개면 0.76초·0.88초·1초에 멈춘다 */
+const FRAME_MS = 80, STOP_GAP_MS = 120
 /** 처음 추천을 받을 때는 몇 벌짜리 코디일지 몰라 이 세 줄로 돌기 시작한다 (응답이 오면 그 코디의 줄로 바뀐다) */
 const GUESS_ROWS = ['아우터', '상의', '하의']
 
@@ -207,19 +209,20 @@ export default function Home() {
     const id = window.setInterval(() => {
       const s = spinRef.current; if (!s) return
       const now = Date.now()
-      let { settleAt, stopped } = s
-      if (s.target && now - s.startAt >= (reduce ? 0 : MIN_SPIN_MS)) {
-        settleAt ??= now
-        stopped = reduce ? s.rows.length + 1 : Math.floor((now - settleAt) / STOP_GAP_MS) + 1
-      }
-      // 마지막 줄이 멈춘 뒤 한 간격을 더 두고 끝낸다 (마지막 줄이 멈추는 모습이 보이게)
-      if (s.target && stopped > s.rows.length) {
+      const n = s.rows.length
+      // 멈출 추천을 처음 알게 된 때 끝낼 시각을 정한다: 1초, 응답이 늦었으면 지금부터 줄이 모두 멈출 만큼
+      const endAt = s.endAt ?? (s.target ? (reduce ? now : Math.max(s.startAt + SPIN_MS, now + n * STOP_GAP_MS)) : null)
+      // 줄 i는 endAt - (n-1-i)·간격에 멈춘다 (위 줄부터 차례로, 맨 아래 줄이 endAt에)
+      const stopped = endAt === null ? 0 : Math.max(0, Math.min(n, n - Math.ceil((endAt - now) / STOP_GAP_MS)))
+      if (endAt !== null && now >= endAt) {
         if (s.cycleTo !== null) setTodayRecIndex(s.cycleTo)
         setDay(loadTodayRecs())
         spinRef.current = null; setSpin(null)
+        // 마지막 추천 다음에 1번째로 돌아왔으면, 오늘 추천이 끝나 처음 것을 다시 보여 준다는 것을 알린다 (12/2 요청)
+        if (s.cycleTo === 0) toast('오늘의 추천 코디를 모두 봤어요. 1번째 추천 코디부터 다시 보여 드려요')
         return
       }
-      const next = { ...s, settleAt, stopped, frame: reduce ? s.frame : s.frame + 1 }
+      const next = { ...s, endAt, stopped, frame: reduce ? s.frame : s.frame + 1 }
       spinRef.current = next; setSpin(next)
     }, FRAME_MS)
     return () => clearInterval(id)
@@ -227,7 +230,7 @@ export default function Home() {
   /** 돌리기를 시작한다. target을 알면(돌려 보기) 그 추천의 줄로, 모르면(새로 받는 중) 지금 보이는 추천의 줄로 돈다 */
   const startSpin = (target: Recommendation | null, cycleTo: number | null) => putSpin({
     rows: (target ?? shown)?.items.map((it) => it.category) ?? GUESS_ROWS,
-    target, startAt: Date.now(), settleAt: null, frame: 0, stopped: 0, cycleTo,
+    target, startAt: Date.now(), endAt: null, frame: 0, stopped: 0, cycleTo,
   })
 
   // 오늘 추천을 하나도 안 받았으면 처음 안내만, 받은 뒤에만 '이 코디를 고른 이유'를 보여 준다. 아래 값은 그 칸에 쓴다
@@ -279,8 +282,10 @@ export default function Home() {
   const wearBtn = shown && (
     <button className={`btn ${isAvatar ? 'solid full' : ''}`} disabled={recDone || spinning} onClick={() => askSelect(shown)}>{recDone ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
   )
-  // 하단 [코디 추천받기]·[다음 추천 코디] 버튼 글자
-  const spinLabel = spinning ? '맞추는 중' : day.recs.length ? '다음 추천 코디' : limited ? '오늘 추천을 다 받았어요' : '코디 추천받기'
+  // 오늘 추천을 다 받았고 마지막 추천을 보고 있으면, 다음 누르기는 1번째로 돌아간다 (버튼 글자로 미리 알린다)
+  const atLast = done && day.recs.length > 1 && day.idx === day.recs.length - 1
+  // 하단 [코디 추천받기]·[다음 추천 코디]·[처음 코디 다시 보기] 버튼 글자
+  const spinLabel = spinning ? '맞추는 중' : atLast ? '처음 코디 다시 보기' : day.recs.length ? '다음 추천 코디' : limited ? '오늘 추천을 다 받았어요' : '코디 추천받기'
 
   // 아바타 보기의 옷 칸: 겉옷이 위로 오게 ROW_ORDER 순서로 다시 놓는다. 줄 이름은 rowsOf가 정한 것(상의·원피스·덧입기·아우터·하의)을 쓴다
   const label = Object.fromEntries(rows) as Record<RowKey, string>
