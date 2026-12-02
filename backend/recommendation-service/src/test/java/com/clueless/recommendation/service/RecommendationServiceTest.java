@@ -60,7 +60,7 @@ class RecommendationServiceTest {
         callOrder.verify(store).lockUser(USER);
         callOrder.verify(store).lockEligibleItems(USER, List.of(DRESS.id()));
         callOrder.verify(store).usage(USER, DAY);
-        callOrder.verify(store).save(USER, DAY, result.requestId(), STYLE, List.of(DRESS.id()));
+        callOrder.verify(store).save(USER, DAY, result.requestId(), STYLE, List.of(DRESS.id()), java.util.Set.of());
         callOrder.verify(transactions).commit(transaction);
     }
 
@@ -70,7 +70,7 @@ class RecommendationServiceTest {
         when(store.usage(USER, DAY)).thenReturn(4, 5);
         fails(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_REACHED");
         verify(transactions).rollback(transaction);
-        verify(store, never()).save(anyLong(), any(), any(), any(), any());
+        verify(store, never()).save(anyLong(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -78,7 +78,7 @@ class RecommendationServiceTest {
         validMl();
         fails(HttpStatus.CONFLICT, "CLOSET_CHANGED");
         verify(transactions).rollback(transaction);
-        verify(store, never()).save(anyLong(), any(), any(), any(), any());
+        verify(store, never()).save(anyLong(), any(), any(), any(), any(), any());
     }
 
     @ParameterizedTest

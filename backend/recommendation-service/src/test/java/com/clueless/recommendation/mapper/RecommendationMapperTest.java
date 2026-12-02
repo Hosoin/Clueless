@@ -54,8 +54,37 @@ class RecommendationMapperTest {
                             {"items":["7"],"roles":{},"template":"원피스","reasons":["b"]}],"model_version":"v1"}""");
         var items = List.of(dress, shirt);
         assertThat(mapper.match(two, items, java.util.Set.of()).ids()).containsExactly(dress.id());
-        assertThat(mapper.match(two, items, java.util.Set.of(java.util.Set.of(dress.id()))).ids()).containsExactly(7L);
-        assertThat(mapper.match(two, items, java.util.Set.of(java.util.Set.of(dress.id()), java.util.Set.of(7L))).ids()).containsExactly(dress.id());
+        assertThat(mapper.match(two, items, java.util.Set.of(java.util.Set.of("9007199254740993"))).ids()).containsExactly(7L);
+        assertThat(mapper.match(two, items, java.util.Set.of(java.util.Set.of("9007199254740993"), java.util.Set.of("7"))).ids()).containsExactly(dress.id());
+    }
+
+    @Test
+    void mapsMockupsAndSkipsMockOnlyOutfits() {
+        var shirt = new ClosetItem(7, "흰 셔츠", "상의", "셔츠", "화이트", null, List.of(), List.of(), null, true);
+        var response = json.readTree("""
+                {"outfits":[
+                  {"items":["mock:top/knit_black","mock:bottom/denim_black"],"roles":{},"template":"상의+하의","reasons":["a"],
+                   "mockups":[{"id":"mock:top/knit_black","key":"mockups/v1/top/knit_black.webp","category":"상의","subcategory":"니트","color":"블랙","hex":"#222222"},
+                              {"id":"mock:bottom/denim_black","key":"mockups/v1/bottom/denim_black.webp","category":"하의","subcategory":"데님","color":"블랙","hex":"#222222"}]},
+                  {"items":["7","mock:bottom/denim_black"],"roles":{},"template":"상의+하의","reasons":["b"],
+                   "mockups":[{"id":"mock:bottom/denim_black","key":"mockups/v1/bottom/denim_black.webp","category":"하의","subcategory":"데님","color":"블랙","hex":"#222222"}]}],
+                 "model_version":"v1"}""");
+        var match = mapper.match(response, List.of(shirt), java.util.Set.of());
+        assertThat(match.ids()).containsExactly(7L); // 목업만 있는 첫 코디는 건너뜀
+        assertThat(match.order()).containsExactly("7", "mock:bottom/denim_black");
+        var mock = match.mocks().get("mock:bottom/denim_black");
+        assertThat(mock.mock()).isTrue();
+        assertThat(mock.name()).isEqualTo("블랙 데님");
+        assertThat(mock.preview_url()).isEqualTo("/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp");
+        assertThat(mapper.match(response, List.of(shirt), java.util.Set.of(java.util.Set.of("7", "mock:bottom/denim_black"))).ids())
+                .containsExactly(7L); // 다 보여 줬으면 사용자 옷이 든 첫 코디
+        // 응답에 없는 목업 id, 경로가 다른 목업은 거절
+        for (String bad : new String[] {
+                "{\"outfits\":[{\"items\":[\"7\",\"mock:bottom/denim_black\"],\"roles\":{},\"template\":\"t\",\"reasons\":[]}],\"model_version\":\"v1\"}",
+                "{\"outfits\":[{\"items\":[\"7\",\"mock:bottom/denim_black\"],\"roles\":{},\"template\":\"t\",\"reasons\":[],\"mockups\":[{\"id\":\"mock:bottom/denim_black\",\"key\":\"mockups/v1/top/knit_black.webp\",\"category\":\"하의\",\"subcategory\":\"데님\",\"color\":\"블랙\",\"hex\":\"#222222\"}]}],\"model_version\":\"v1\"}"}) {
+            assertThatExceptionOfType(ResponseStatusException.class).isThrownBy(() -> mapper.match(json.readTree(bad), List.of(shirt)));
+        }
+        assertThat(mapper.request(List.of(shirt), null, List.of(), null).get("fill_mockups").asBoolean()).isTrue();
     }
 
     @ParameterizedTest

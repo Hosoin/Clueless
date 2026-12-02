@@ -72,8 +72,9 @@ public class RecommendationServiceImpl implements RecommendationService {
                 throw new ResponseStatusException(CONFLICT, "CLOSET_CHANGED");
             }
             var requestId = UUID.randomUUID();
-            store.save(userId, day, requestId, style, match.ids());
-            return new Result(requestId, match.ids().stream().map(current::get).map(mapper::display).toList(),
+            store.save(userId, day, requestId, style, match.ids(), match.mocks().keySet());
+            return new Result(requestId, match.order().stream()
+                    .map(id -> match.mocks().containsKey(id) ? match.mocks().get(id) : mapper.display(current.get(Long.parseLong(id)))).toList(),
                     match.reasons(), DAILY_LIMIT - usage - 1, match.template(), match.roles(), match.modelVersion());
         });
     }
