@@ -159,6 +159,17 @@ dark_photo = np.full((620, 620, 3), 10, np.uint8)
 dark_photo[100:500, 200:400] = 30  # 검은 배경의 검은 바지 (정사각 사진은 캡처로 보지 않음)
 assert trim_screen_bars(_Image.fromarray(dark_photo)).size == (620, 620)
 assert trim_screen_bars(_Image.fromarray(np.full((932, 432, 3), 200, np.uint8))).size == (432, 932)  # 띠 없는 세로 이미지
+# 실제 업로드: FE가 1024 정사각형으로 맞추며 흰 여백을 붙인다 (frontend/src/image.ts) → 여백을 떼야 캡처로 알아본다
+from ml.background import strip_white_padding  # noqa: E402
+
+shot_img = _Image.fromarray(shot).resize((475, 1024))
+fe = _Image.new("RGB", (1024, 1024), "white")
+fe.paste(shot_img, ((1024 - 475) // 2, 0))
+assert trim_screen_bars(fe).size == (1024, 1024)  # 여백이 붙은 채로는 캡처로 못 알아봄 (12/2 실사용 9장이 그대로 올라간 원인)
+assert strip_white_padding(fe).size == (475, 1024)
+assert trim_screen_bars(strip_white_padding(fe)).height < 600  # 위아래 검은 띠가 잘림
+plain = np.full((300, 300, 3), 120, np.uint8)
+assert strip_white_padding(_Image.fromarray(plain)).size == (300, 300)  # 여백 없는 사진은 그대로
 
 # 다시 찍기 이유: 착용 사진이 먼저, 그다음 너무 작음, 배경 제거 실패
 from ml.garment import retake_reason  # noqa: E402
