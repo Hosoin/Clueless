@@ -54,7 +54,8 @@ public class RecommendationServiceImpl implements RecommendationService {
             throw new ResponseStatusException(SERVICE_UNAVAILABLE, "INVALID_CLOSET_DATA");
         }
         var preferences = style == null ? store.preferredStyles(userId) : List.<String>of();
-        var match = mapper.match(ml.recommend(mapper.request(candidates, style, preferences, forecast.get())), candidates);
+        var match = mapper.match(ml.recommend(mapper.request(candidates, style, preferences, forecast.get())), candidates,
+                store.todaysOutfits(userId, store.today()));
         if (match == null) {
             throw new ResponseStatusException(UNPROCESSABLE_CONTENT, "NO_COMBINATION");
         }

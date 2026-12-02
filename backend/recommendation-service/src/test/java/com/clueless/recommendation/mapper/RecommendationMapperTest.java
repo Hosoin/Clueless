@@ -23,7 +23,7 @@ class RecommendationMapperTest {
     void sendsOnlyRecommendationFieldsAndPreservesBigintId() {
         var forecast = json.readTree("{\"forecasts\":[]}");
         var request = mapper.request(List.of(dress), null, List.of("미니멀", "미니멀", "legacy", "스포티"), forecast);
-        assertThat(request.get("k").asInt()).isEqualTo(1);
+        assertThat(request.get("k").asInt()).isEqualTo(5);
         assertThat(request.has("include_id")).isFalse();
         assertThat(request.get("forecast")).isEqualTo(forecast);
         assertThat(request.get("style_weights").toString()).isEqualTo("{\"미니멀\":0.5,\"스포티\":0.5}");
@@ -44,6 +44,18 @@ class RecommendationMapperTest {
         assertThat(result.reasons()).containsExactly("날씨에 맞아요");
         assertThat(mapper.display(dress).preview_url()).isEqualTo("/api/closet/preview?id=9007199254740993");
         assertThat(mapper.match(json.readTree("{\"outfits\":[],\"model_version\":\"v1\"}"), List.of(dress))).isNull();
+    }
+
+    @Test
+    void skipsOutfitsAlreadyRecommendedTodayUnlessAllWere() {
+        var shirt = new ClosetItem(7, dress.name(), "상의", null, "블랙", null, java.util.List.of(), java.util.List.of(), null, false);
+        var two = json.readTree("""
+                {"outfits":[{"items":["9007199254740993"],"roles":{},"template":"원피스","reasons":["a"]},
+                            {"items":["7"],"roles":{},"template":"원피스","reasons":["b"]}],"model_version":"v1"}""");
+        var items = List.of(dress, shirt);
+        assertThat(mapper.match(two, items, java.util.Set.of()).ids()).containsExactly(dress.id());
+        assertThat(mapper.match(two, items, java.util.Set.of(java.util.Set.of(dress.id()))).ids()).containsExactly(7L);
+        assertThat(mapper.match(two, items, java.util.Set.of(java.util.Set.of(dress.id()), java.util.Set.of(7L))).ids()).containsExactly(dress.id());
     }
 
     @ParameterizedTest

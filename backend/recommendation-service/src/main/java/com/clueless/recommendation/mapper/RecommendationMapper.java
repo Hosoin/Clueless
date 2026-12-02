@@ -18,6 +18,7 @@ import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 
 @Component
 public class RecommendationMapper {
+    static final int CHOICES = 5;
     public static final Set<String> STYLES = Set.of("미니멀", "클래식", "스트리트", "캐주얼", "페미닌", "스포티");
     private final ObjectMapper mapper;
 
@@ -26,7 +27,7 @@ public class RecommendationMapper {
     }
 
     public JsonNode request(List<ClosetItem> items, String style, List<String> preferredStyles, JsonNode forecast) {
-        var request = mapper.createObjectNode().put("k", 1);
+        var request = mapper.createObjectNode().put("k", CHOICES); // 여러 벌 받아 오늘 이미 추천한 코디는 건너뜀
         var candidates = request.putArray("items");
         for (var item : items) {
             var candidate = candidates.addObject().put("id", Long.toString(item.id())).put("category", item.category())
@@ -56,14 +57,27 @@ public class RecommendationMapper {
     }
 
     public Match match(JsonNode response, List<ClosetItem> candidates) {
-        if (response == null || !response.path("outfits").isArray() || response.path("outfits").size() > 1) {
+        return match(response, candidates, Set.of());
+    }
+
+    /** ML 코디(점수 순, 최대 CHOICES벌) 중 오늘 이미 추천한 옷 조합(seen)이 아닌 첫 코디. 모두 추천했으면 첫 코디. */
+    public Match match(JsonNode response, List<ClosetItem> candidates, Set<Set<Long>> seen) {
+        if (response == null || !response.path("outfits").isArray() || response.path("outfits").size() > CHOICES) {
             throw invalidMl();
         }
         String modelVersion = requiredText(response.path("model_version"));
-        if (response.path("outfits").isEmpty()) {
-            return null;
+        Match first = null;
+        for (var outfit : response.path("outfits")) {
+            var match = outfit(outfit, candidates, modelVersion);
+            if (!seen.contains(Set.copyOf(match.ids()))) {
+                return match;
+            }
+            first = first == null ? match : first;
         }
-        var outfit = response.path("outfits").get(0);
+        return first;
+    }
+
+    private Match outfit(JsonNode outfit, List<ClosetItem> candidates, String modelVersion) {
         var items = outfit.path("items");
         if (!items.isArray() || items.isEmpty() || !outfit.path("reasons").isArray() || !outfit.path("roles").isObject()) {
             throw invalidMl();

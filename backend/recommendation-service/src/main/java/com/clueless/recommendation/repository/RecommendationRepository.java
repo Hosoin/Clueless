@@ -9,6 +9,9 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -67,6 +70,17 @@ public class RecommendationRepository {
     public int usage(long userId, Day day) {
         return inDay("SELECT count(*) FROM public.outfit_recs WHERE " + IN_DAY, userId, day)
                 .query(Integer.class).single();
+    }
+
+    /** 오늘 추천한 코디들의 옷 조합. */
+    public Set<Set<Long>> todaysOutfits(long userId, Day day) {
+        var outfits = new HashMap<UUID, Set<Long>>();
+        inDay("""
+                SELECT r.request_id, i.closet_item_id FROM public.outfit_recs r
+                JOIN public.outfit_recs_items i ON i.request_id = r.request_id
+                """ + " WHERE " + IN_DAY.replace("user_id", "r.user_id").replace("recommended_at", "r.recommended_at"), userId, day)
+                .query((rs, row) -> outfits.computeIfAbsent(rs.getObject(1, UUID.class), k -> new HashSet<>()).add(rs.getLong(2))).list();
+        return Set.copyOf(outfits.values());
     }
 
     public void save(long userId, Day day, UUID requestId, String style, Collection<Long> ids) {
