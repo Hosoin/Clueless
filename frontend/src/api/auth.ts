@@ -53,7 +53,7 @@ export async function fetchMe(): Promise<Me | null> {
   return { ...me, preferredStyles: Array.isArray(me.preferredStyles) ? me.preferredStyles : [] }
 }
 
-/** 서버에 보내는 성별 값. 대문자 그대로만 받는다(소문자·빈 값·null은 400). 앱 안의 'female'·'male'은 avatarGender.ts의 toServerSex로 바꾼다 */
+/** 서버에 보내는 성별 값. 대문자 그대로만 받는다(소문자·빈 값·null은 400). 앱 안의 'female'·'male'은 gender.ts의 toServerSex로 바꾼다 */
 export type ServerSex = 'MALE' | 'FEMALE'
 
 /** PATCH /api/auth/me에 보낼 값. 닉네임·스타일은 보낸 칸만 바뀌고 빠진 칸은 서버 값이 그대로 남는다.
@@ -70,7 +70,7 @@ const patchMe = async (patch: ProfilePatch) =>
 
 /**
  * 내 정보(성별·닉네임·좋아하는 스타일)를 서버에 저장한다. 실패하면 ApiError를 던진다.
- * - 부르는 곳: 첫 설정의 '시작하기'(Onboard.tsx), 설정의 좋아하는 스타일 저장(Settings.tsx), 성별 바꾸기(avatarGender.ts의 changeAvatarGender)
+ * - 부르는 곳: 첫 설정의 '시작하기'(Onboard.tsx), 설정의 좋아하는 스타일 저장(Settings.tsx), 성별 바꾸기(gender.ts의 changeGender)
  * - 서버 로그인이 아니면(카카오·Apple 가짜 로그인, 로그인 없이 둘러보기) 서버에 보낼 곳이 없어 바로 끝난다.
  * - CSRF 토큰이 없거나 403이면 /me로 토큰을 새로 받아 한 번만 다시 보낸다 (logout()과 같은 방식).
  * - 401은 세션이 끝난 것이라 '다시 로그인해 주세요'로, 400은 값이 서버 규칙에 맞지 않는 것이라 따로 알린다.

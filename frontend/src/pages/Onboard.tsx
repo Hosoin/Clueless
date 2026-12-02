@@ -1,6 +1,6 @@
 // 첫 로그인 설정: 좋아하는 스타일 → 성별 → 내 지역 → 닉네임 (담당: C)
-// - 성별(12/1 추가): 사용자의 성별이다. 여자·남자 중 하나를 골라야 다음으로 넘어간다(기본값 없음). 누르는 즉시 이 기기에 저장한다(avatarGender.ts).
-//   홈의 아바타 보기도 이 값을 쓴다. 처음에는 '아바타 성별'로 불렀지만 서버에 회원 성별(sex)로 저장하게 되어 12/2에 문구를 '성별'로 바꿨다.
+// - 성별(12/1 추가): 사용자의 성별이다. 여자·남자 중 하나를 골라야 다음으로 넘어간다(기본값 없음). 누르는 즉시 이 기기에 저장한다(gender.ts).
+//   홈의 아바타 보기도 이 값을 쓴다. 처음에는 '아바타 성별'로 불렀지만 서버에 회원 성별(sex)로 저장하게 되어 12/2에 문구와 코드 이름(gender.ts)을 '성별'로 바꿨다.
 //   서버에는 마지막 '시작하기'에서 닉네임·스타일과 함께 보낸다(sex, 12/2). 남자 아바타는 아직 준비 중이지만 고를 수는 있다
 // - 추천 방식(유행대로·취향대로) 단계는 잠시 숨김 (11/27). 방식은 기본값(세션 저장소의 pref.mode)을 그대로 쓴다.
 //   다시 보이게 하려면 아래 steps와 step을 예전 줄로 되돌리고 'mode' 화면 주석을 푼다
@@ -19,8 +19,8 @@ import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
 // 추천 방식 단계를 숨긴 동안 쓰지 않음: import { MODES } from '../data/seed'
 import { applyRegion, rememberLocationAnswer } from '../locate'
-import { GENDER_LABEL, loadAvatarGender, saveAvatarGender, toServerSex } from '../avatarGender'
-import type { AvatarGender } from '../avatarGender'
+import { GENDER_LABEL, loadGender, saveGender, toServerSex } from '../gender'
+import type { Gender } from '../gender'
 import { useSessionStore } from '../stores/session'
 import { useViewStore } from '../stores/view'
 import { askPermission } from '../ui'
@@ -35,8 +35,8 @@ export default function Onboard() {
   const [regionErr, setRegionErr] = useState('')
   // '시작하기'를 눌러 서버에 저장하는 중인지 (버튼 연타로 저장 요청이 여러 번 가지 않게 막는다)
   const [saving, setSaving] = useState(false)
-  // 아바타 성별 단계에서 고른 값. 이 기기에 이미 골라 둔 값이 있으면 그걸로 시작한다(없으면 null이라 골라야 넘어감)
-  const [gender, setGender] = useState<AvatarGender | null>(loadAvatarGender)
+  // 성별 단계에서 고른 값. 이 기기에 이미 골라 둔 값이 있으면 그걸로 시작한다(없으면 null이라 골라야 넘어감)
+  const [gender, setGender] = useState<Gender | null>(loadGender)
   // 첫 설정 진행 정보가 없으면: 로그인 전이면 로그인 화면, 첫 설정을 이미 마쳤으면(끝낼 때 비움) 홈으로
   if (!ob) return <Navigate to={loggedIn ? '/' : '/login'} replace />
   // 예전: const steps = ob.mode === 'taste' ? (['mode', 'taste', 'nick'] as const) : (['mode', 'nick'] as const)
@@ -117,7 +117,7 @@ export default function Onboard() {
             {/* 스타일 고르기와 같은 칸 모양(ob-styles·ob-sty)을 쓴다. 누르면 바로 이 기기에 저장한다 */}
             <div className="ob-styles" role="radiogroup" aria-label="성별">
               {(['female', 'male'] as const).map((g) => (
-                <button key={g} className={`ob-sty ${gender === g ? 'on' : ''}`} role="radio" aria-checked={gender === g} onClick={() => { setGender(g); saveAvatarGender(g) }}>
+                <button key={g} className={`ob-sty ${gender === g ? 'on' : ''}`} role="radio" aria-checked={gender === g} onClick={() => { setGender(g); saveGender(g) }}>
                   <b>{GENDER_LABEL[g]}</b>
                 </button>
               ))}

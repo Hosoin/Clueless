@@ -4,7 +4,7 @@
 // 2026-12-02: '취향'에 좋아하는 스타일 바꾸기를 되살렸다. 첫 설정과 같은 목록(StyleGrid)에서 3개까지 고르고, 저장하면 서버(PATCH /api/auth/me)에 넣는다.
 // 홈의 [스타일 추천]이 '추천'이면 서버가 저장된 스타일로 코디를 고르므로(OUTFIT_API.md), 여기서 바꾼 값이 다음 추천부터 반영된다.
 // 2026-12-02: 서버가 내 정보 저장(PATCH /api/auth/me)마다 성별(sex)을 꼭 받게 바뀌어(PROFILE_UPDATE_FE.md), 스타일 저장에 성별을 함께 보내고
-// '성별'을 바꾸면 서버에도 저장한다. 서버는 성별을 돌려주지 않아 이 기기에 고른 값(avatarGender.ts)을 보낸다.
+// '성별'을 바꾸면 서버에도 저장한다. 서버는 성별을 돌려주지 않아 이 기기에 고른 값(gender.ts)을 보낸다.
 // 같은 날 '아바타 › 아바타 성별'을 '내 정보 › 성별'로 바꿨다: 첫 설정에서 받는 값이 아바타용이 아니라 사용자 성별이라서.
 // 다시 쓰려면 '숨김' 표시가 있는 주석을 풀고, 아래 import의 주석 처리한 항목도 되살린다 (noUnusedLocals 때문에 안 쓰는 import·상태는 같이 주석 처리함)
 import { useState } from 'react'
@@ -15,8 +15,8 @@ import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
 import { toLogin } from '../nav'
 import { loadTheme, setTheme } from '../theme'
-import { GENDER_LABEL, changeAvatarGender, loadAvatarGender, saveAvatarGender, toServerSex } from '../avatarGender'
-import type { AvatarGender } from '../avatarGender'
+import { GENDER_LABEL, changeGender, loadGender, saveGender, toServerSex } from '../gender'
+import type { Gender } from '../gender'
 import { clearMe } from '../actions'
 // 숨긴 블록을 되살릴 때: euro는 '../rules', setRecentDays·setDefaultScope·setClosetComparison은 '../stores/settings'의 useSettingsStore,
 // setPreferenceMode는 '../stores/session'의 useSessionStore에서 가져온다
@@ -25,7 +25,7 @@ import { closeAll, openSheet, toast } from '../ui'
 
 /** 좋아하는 스타일 창을 연다 ('좋아하는 스타일' 줄을 누를 때). 이 화면 안에서만 써서 내보내지 않는다 (코드 리뷰 29번)
  *  onGender: 창 안에서 성별까지 골라 저장했을 때 설정 화면의 '성별' 칸도 맞추려고 받는다 */
-function styleSheet(onGender: (g: AvatarGender) => void) { openSheet(() => <StylePick onGender={onGender} />) }
+function styleSheet(onGender: (g: Gender) => void) { openSheet(() => <StylePick onGender={onGender} />) }
 
 /**
  * 좋아하는 스타일 창의 내용. 고르는 동안은 창 안의 상태(pick)에만 두고, 저장을 눌러야 서버와 세션 저장소의 pref.styles에 넣는다.
@@ -37,14 +37,14 @@ function styleSheet(onGender: (g: AvatarGender) => void) { openSheet(() => <Styl
  *   없으면(다른 기기에서 처음 연 경우 등) 서버 값을 읽을 수 없고 아무 값이나 넣으면 안 되므로, 이 창 안에서 성별도 고르게 한다.
  *   그때 고른 성별은 저장에 성공한 뒤에만 이 기기에 남기고 설정 화면의 '성별' 칸(onGender)도 바꾼다.
  */
-function StylePick({ onGender }: { onGender: (g: AvatarGender) => void }) {
+function StylePick({ onGender }: { onGender: (g: Gender) => void }) {
   const saved = useSessionStore((s) => s.pref.styles)
   const setPreferenceStyles = useSessionStore((s) => s.setPreferenceStyles)
   const [pick, setPick] = useState(() => [...saved])
   const [saving, setSaving] = useState(false) // 저장 요청 중인지 (연타로 요청이 여러 번 가지 않게)
   // 창을 열 때 이 기기에 성별이 있었는지. 없었으면 아래에 성별 고르기를 보여 주고, 고르는 동안 사라지지 않게 처음 값으로 정한다
-  const [hadGender] = useState(() => loadAvatarGender() !== null)
-  const [gender, setGender] = useState<AvatarGender | null>(loadAvatarGender)
+  const [hadGender] = useState(() => loadGender() !== null)
+  const [gender, setGender] = useState<Gender | null>(loadGender)
   // 고른 순서만 다르고 같은 스타일이면 바뀐 게 없다고 본다
   const same = pick.length === saved.length && pick.every((x) => saved.includes(x))
   const save = async () => {
@@ -55,7 +55,7 @@ function StylePick({ onGender }: { onGender: (g: AvatarGender) => void }) {
     } catch (e) {
       setSaving(false); return toast(errorText(e))
     }
-    if (!hadGender) { saveAvatarGender(gender); onGender(gender) } // 이 창에서 처음 고른 성별은 서버 저장이 끝난 뒤에 이 기기에도 남긴다
+    if (!hadGender) { saveGender(gender); onGender(gender) } // 이 창에서 처음 고른 성별은 서버 저장이 끝난 뒤에 이 기기에도 남긴다
     setPreferenceStyles(pick); closeAll(); toast('좋아하는 스타일을 바꿨어요')
   }
   return (
@@ -89,15 +89,15 @@ export default function Settings() {
   const [loggingOut, setLoggingOut] = useState(false) // 로그아웃 요청 중인지 (버튼 연타 막기)
   // 다크 모드 스위치가 켜져 있는지. 실제 값은 theme.ts가 기기에 저장하고, 이 화면은 스위치 모양만 맞춘다
   const [dark, setDark] = useState(() => loadTheme() === 'dark')
-  // 성별 (avatarGender.ts). 기기 저장값을 읽어 시작하고, 누르면 서버에 먼저 저장한 뒤 이 기기에도 저장한다
-  const [gender, setGender] = useState(loadAvatarGender)
+  // 성별 (gender.ts). 기기 저장값을 읽어 시작하고, 누르면 서버에 먼저 저장한 뒤 이 기기에도 저장한다
+  const [gender, setGender] = useState(loadGender)
   const [savingGender, setSavingGender] = useState(false) // 성별 저장 요청 중인지 (연타로 요청이 여러 번 가지 않게)
   /** 성별을 바꾼다. 서버 저장이 성공해야 칩을 바꾸고, 실패하면 그대로 둔 채 이유를 알린다. 이미 고른 성별을 다시 누르면 보내지 않는다 */
-  const pickGender = async (g: AvatarGender) => {
+  const pickGender = async (g: Gender) => {
     if (g === gender || savingGender) return
     setSavingGender(true)
     try {
-      await changeAvatarGender(g)
+      await changeGender(g)
       setGender(g); toast(`성별을 ${GENDER_LABEL[g]}로 바꿨어요`)
     } catch (e) {
       toast(errorText(e))
@@ -155,7 +155,7 @@ export default function Settings() {
             <button className="setrow setlink" onClick={() => styleSheet(setGender)}><p>좋아하는 스타일</p><span>{styles.join('·') || '고르지 않음'}</span></button>
           </div>
         )}
-        {/* 내 정보: 사용자 성별 (12/1 '아바타 성별'로 추가, 12/2 '성별'로 이름 바꿈). 서버 회원 정보(sex)에 저장하고 홈의 아바타 보기도 쓴다(avatarGender.ts).
+        {/* 내 정보: 사용자 성별 (12/1 '아바타 성별'로 추가, 12/2 '성별'로 문구·코드 이름 바꿈). 서버 회원 정보(sex)에 저장하고 홈의 아바타 보기도 쓴다(gender.ts).
             안 골랐으면 둘 다 꺼진 채로 보인다 */}
         <div className="sec"><h3>내 정보</h3>
           <div className="setrow"><p>성별</p>

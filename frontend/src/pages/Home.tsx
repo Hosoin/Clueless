@@ -12,8 +12,8 @@
 //   [스타일 추천]을 누르면 위로 스타일 목록(추천·미니멀·캐주얼…)이 펼쳐지고, 기본 선택은 '추천'
 // - 카드 바로 아래에 [이 코디로 입을래요][아바타로 보기] (11/26 화면과 같은 버튼). 겹쳐 입기는 카드 위 작은 글자 버튼
 // - [아바타로 보기]를 누르면 같은 화면이 'My Avatar' 보기로 바뀐다 (홈 저장소의 view = 'avatar'). 제목 옆 '닫기'로 돌아옴
-//   아바타 성별(avatarGender.ts)을 아직 안 골랐으면(첫 설정 전에 가입한 계정 등) 먼저 가운데 창에서 묻고 들어간다 (12/1).
-//   고른 성별은 서버 회원 정보(sex)에도 저장한다 (12/2, avatarGender.ts의 changeAvatarGender).
+//   사용자 성별(gender.ts)을 아직 안 골랐으면(첫 설정 전에 가입한 계정 등) 먼저 가운데 창에서 묻고 들어간다 (12/1).
+//   고른 성별은 서버 회원 정보(sex)에도 저장한다 (12/2, gender.ts의 changeGender).
 //   남자 아바타는 그림이 없어 아바타 칸에 '준비 중'만 보여 준다. 성별은 MY › 설정에서 바꾼다(맨 아래 안내 문구)
 //   아바타 보기(12/1 재구성): 흰 카드 왼쪽에 아바타 칸(점선), 오른쪽에 지금 입은 옷 사진을 세로로 놓고 맨 아래에 [+ 겹쳐 입기].
 //   옷 사진을 누르면 그 줄의 옷 고르기 창이 열린다(덧입기 등 겹쳐 입은 옷은 그 창의 '빼기'로 뺀다). 카드 바로 아래 [이 코디로 입을래요]
@@ -43,8 +43,8 @@ import { isSavedLook, useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
 import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
-import { GENDER_LABEL, changeAvatarGender, loadAvatarGender } from '../avatarGender'
-import type { AvatarGender } from '../avatarGender'
+import { GENDER_LABEL, changeGender, loadGender } from '../gender'
+import type { Gender } from '../gender'
 
 declare global {
   interface Window { renderAvatar?: (el: HTMLElement, outfit: unknown, options?: { gender?: 'female' | 'male' }) => void }
@@ -69,24 +69,24 @@ const styleReason = (name: string) => {
 }
 
 /**
- * 아바타 성별을 아직 안 골랐으면 가운데 창에서 먼저 묻고, 고르면 서버와 이 기기에 저장한 뒤 enter(아바타 보기로 들어가기)를 부른다.
+ * 성별을 아직 안 골랐으면 가운데 창에서 먼저 묻고, 고르면 서버와 이 기기에 저장한 뒤 enter(아바타 보기로 들어가기)를 부른다.
  * 이미 골랐으면 묻지 않고 바로 enter. 첫 설정에서 고르게 바뀌기 전(12/1)에 가입한 계정, 다른 기기에서 처음 연 경우를 위한 창이다
  */
 function askGender(enter: () => void) {
-  if (loadAvatarGender()) return enter()
+  if (loadGender()) return enter()
   openModal(() => <GenderAsk enter={enter} />)
 }
 
 /**
- * 성별 묻는 창의 내용. 누르면 서버에 먼저 저장하고(changeAvatarGender), 성공해야 창을 닫고 아바타 보기로 들어간다.
+ * 성별 묻는 창의 내용. 누르면 서버에 먼저 저장하고(changeGender), 성공해야 창을 닫고 아바타 보기로 들어간다.
  * 서버가 실패하면 창을 열어 둔 채 이유를 알린다(다시 누르면 다시 저장). 저장하는 동안은 두 버튼을 막아 요청이 여러 번 가지 않게 한다
  */
 function GenderAsk({ enter }: { enter: () => void }) {
   const [saving, setSaving] = useState(false)
-  const pick = async (g: AvatarGender) => {
+  const pick = async (g: Gender) => {
     setSaving(true)
     try {
-      await changeAvatarGender(g)
+      await changeGender(g)
     } catch (e) {
       setSaving(false); return toast(errorText(e))
     }
@@ -376,7 +376,7 @@ function Piece({ k, label, item, canStep, off }: { k: RowKey; label: string; ite
 function Avatar({ c }: { c: Combo }) {
   const ref = useRef<HTMLDivElement>(null)
   // 성별을 안 골랐으면 [아바타로 보기]에서 먼저 묻지만(askGender), 혹시 비어 있으면 여자로 그린다
-  const gender = loadAvatarGender() ?? 'female'
+  const gender = loadGender() ?? 'female'
   const key = `${gender}-${comboKey(c)}`
   useEffect(() => {
     const el = ref.current; if (!el) return

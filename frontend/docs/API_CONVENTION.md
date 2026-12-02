@@ -287,7 +287,7 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
 | --- | --- | --- |
 | `/oauth2/authorization/google` | GET | Google 로그인 시작. 브라우저가 이 주소로 이동하면 BE가 Google 로그인 화면으로 보냅니다 (302) |
 | `/api/auth/me` | GET | 로그인한 사용자 정보. 200이면 `{ id, userName, nickName, email, preferredStyles }`(`id`는 문자열, `preferredStyles`는 고른 스타일 배열이고 안 골랐으면 `[]`), 로그인 안 됐으면 401. 200 응답의 **헤더에 CSRF 토큰**(헤더 이름과 값)이 같이 옵니다 |
-| `/api/auth/me` | PATCH | 내 정보 부분 수정. `{ sex, nickName?, preferredStyles? }`. **`sex`(`MALE`·`FEMALE`, 대문자)는 모든 요청에 필수**(12/1 BE 변경, `f1eeb22`)이고, 빠지거나 틀리면 400이며 함께 보낸 닉네임·스타일도 저장되지 않습니다. 닉네임 2~12자, 스타일은 미니멀·캐주얼·클래식·페미닌·스트리트·스포티 중 0~3개. CSRF 토큰 필요. 204 (본문 없음). GET은 `sex`를 돌려주지 않아서, 프론트는 이 기기에 고른 아바타 성별(`avatarGender.ts`, localStorage)을 보내고 없으면 먼저 고르게 합니다. 부르는 곳: 첫 설정 '시작하기', 설정의 좋아하는 스타일 저장·아바타 성별 바꾸기, 홈의 성별 묻는 창(`api/auth.ts`의 `updateProfile`, `avatarGender.ts`의 `changeAvatarGender`) |
+| `/api/auth/me` | PATCH | 내 정보 부분 수정. `{ sex, nickName?, preferredStyles? }`. **`sex`(`MALE`·`FEMALE`, 대문자)는 모든 요청에 필수**(12/1 BE 변경, `f1eeb22`)이고, 빠지거나 틀리면 400이며 함께 보낸 닉네임·스타일도 저장되지 않습니다. 닉네임 2~12자, 스타일은 미니멀·캐주얼·클래식·페미닌·스트리트·스포티 중 0~3개. CSRF 토큰 필요. 204 (본문 없음). GET은 `sex`를 돌려주지 않아서, 프론트는 이 기기에 고른 사용자 성별(`gender.ts`, localStorage `clueless.gender`)을 보내고 없으면 먼저 고르게 합니다. 부르는 곳: 첫 설정 '시작하기', 설정의 좋아하는 스타일 저장·성별 바꾸기, 홈의 성별 묻는 창(`api/auth.ts`의 `updateProfile`, `gender.ts`의 `changeGender`) |
 | `/api/auth/logout` | POST | 로그아웃. 204 (본문 없음) |
 | `/test` | GET | 로그인 없이 부를 수 있는 유일한 경로 |
 
