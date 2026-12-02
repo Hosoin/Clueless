@@ -75,6 +75,25 @@ MIN_CONTENT_RUN = 0.02  # 띠가 아닌 줄이 이 비율(최소 8px) 이상 이
 MIN_BAR_TRIM = 0.08  # 가장자리 띠가 이 비율(가로 또는 세로) 이상일 때만 잘라 낸다 (얇은 테두리는 그대로)
 
 
+PAD_WHITE = 245  # FE가 정사각형을 만들며 채운 흰 여백 (JPEG라 255에서 조금 흔들림)
+
+
+def strip_white_padding(image: Image.Image) -> Image.Image:
+    """FE(frontend/src/image.ts)가 모든 사진을 1024×1024 정사각형으로 맞추며 붙인 흰 여백을 떼어 원래 비율로 되돌린다.
+    가장자리에서 이어지는 '거의 전부 흰' 줄만 뗀다 (흰 배경 상품 사진은 배경 일부가 줄어들 뿐 옷은 그대로)."""
+    white = np.asarray(image.convert("RGB")).min(axis=2) >= PAD_WHITE
+    rows, cols = white.mean(axis=1) >= 0.99, white.mean(axis=0) >= 0.99
+
+    def span(pad: np.ndarray) -> tuple[int, int]:
+        keep = np.flatnonzero(~pad)
+        return (int(keep[0]), int(keep[-1]) + 1) if len(keep) else (0, len(pad))
+
+    (top, bottom), (left, right) = span(rows), span(cols)
+    if right - left < 16 or bottom - top < 16:
+        return image
+    return image if (top, bottom, left, right) == (0, len(rows), 0, len(cols)) else image.crop((left, top, right, bottom))
+
+
 def trim_screen_bars(image: Image.Image) -> Image.Image:
     """휴대폰 화면 캡처(사진 앱의 검은 위아래 여백·상태 표시줄)에서 가장자리의 검은 띠를 잘라 낸다.
     배경 제거 모델이 검은 화면 전체를 물체로 보고 캡처를 통째로 남기기 때문 (12/1 실사용 캡처 사진 13장).
