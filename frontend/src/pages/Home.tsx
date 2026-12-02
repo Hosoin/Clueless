@@ -2,12 +2,17 @@
 // - 상태는 홈 저장소(stores/home.ts)에 있다: 고른 옷·겹옷 줄·보기·고른 스타일·받은 서버 추천·트렌드. 탭을 옮겨 다녀도 남는다.
 //   줄에 놓일 옷은 가짜 옷장(stores/mock.ts)과 설정(stores/settings.ts)으로 계산한다 (stores/home.ts의 useHomeCombo, rules.ts)
 // - 코디 추천 서버 연결 (12/1, BE '코디 추천·선택 API' 명세, api/outfits.ts):
-//   [다음 추천 코디]를 누르면 서버에 추천을 하나 받는다(내 지역 격자 locate.tsx의 loadGrid + 고른 스타일). 받은 코디는 서버 옷이라
-//   카드에 사진·종류·이름만 보여 주고 화살표·고르기·겹쳐 입기는 숨긴다. [이 코디로 입을래요]는 그 추천을 고른다(서버의 오늘 캘린더에 반영).
-//   둘 다 TanStack Query의 useMutation으로 보낸다(queries/outfits.ts). 보내는 중에는 버튼을 막는다(useOutfitsBusy).
-//   하루 5회(한국 시간)를 다 쓰면 버튼을 막는다. 실패해도 자동으로 다시 요청하지 않는다(다시 보내면 새 추천·횟수 소비).
-//   서버는 지난 추천을 다시 주지 않아 새로고침하면 받은 추천이 사라진다. 처음에는 가짜 추천 코디를 보여 준다
-// - Figma v4 2-1: 옷 줄을 위에서부터 아우터 → 덧입기 → 상의 → 하의 순서의 카드 줄로 보여 준다. 줄마다 좌우 화살표·밀기로 바꾸고, 사진을 누르면 고르기
+//   [코디 추천받기]·[다음 추천 코디]를 누르면 서버에 추천을 하나 받는다(내 지역 격자 locate.tsx의 loadGrid + 고른 스타일). 받은 코디는 서버 옷이라
+//   카드에 사진·종류·이름만 보여 준다. [이 코디로 입을래요]는 그 추천을 고른다(서버의 오늘 캘린더에 반영).
+//   둘 다 TanStack Query의 useMutation으로 보낸다(queries/outfits.ts). 실패해도 자동으로 다시 요청하지 않는다(다시 보내면 새 추천·횟수 소비)
+// - 오늘의 추천 흐름 (12/2 개편):
+//   1) 오늘 받은 추천이 없으면 가짜 코디 대신 처음 안내('오늘의 추천 코디 5개를 볼 수 있어요!')와 [코디 추천받기]만 보여 준다
+//   2) 누르면 카드 줄마다 내 옷장 사진이 빠르게 돌다가(로딩 표시 대신) 위에서부터 차례로 받은 추천에 멈춘다. 최소 약 1초
+//      (12/1에 지운 가짜 코디 돌리기 spinTo의 애니메이션을 서버 추천에 맞게 되살림: Spin, SpinImg)
+//   3) 한 번 받으면 버튼이 [다음 추천 코디]로 바뀌고, 누를 때마다 새로 받는다(하루 5회, 한국 시간)
+//   4) 5개를 다 받았거나 서버가 오늘 횟수를 다 썼다고 하면(429) 버튼을 막지 않고, 서버에 보내지 않은 채 받은 추천을 1→5→1로 돌려 보여 준다
+//   서버는 지난 추천을 다시 주지 않아서, 오늘 받은 추천은 이 기기에 계정·날짜별로 저장한다(todayRecs.ts). 새로고침해도 남고 다음 날 처음 안내로 돌아간다
+// - Figma v4 2-1: 추천 코디의 옷을 카드 줄로 보여 준다(줄마다 사진 · 종류 · 이름). 손으로 맞추던 화살표·밀기 줄은 12/2에 첫 화면에서 뺐다
 // - 하단 탭 바로 위에 [스타일 추천][다음 추천 코디] 줄을 고정해 둔다(11/30 시안). 옷 줄이 몇 개든 위치가 같고 스크롤해도 늘 보인다.
 //   [스타일 추천]을 누르면 위로 스타일 목록(추천·미니멀·캐주얼…)이 펼쳐지고, 기본 선택은 '추천'
 // - 카드 바로 아래에 [이 코디로 입을래요][아바타로 보기] (11/26 화면과 같은 버튼). 겹쳐 입기는 카드 위 작은 글자 버튼
@@ -18,11 +23,11 @@
 //   아바타 보기(12/1 재구성): 흰 카드 왼쪽에 아바타 칸(점선), 오른쪽에 지금 입은 옷 사진을 세로로 놓고 맨 아래에 [+ 겹쳐 입기].
 //   옷 사진을 누르면 그 줄의 옷 고르기 창이 열린다(덧입기 등 겹쳐 입은 옷은 그 창의 '빼기'로 뺀다). 카드 바로 아래 [이 코디로 입을래요]
 import { useEffect, useRef, useState } from 'react'
-import { Arrow, ChevUp, Plus, SpinIc, StyleIc, TabIcon } from '../components/Icons'
+import { ChevUp, Plus, SpinIc, StyleIc, TabIcon } from '../components/Icons'
 import { Ph, PhPair } from '../components/Ph'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
-import { wearHomeCombo, wearToday } from '../actions'
+import { wearToday } from '../actions'
 import {
   EXTRA, NAME, comboKey, findItem, fit, hexOf, iga, eun, euro, isExtra, isPast, isWornToday, layersFor, matchText, present, rowKey,
   wearList, worn, wornKey, wornNote, type Combo, type ExtrasOn, type RowKey,
@@ -35,6 +40,7 @@ import { RECOMMEND_STYLES } from '../api/outfits'
 import type { Recommendation, RecommendStyle } from '../api/outfits'
 import { errorText } from '../api/error'
 import { isUnauthorized } from '../queries/client'
+import { useItemsByCategory } from '../queries/items'
 import { useOutfitsBusy, useRecommend, useSelectOutfit } from '../queries/outfits'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
@@ -43,6 +49,7 @@ import { isSavedLook, useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
 import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
+import { loadTodayRecs, setTodayRecIndex } from '../todayRecs'
 import { GENDER_LABEL, changeGender, loadGender } from '../gender'
 import type { Gender } from '../gender'
 
@@ -61,12 +68,6 @@ const rowsOf = (c: Combo, on: ExtrasOn): [RowKey, string][] => [
 
 /** 하루에 받을 수 있는 추천 횟수 (명세: 한국 시간 하루 5회). 배지의 'N / 5'에 쓴다 */
 const DAILY_RECS = 5
-
-/** 스타일을 골랐을 때 추천 이유 문구. 예: '미니멀 · 무채색과 깔끔한 선으로 맞춰 봤어요' */
-const styleReason = (name: string) => {
-  const desc = STYLES.find(([n]) => n === name)?.[1] ?? name
-  return `${name} · ${desc}${euro(desc)} 맞춰 봤어요`
-}
 
 /**
  * 성별을 아직 안 골랐으면 가운데 창에서 먼저 묻고, 고르면 서버와 이 기기에 저장한 뒤 enter(아바타 보기로 들어가기)를 부른다.
@@ -126,7 +127,8 @@ function SelectRec({ rec }: { rec: Recommendation }) {
     </>
   )
 }
-/** '오늘 코디로 정했어요' 가운데 창. 저장하기를 눌러야 오늘 입은 기록(onSave)이 남고, 닫기는 아무것도 남기지 않는다 */
+
+/** '오늘 코디로 정했어요' 가운데 창(아래 트렌드 코디의 입기 버튼). 저장하기를 눌러야 오늘 입은 기록(onSave)이 남고, 닫기는 아무것도 남기지 않는다 */
 function askToday(onSave: () => void) {
   openModal(() => (
     <>
@@ -139,9 +141,23 @@ function askToday(onSave: () => void) {
   ))
 }
 
+/** 돌리기 한 번의 상태 (Home의 useState·useRef). 추천을 받는 동안·돌려 볼 때 카드 줄마다 옷장 사진이 빠르게 돌다가 위에서부터 차례로 멈춘다.
+ *  - rows: 줄마다 옷 종류. 도착한 추천이 있으면 그 추천의 옷 종류, 없으면 지금 보이는 추천(또는 GUESS_ROWS)으로 시작한다
+ *  - target: 멈출 추천. 서버 응답이 오기 전에는 null이라 계속 돈다
+ *  - startAt·settleAt: 돌기 시작한 시각, 멈추기 시작한 시각(밀리초). 응답이 빨리 와도 MIN_SPIN_MS는 돈다
+ *  - frame: 몇 번째 장면인지 (줄마다 보여 줄 옷장 사진을 고르는 데 씀). stopped: 위에서부터 멈춘 줄 수
+ *  - cycleTo: 오늘 받은 추천을 다시 돌려 볼 때(서버 요청 없음) 멈춘 뒤 보여 줄 번호. 새로 받는 중이면 null */
+type Spin = { rows: string[]; target: Recommendation | null; startAt: number; settleAt: number | null; frame: number; stopped: number; cycleTo: number | null }
+/** 최소로 도는 시간(밀리초). 예전 가짜 코디 돌리기(12/1에 지운 spinTo)와 같은 약 1초 */
+const MIN_SPIN_MS = 1000
+/** 장면 하나의 길이(밀리초)와 줄 하나가 멈춘 뒤 다음 줄이 멈추기까지의 간격 */
+const FRAME_MS = 90, STOP_GAP_MS = 160
+/** 처음 추천을 받을 때는 몇 벌짜리 코디일지 몰라 이 세 줄로 돌기 시작한다 (응답이 오면 그 코디의 줄로 바뀐다) */
+const GUESS_ROWS = ['아우터', '상의', '하의']
+
 export default function Home() {
   const home = useHomeStore()
-  const { srvRec, recPicked, recLimitDay, pickedStyle, chosenKey, appliedKey, fresh, view, oi } = home
+  const { srvRec, recPicked, recLimitDay, pickedStyle, appliedKey, fresh, view, oi } = home
   const { L, on, c } = useHomeCombo()
   const items = useMockStore((s) => s.items), outfits = useMockStore((s) => s.outfits)
   const recentDays = useSettingsStore((s) => s.recentDays)
@@ -149,6 +165,8 @@ export default function Home() {
   const today = useClockStore((s) => s.today)
   const weather = useWeather()
   const recommend = useRecommend(), busy = useOutfitsBusy()
+  // 돌아가는 줄에 보여 줄 내 옷장 사진 (서버 옷장, 종류별. 캘린더 화면과 같은 캐시)
+  const closetByCat = useItemsByCategory()
   const scrRef = useRef<HTMLElement>(null)
   // 앱에 들어와 홈이 처음 그려질 때 위치 권한을 저절로 확인하고 지역·날씨를 맞춘다 (앱을 켤 때마다 한 번, locate.tsx의 autoLocate)
   useEffect(() => { void autoLocate() }, [])
@@ -164,60 +182,125 @@ export default function Home() {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setStyleOpen(false) }
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
   }, [styleOpen])
-  // same: 지금 줄이 마지막으로 맞춘 추천 코디 그대로인지. 뺀 옷이 든 코디도 맞춘 그대로면 같은 코디로 본다 (appliedKey)
+
+  // 오늘 받은 추천 묶음 (이 기기에 저장, todayRecs.ts). 새 추천이 도착하거나(srvRec가 바뀜) 날짜가 바뀌면 다시 읽는다.
+  // 그리는 중에 바로 다시 읽는다 (effect에서 바꾸면 한 번 더 그려야 해서. 위 tabReset과 같은 방식)
+  const [day, setDay] = useState(() => loadTodayRecs(today))
+  const [seenDay, setSeenDay] = useState({ srvRec, today })
+  if (seenDay.srvRec !== srvRec || seenDay.today !== today) { setSeenDay({ srvRec, today }); setDay(loadTodayRecs(today)) }
+  /** 카드에 보여 주는 추천. 오늘 아직 안 받았으면 null (처음 안내를 보여 줌) */
+  const shown = day.recs[day.idx] ?? null
+  const limited = recLimitDay === today // 서버가 오늘 5회를 다 썼다고 답했는지 (429)
+  // 오늘 더 받을 수 없는지: 5개를 다 받았거나, 마지막 응답의 남은 횟수가 0이거나, 서버가 429로 답했으면.
+  // 그러면 [다음 추천 코디]는 막지 않고 받은 추천을 1→5→1로 돌려 보여 준다 (서버 요청 없음)
+  const done = day.recs.length >= DAILY_RECS || day.recs[day.recs.length - 1]?.remaining === 0 || limited
+
+  // 돌리기: 화면이 다시 그려지게 state로 두고, 타이머 안에서 최신 값을 읽으려고 ref에도 같은 값을 둔다
+  const [spin, setSpin] = useState<Spin | null>(null)
+  const spinRef = useRef<Spin | null>(null)
+  const putSpin = (s: Spin | null) => { spinRef.current = s; setSpin(s) }
+  const spinOn = !!spin
+  useEffect(() => {
+    if (!spinOn) return
+    // 움직임 줄이기를 켠 기기에서는 사진을 돌리지 않고, 추천이 정해지면 바로 멈춘다
+    const reduce = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const id = window.setInterval(() => {
+      const s = spinRef.current; if (!s) return
+      const now = Date.now()
+      let { settleAt, stopped } = s
+      if (s.target && now - s.startAt >= (reduce ? 0 : MIN_SPIN_MS)) {
+        settleAt ??= now
+        stopped = reduce ? s.rows.length + 1 : Math.floor((now - settleAt) / STOP_GAP_MS) + 1
+      }
+      // 마지막 줄이 멈춘 뒤 한 간격을 더 두고 끝낸다 (마지막 줄이 멈추는 모습이 보이게)
+      if (s.target && stopped > s.rows.length) {
+        if (s.cycleTo !== null) setTodayRecIndex(s.cycleTo)
+        setDay(loadTodayRecs())
+        spinRef.current = null; setSpin(null)
+        return
+      }
+      const next = { ...s, settleAt, stopped, frame: reduce ? s.frame : s.frame + 1 }
+      spinRef.current = next; setSpin(next)
+    }, FRAME_MS)
+    return () => clearInterval(id)
+  }, [spinOn])
+  /** 돌리기를 시작한다. target을 알면(돌려 보기) 그 추천의 줄로, 모르면(새로 받는 중) 지금 보이는 추천의 줄로 돈다 */
+  const startSpin = (target: Recommendation | null, cycleTo: number | null) => putSpin({
+    rows: (target ?? shown)?.items.map((it) => it.category) ?? GUESS_ROWS,
+    target, startAt: Date.now(), settleAt: null, frame: 0, stopped: 0, cycleTo,
+  })
+
+  // 오늘 추천을 하나도 안 받았으면 처음 안내만, 받은 뒤에만 '이 코디를 고른 이유'를 보여 준다. 아래 값은 그 칸에 쓴다
   const o = outfits[oi], same = comboKey(c) === appliedKey, rows = rowsOf(c, on)
-  const ps = wearList(c), m = matchText(ps)
+  const ps = wearList(c)
   const tr = same ? TRENDS.find((t) => t.k === o?.ref) : TRENDS.find((t) => t.up && ps.some((it) => it.tags.includes(t.k)))
   const rec = ps.filter((it) => isPast(it, recentDays)), hidden = fresh ? items.filter((it) => isPast(it, recentDays)).length : 0
   const layers = EXTRA.filter((k) => c[k]).length, okN = layersFor(weather.now)
   const wx = `지금 ${weather.now}°라 상의 위로 ${okN}겹까지 겹쳐 입기 좋아요${layers > okN ? ` (지금 ${layers}겹)` : ''}`
   const note = [rec.length ? wornNote(rec[0]) : hidden ? `최근 ${recentDays}일 안에 입은 옷 ${hidden}벌은 빼고 보여드려요` : '', wx].filter(Boolean).join(' · ')
-  const isChosen = chosenKey === comboKey(c)
   const next = EXTRA.find((k) => !on[k] && L[k].length)
-  const isAvatar = view === 'avatar'
-  const limited = recLimitDay === today // 오늘 추천 5회를 다 썼는지
+  // 아바타 보기는 받은 추천이 있을 때만 (날짜가 바뀌어 추천이 비면 사진 보기로 그린다)
+  const isAvatar = view === 'avatar' && !!shown
   // 제목 옆에 보여 줄 위치(시/도 영어 이름). 아바타 보기이거나 지역을 모르면(또는 목록에 없는 이름이면) null이라 숨긴다
   const place = !isAvatar && region ? sidoEnglish(region) : null
-  // 추천 이유: 서버 추천 → 서버가 준 이유, 추천 코디 그대로 → (스타일을 골랐으면 스타일 문구, 아니면 추천 이유), 직접 바꿨으면 → 어울림 판단
-  const why = srvRec ? (srvRec.reasons.join(' ') || '오늘 날씨와 내 옷장으로 고른 코디예요')
-    : same ? (pickedStyle ? styleReason(pickedStyle) : o?.reason) : m.t
+  // 추천 이유: 서버가 준 이유. 비어 있으면 기본 문구
+  const why = shown ? (shown.reasons.join(' ') || '오늘 날씨와 내 옷장으로 고른 코디예요') : ''
   // 보기를 바꾸면 맨 위로. 기기에 따라 화면 칸 또는 페이지 전체를 올린다 (scrollMode.ts)
   const setView = (v: typeof view) => { home.setHomeView(v); scrollToTop(scrRef.current) }
   /**
-   * 서버에 코디 추천을 하나 받는다 (queries/outfits.ts의 useRecommend). 내 지역 격자와 고른 스타일('추천'이면 보내지 않음)을 보낸다.
-   * - 내 지역을 모르면(격자 없음) 보내지 않고 위치를 켜 달라고 알린다 (명세: location 필수)
-   * - 받으면 홈 저장소(srvRec)에 들어가 카드가 그 코디를 보여 준다. 실패하면 이유를 알리고 자동으로 다시 보내지 않는다
+   * [코디 추천받기]·[다음 추천 코디]를 눌렀을 때.
+   * - 오늘 더 받을 수 없으면(done) 서버에 보내지 않고, 받은 추천 중 다음 것(마지막 다음은 1번)으로 돌려 보여 준다
+   * - 아니면 서버에 코디 추천을 하나 받는다 (queries/outfits.ts의 useRecommend). 내 지역 격자와 고른 스타일('추천'이면 보내지 않음)을 보낸다.
+   *   내 지역을 모르면(격자 없음) 보내지 않고 위치를 켜 달라고 알린다 (명세: location 필수).
+   *   받는 동안 줄이 돌고, 받으면 그 추천에 멈춘다. 실패하면 돌기를 멈추고 원래 카드로 돌아간다(이유는 useRecommend가 알림).
+   *   자동으로 다시 보내지 않는다 (다시 보내면 새 추천·횟수 소비)
    */
-  const requestRec = () => {
-    if (busy) return
+  const nextRec = () => {
+    setStyleOpen(false)
+    if (spinRef.current || busy) return
+    if (done && day.recs.length) {
+      const i = (day.idx + 1) % day.recs.length
+      return startSpin(day.recs[i], i)
+    }
     const grid = loadGrid()
     if (!grid) return toast('위치를 켜면 오늘 날씨에 맞는 코디를 추천받을 수 있어요')
     const style = (RECOMMEND_STYLES as readonly string[]).includes(pickedStyle ?? '') ? pickedStyle as RecommendStyle : null
-    recommend.mutate({ grid, style })
+    startSpin(null, null)
+    recommend.mutate({ grid, style }, {
+      // 응답이 오면 그 코디의 줄로 바꾸고 위에서부터 멈춘다
+      onSuccess: (got) => { const s = spinRef.current; if (s) putSpin({ ...s, target: got, rows: got.items.map((it) => it.category) }) },
+      onError: () => putSpin(null),
+    })
   }
-  // 룩북과 아바타 보기에서 같이 쓰는 '이 코디로 입을래요' 버튼.
+  const spinning = !!spin || busy // 돌거나 받는 중 (홈을 떠났다 돌아왔는데 아직 받는 중이면 busy만 true)
+  // 룩북과 아바타 보기에서 같이 쓰는 '이 코디로 입을래요' 버튼. 지금 보이는 추천을 고른다(useSelectOutfit). 이미 골랐으면 막는다.
   // 아바타 보기에서는 하나뿐인 주요 버튼이라 검은 버튼(solid)으로 그린다 (12/1 시안)
-  // 서버 추천을 받아 둔 상태면 그 추천을 고른다(useSelectOutfit). 이미 골랐으면 막는다
-  const recDone = !!srvRec && recPicked === srvRec.requestId
-  const wearBtn = srvRec ? (
-    <button className={`btn ${isAvatar ? 'solid full' : ''}`} disabled={recDone || busy} onClick={() => askSelect(srvRec)}>{recDone ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
-  ) : (
-    <button className={`btn ${isAvatar ? 'solid full' : ''}`} disabled={isChosen} onClick={() => askToday(wearHomeCombo)}>{isChosen ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
+  const recDone = !!shown && (day.picked === shown.requestId || recPicked === shown.requestId)
+  const wearBtn = shown && (
+    <button className={`btn ${isAvatar ? 'solid full' : ''}`} disabled={recDone || spinning} onClick={() => askSelect(shown)}>{recDone ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
   )
+  // 하단 [코디 추천받기]·[다음 추천 코디] 버튼 글자
+  const spinLabel = spinning ? '맞추는 중' : day.recs.length ? '다음 추천 코디' : limited ? '오늘 추천을 다 받았어요' : '코디 추천받기'
 
-  // 카드 줄: 겉옷이 위로 오게 ROW_ORDER 순서로 다시 놓는다. 줄 이름은 rowsOf가 정한 것(상의·원피스·덧입기·아우터·하의)을 쓴다
+  // 아바타 보기의 옷 칸: 겉옷이 위로 오게 ROW_ORDER 순서로 다시 놓는다. 줄 이름은 rowsOf가 정한 것(상의·원피스·덧입기·아우터·하의)을 쓴다
   const label = Object.fromEntries(rows) as Record<RowKey, string>
   const order = ROW_ORDER.filter((k) => k in label)
-  const piece = (k: RowKey) => (
-    <Piece key={k} k={k} label={label[k]} item={c[k]} canStep={L[k].length > 1}
-      off={isExtra(k) ? () => home.enableExtra(k, false) : undefined} />
-  )
   /** 겹쳐 입기: 아직 안 켠 겹(덧입기·재킷·코트) 중 옷이 있는 첫 줄을 켠다 */
   const addLayer = () => { if (!next) return; const first = L[next][0]; if (first) home.selectItem(next, first.id) }
   // 추천 이유 칸 아래 줄: 어떤 기준으로 골랐는지 (취향 / 참고한 유행)
   const ref = pref.mode === 'taste'
     ? <>내 취향 <b>{pref.styles.join('·')}</b>에 맞춰 골랐어요</>
     : tr ? <>참고한 유행 <b>{tr.k}</b> · {tr.why}</> : '참고한 유행 없음 · 오래 안 입은 옷 위주로 골랐어요'
+
+  /** 돌아가는 줄 i에 지금 보여 줄 옷장 옷. 그 종류의 사진 있는 옷 → 그 종류의 옷 → 아무 종류의 사진 있는 옷 순서로 고른다.
+   *  줄마다 시작 위치를 어긋나게(i * 3) 해서 줄들이 같은 옷을 동시에 보여 주지 않게 한다 */
+  const spinItem = (cat: string, i: number, frame: number) => {
+    const all = closetByCat.data ?? []
+    const mine = all.find(([k]) => k === cat)?.[1] ?? []
+    const photos = mine.filter((it) => it.previewUrl)
+    const pool = photos.length ? photos : mine.length ? mine : all.flatMap(([, list]) => list).filter((it) => it.previewUrl)
+    return pool.length ? pool[(frame + i * 3) % pool.length] : null
+  }
 
   return (
     <section className="screen on" id="s-home" ref={scrRef}>
@@ -234,37 +317,47 @@ export default function Home() {
         </div>
         {!isAvatar ? (
           <>
-          {/* 옷장에 옷이 한 벌도 없으면(새 사용자, 빈 데이터) 상의·하의 줄을 나눠 '옷이 없어요'를 두 번 보여 주지 않고
-              카드 안에 '옷이 없어요' 한 줄만 둔다 (12/1 요청). 옷이 있는데 어떤 줄만 비면 지금처럼 줄마다 보여 준다 */}
-          <div className="lookcard">
-            {srvRec ? <>
-            {/* 서버 추천 코디: 서버 옷이라 사진·종류·이름만 보여 준다 (화살표·고르기·겹쳐 입기 없음).
-                배지는 오늘 몇 번째 추천인지(하루 5회 중). 서버가 준 '남은 횟수'(remaining)로 계산한다: 5 - 남은 횟수 */}
-            <div className="lc-head"><span className="lc-badge">추천 코디 {Math.min(DAILY_RECS, Math.max(1, DAILY_RECS - srvRec.remaining))} / {DAILY_RECS}</span></div>
-            {srvRec.items.map((it) => (
-              <div className="pc" key={it.id}>
-                <span className="pstep" aria-hidden="true" />
-                <span className="ph">{it.preview_url ? <img src={it.preview_url} alt="" /> : <span className="lbl">{it.name ?? it.category}</span>}</span>
-                <div className="cap"><span>{it.category}</span><span className="pc-name">{it.name ?? it.sub_category ?? it.category}</span></div>
-                <span className="pstep" aria-hidden="true" />
+          {spin ? (
+            /* 돌리기: 줄마다 옷장 사진이 빠르게 돌다가(rolling) 위에서부터 차례로 추천 코디의 옷에 멈춘다 */
+            <div className="lookcard spinning" aria-busy="true">
+              <div className="lc-head"><span className="lc-badge">맞추는 중</span></div>
+              {spin.rows.map((cat, i) => {
+                const land = spin.target && i < spin.stopped ? spin.target.items[i] : null
+                if (land) return <RecRow key={i} cat={land.category} name={land.name ?? land.sub_category ?? land.category} src={land.preview_url} rolling={false} />
+                const it = spinItem(cat, i, spin.frame)
+                return <RecRow key={i} cat={cat} name={it?.name ?? cat} src={it?.previewUrl ?? null} rolling />
+              })}
+            </div>
+          ) : shown ? (
+            /* 받은 추천 코디: 서버 옷이라 사진·종류·이름만 보여 준다 (화살표·고르기·겹쳐 입기 없음).
+               배지는 오늘 받은 추천 중 몇 번째를 보고 있는지. 오늘 더 받을 수 없으면(done) 받은 개수가 분모다 */
+            <div className="lookcard">
+              <div className="lc-head"><span className="lc-badge">추천 코디 {day.idx + 1} / {done ? day.recs.length : DAILY_RECS}</span></div>
+              {shown.items.map((it) => <RecRow key={it.id} cat={it.category} name={it.name ?? it.sub_category ?? it.category} src={it.preview_url} rolling={false} />)}
+            </div>
+          ) : (
+            /* 처음 안내 (12/2): 오늘 받은 추천이 없으면 가짜 코디 대신 안내 문구와 [코디 추천받기]를 보여 준다.
+               문구는 나중에 다시 다듬기로 함 (해요체로 임시) */
+            <div className="lookcard recguide">
+              {limited ? <>
+                <p className="rg-title">오늘 추천을 모두 받았어요</p>
+                <p className="sub">내일 다시 추천 코디 {DAILY_RECS}개를 볼 수 있어요</p>
+              </> : <>
+                <p className="rg-title">오늘의 추천 코디 {DAILY_RECS}개를 볼 수 있어요!</p>
+                <p className="sub">코디 추천받기를 누르면 내 옷장의 옷으로 코디를 맞춰 드려요</p>
+                <button className="btn solid full" disabled={spinning} onClick={nextRec}>{spinning ? '맞추는 중' : '코디 추천받기'}</button>
+              </>}
+            </div>
+          )}
+          {/* 카드 바로 아래: [이 코디로 입을래요][아바타로 보기]. 받은 추천이 있을 때만 (처음 안내에는 고를 코디가 없다) */}
+          {shown && (
+            <div className="hdock2">
+              <div className="row2">
+                {wearBtn}
+                <button className="btn avbtn" disabled={spinning} onClick={() => askGender(() => setView('avatar'))}><TabIcon name="my" />아바타로 보기</button>
               </div>
-            ))}
-            </> : !items.length ? <p className="empty">옷이 없어요</p> : <>
-            <div className="lc-head">
-              <span className="lc-badge">{same ? `추천 코디 ${oi + 1} / ${outfits.length}` : '직접 맞춘 코디'}</span>
-              {/* 겹쳐 입기: 줄을 하나 더하는 일이라 자주 누르지 않아서 카드 위에 작은 글자 버튼으로 둔다 */}
-              {next && <button className="link layerlink" onClick={addLayer}>+ 겹쳐 입기</button>}
             </div>
-            {order.map((k) => piece(k))}
-            </>}
-          </div>
-          {/* 카드 바로 아래: 11/26 화면과 같은 두 버튼. 맞추기·스타일 버튼은 하단 고정 줄로 옮겼다 */}
-          <div className="hdock2">
-            <div className="row2">
-              {wearBtn}
-              <button className="btn avbtn" onClick={() => askGender(() => setView('avatar'))}><TabIcon name="my" />아바타로 보기</button>
-            </div>
-          </div>
+          )}
           </>
         ) : (
           <>
@@ -298,21 +391,24 @@ export default function Home() {
       {!isAvatar && <>
       <div className="pad hmore">
         {/* 이 코디를 고른 이유: 추천 이유 · 참고한 유행(또는 취향) · 최근 입은 옷·겹쳐 입기 안내를 한 칸에 모은다.
-            첫 화면에는 옷 줄과 버튼만 보이게 하려고 카드 아래(아래로 내려야 보이는 자리)에 둔다 (11/27 피드백) */}
-        <div className="why">
-          <p className="eyebrow">Why this look</p>
-          <p className="why-main">{why}</p>
-          <p>{ref}</p>
-          {note && <p>{note}</p>}
-        </div>
+            첫 화면에는 옷 줄과 버튼만 보이게 하려고 카드 아래(아래로 내려야 보이는 자리)에 둔다 (11/27 피드백).
+            받은 추천을 보고 있을 때만 보여 준다 (처음 안내·도는 중에는 고른 코디가 없다) */}
+        {shown && !spin && (
+          <div className="why">
+            <p className="eyebrow">Why this look</p>
+            <p className="why-main">{why}</p>
+            <p>{ref}</p>
+            {note && <p>{note}</p>}
+          </div>
+        )}
         <div className="toggles"><button className="tg" aria-pressed={fresh} onClick={() => home.setFresh(!fresh)}>최근 입은 옷 빼고 추천</button></div>
       </div>
       <Trend />
       {/* 하단 고정 버튼 줄(11/30 시안): .screen(스크롤 칸)의 마지막 자식이라 sticky로 하단 탭 바로 위에 붙는다.
           옷 줄이 3개든 5개든 위치가 같다.
           [스타일 추천]: 누르면 위로 스타일 목록이 펼쳐진다. 기본 선택은 '추천'(pickedStyle === null).
-          스타일을 고르면 목록이 닫히고 추천 이유 문구와 다음 서버 추천 요청의 스타일이 바뀐다.
-          [다음 추천 코디]: 서버에 코디 추천을 하나 받는다(requestRec, 12/1) */}
+          스타일을 고르면 목록이 닫히고 다음 서버 추천 요청의 스타일이 바뀐다.
+          [코디 추천받기]/[다음 추천 코디]: 서버에 코디 추천을 하나 받거나, 오늘 다 받았으면 받은 추천을 돌려 본다 (nextRec, 12/2) */}
       <div className="hdock3">
         {styleOpen && <>
           {/* 목록 밖(위쪽 화면)을 누르면 닫히는 막. 목록과 버튼 줄은 이 막 위에 있다 */}
@@ -325,13 +421,13 @@ export default function Home() {
             ))}
           </div>
         </>}
-        <button className={`btn stylebtn ${styleOpen ? 'open' : ''}`} id="h-style" aria-haspopup="listbox" aria-expanded={styleOpen} aria-label={`스타일 추천, 지금 ${pickedStyle ?? '추천'}`} onClick={() => setStyleOpen(!styleOpen)}>
+        <button className={`btn stylebtn ${styleOpen ? 'open' : ''}`} id="h-style" aria-haspopup="listbox" aria-expanded={styleOpen} aria-label={`스타일 추천, 지금 ${pickedStyle ?? '추천'}`} disabled={spinning} onClick={() => setStyleOpen(!styleOpen)}>
           {/* 버튼 글자는 지금 고른 스타일 이름('추천', '미니멀' …) */}
           <StyleIc /><span>{pickedStyle ?? '추천'}</span><ChevUp />
         </button>
-        {/* [다음 추천 코디]: 서버에 코디 추천을 하나 받는다 (requestRec). 받는 중·오늘 5회를 다 쓴 날에는 막는다 */}
-        <button className={`btn spinbtn ${busy ? 'busy' : ''}`} id="h-spin" disabled={busy || limited} onClick={() => { setStyleOpen(false); requestRec() }}>
-          <SpinIc /><span>{busy ? '추천받는 중' : limited ? '오늘 추천을 다 받았어요' : '다음 추천 코디'}</span>
+        {/* 도는 중·받는 중에는 막고 아이콘을 돌린다(.busy). 오늘 다 받았어도 받은 추천이 있으면 막지 않는다 (돌려 보기) */}
+        <button className={`btn spinbtn ${spinning ? 'busy' : ''}`} id="h-spin" disabled={spinning || (limited && !day.recs.length)} onClick={nextRec}>
+          <SpinIc /><span>{spinLabel}</span>
         </button>
       </div>
       </>}
@@ -339,37 +435,28 @@ export default function Home() {
   )
 }
 
-/** 카드 한 줄: [이전] 사진 · 줄 이름 · 옷 이름 [다음]. 사진·이름을 누르면 고르기 창, 좌우로 밀거나 화살표로 옷을 바꾼다.
- *  canStep이 false면(옷이 한 벌뿐) 화살표·밀기를 막는다 */
-function Piece({ k, label, item, canStep, off }: { k: RowKey; label: string; item: Item | null; canStep: boolean; off?: () => void }) {
-  const stepFit = useHomeStore((s) => s.stepFit)
-  const x0 = useRef<number | null>(null), swiped = useRef(false)
+/** 추천 카드 한 줄: 사진 · 옷 종류 · 옷 이름 (서버 옷이라 화살표·고르기 없음. 양옆 빈 칸은 예전 화살표 자리라 폭을 맞추려고 둔다).
+ *  rolling이면 돌아가는 중인 줄: 사진이 바뀔 때마다 옆에서 밀려 들어오고(SpinImg), 글자는 흐리게(luxe.css .rolling .cap) */
+function RecRow({ cat, name, src, rolling }: { cat: string; name: string; src: string | null; rolling: boolean }) {
   return (
-    <div className="pc"
-      onPointerDown={(e) => { x0.current = e.clientX }}
-      onPointerUp={(e) => {
-        if (x0.current === null) return
-        const dx = e.clientX - x0.current; x0.current = null
-        if (Math.abs(dx) < 30 || !canStep) return
-        swiped.current = true; setTimeout(() => (swiped.current = false), 50)
-        stepFit(k, dx < 0 ? 1 : -1)
-      }}
-      // 누른 채 세로로 스크롤하는 등 브라우저가 누르기를 취소하면 시작 위치를 지운다.
-      // 남겨 두면 다음에 살짝 탭할 때 예전 위치와의 차이로 계산돼 옆 옷으로 넘어간다 (코드 리뷰 22번)
-      onPointerCancel={() => { x0.current = null }}
-      onClickCapture={(e) => { if (swiped.current) e.stopPropagation() }}>
-      <button className="pstep" aria-label={`이전 ${NAME[k]}`} disabled={!canStep} onClick={() => stepFit(k, -1)}><Arrow dir={-1} /></button>
-      <button className="ph" aria-label={`${NAME[k]} 고르기`} onClick={() => openPicker(k)}>
-        {item?.img && <img src={item.img} alt="" />}
-        {!item?.img && <span className="lbl">{item ? item.name : '옷이 없어요'}</span>}
-      </button>
-      <div className="cap">
-        <span>{label}{off && <button onClick={off}>빼기</button>}</span>
-        <button className="pc-name" onClick={() => openPicker(k)}>{item ? item.name : '옷이 없어요'}</button>
-      </div>
-      <button className="pstep" aria-label={`다음 ${NAME[k]}`} disabled={!canStep} onClick={() => stepFit(k, 1)}><Arrow dir={1} /></button>
+    <div className={`pc ${rolling ? 'rolling' : ''}`}>
+      <span className="pstep" aria-hidden="true" />
+      <span className="ph">{src ? <SpinImg src={src} rolling={rolling} /> : <span className="lbl">{name}</span>}</span>
+      <div className="cap"><span>{cat}</span><span className="pc-name">{name}</span></div>
+      <span className="pstep" aria-hidden="true" />
     </div>
   )
+}
+
+/** 돌아가는 줄의 사진은 바뀔 때마다 옆에서 밀려 들어오게 (12/1에 지운 가짜 코디 돌리기의 SpinImg를 되살림) */
+function SpinImg({ src, rolling }: { src: string; rolling: boolean }) {
+  const ref = useRef<HTMLImageElement>(null), prev = useRef(src)
+  useEffect(() => {
+    if (prev.current !== src && rolling && ref.current?.animate)
+      ref.current.animate([{ transform: 'translateX(38%)', opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 110, easing: 'linear' })
+    prev.current = src
+  }, [src, rolling])
+  return <img ref={ref} src={src} alt="" />
 }
 
 /** 아바타: 그리는 일은 public/avatar.js의 window.renderAvatar가 맡음. 코디가 바뀔 때만 갈아입힘 */
