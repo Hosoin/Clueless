@@ -7,7 +7,7 @@
 //   둘 다 TanStack Query의 useMutation으로 보낸다(queries/outfits.ts). 실패해도 자동으로 다시 요청하지 않는다(다시 보내면 새 추천·횟수 소비)
 // - 오늘의 추천 흐름 (12/2 개편):
 //   1) 오늘 받은 추천이 없으면 가짜 코디 대신 처음 안내('오늘의 추천 코디 5개를 볼 수 있어요!')와 [코디 추천받기]만 보여 준다
-//   2) 누르면 카드 줄마다 내 옷장 사진이 빠르게 돌다가(로딩 표시 대신) 위에서부터 차례로 받은 추천에 멈춘다. 1초에 끝남
+//   2) 누르면 카드 줄마다 내 옷장 사진이 빠르게 돌다가(로딩 표시 대신) 1초에 모든 줄이 한꺼번에 받은 추천으로 멈춘다
 //      (12/1에 지운 가짜 코디 돌리기 spinTo의 애니메이션을 서버 추천에 맞게 되살림: Spin, SpinImg)
 //   3) 한 번 받으면 버튼이 [다음 추천 코디]로 바뀌고, 누를 때마다 새로 받는다(하루 5회, 한국 시간)
 //   4) 5개를 다 받았거나 서버가 오늘 횟수를 다 썼다고 하면(429) 버튼을 막지 않고, 서버에 보내지 않은 채 받은 추천을 1→5→1로 돌려 보여 준다
@@ -142,18 +142,18 @@ function askToday(onSave: () => void) {
   ))
 }
 
-/** 돌리기 한 번의 상태 (Home의 useState·useRef). 추천을 받는 동안·돌려 볼 때 카드 줄마다 옷장 사진이 빠르게 돌다가 위에서부터 차례로 멈춘다.
+/** 돌리기 한 번의 상태 (Home의 useState·useRef). 추천을 받는 동안·돌려 볼 때 카드 줄마다 옷장 사진이 빠르게 돌다가 1초에 모든 줄이 한꺼번에 멈춘다.
  *  - rows: 줄마다 옷 종류. 도착한 추천이 있으면 그 추천의 옷 종류, 없으면 지금 보이는 추천(또는 GUESS_ROWS)으로 시작한다
  *  - target: 멈출 추천. 서버 응답이 오기 전에는 null이라 계속 돈다
- *  - startAt·endAt: 돌기 시작한 시각, 마지막 줄이 멈출 시각(밀리초). endAt은 멈출 추천을 알게 된 때 정한다:
- *    보통은 시작 + SPIN_MS(1초)라 1초 만에 끝나고, 서버 응답이 그보다 늦으면 응답이 온 뒤 줄들이 차례로 멈출 만큼만 더 돈다
- *  - frame: 몇 번째 장면인지 (줄마다 보여 줄 옷장 사진을 고르는 데 씀). stopped: 위에서부터 멈춘 줄 수
+ *  - startAt: 돌기 시작한 시각(밀리초). 시작 + SPIN_MS(1초)가 지나고 멈출 추천(target)도 있으면 모든 줄이 한꺼번에 멈춘다.
+ *    서버 응답이 1초보다 늦으면 응답이 오는 순간 멈춘다
+ *  - frame: 몇 번째 장면인지 (줄마다 보여 줄 옷장 사진을 고르는 데 씀)
  *  - cycleTo: 오늘 받은 추천을 다시 돌려 볼 때(서버 요청 없음) 멈춘 뒤 보여 줄 번호. 새로 받는 중이면 null */
-type Spin = { rows: string[]; target: Recommendation | null; startAt: number; endAt: number | null; frame: number; stopped: number; cycleTo: number | null }
-/** 돌리기 전체 시간(밀리초). 누른 뒤 1초에 마지막 줄이 멈춘다 (12/2 요청. 예전에는 1초를 돈 뒤 줄이 하나씩 멈춰 약 1.6초 걸렸다) */
+type Spin = { rows: string[]; target: Recommendation | null; startAt: number; frame: number; cycleTo: number | null }
+/** 돌리기 시간(밀리초). 누른 뒤 1초 동안 모든 줄이 돌다가 한꺼번에 멈춘다 (12/2 요청. 위 줄부터 차례로 멈추던 방식은 뺐다) */
 const SPIN_MS = 1000
-/** 장면 하나의 길이(밀리초)와 위 줄이 멈춘 뒤 아래 줄이 멈추기까지의 간격. 줄 3개면 0.76초·0.88초·1초에 멈춘다 */
-const FRAME_MS = 80, STOP_GAP_MS = 120
+/** 장면 하나의 길이(밀리초). 이 간격마다 줄마다 다음 옷장 사진으로 바뀐다 */
+const FRAME_MS = 80
 /** 처음 추천을 받을 때는 몇 벌짜리 코디일지 몰라 이 세 줄로 돌기 시작한다 (응답이 오면 그 코디의 줄로 바뀐다) */
 const GUESS_ROWS = ['아우터', '상의', '하의']
 
@@ -209,12 +209,8 @@ export default function Home() {
     const id = window.setInterval(() => {
       const s = spinRef.current; if (!s) return
       const now = Date.now()
-      const n = s.rows.length
-      // 멈출 추천을 처음 알게 된 때 끝낼 시각을 정한다: 1초, 응답이 늦었으면 지금부터 줄이 모두 멈출 만큼
-      const endAt = s.endAt ?? (s.target ? (reduce ? now : Math.max(s.startAt + SPIN_MS, now + n * STOP_GAP_MS)) : null)
-      // 줄 i는 endAt - (n-1-i)·간격에 멈춘다 (위 줄부터 차례로, 맨 아래 줄이 endAt에)
-      const stopped = endAt === null ? 0 : Math.max(0, Math.min(n, n - Math.ceil((endAt - now) / STOP_GAP_MS)))
-      if (endAt !== null && now >= endAt) {
+      // 멈출 추천이 있고 1초가 지났으면 모든 줄을 한꺼번에 멈춘다 (움직임 줄이기면 기다리지 않음)
+      if (s.target && (reduce || now - s.startAt >= SPIN_MS)) {
         if (s.cycleTo !== null) setTodayRecIndex(s.cycleTo)
         setDay(loadTodayRecs())
         spinRef.current = null; setSpin(null)
@@ -222,7 +218,7 @@ export default function Home() {
         if (s.cycleTo === 0) toast('오늘의 추천 코디를 모두 봤어요. 1번째 추천 코디부터 다시 보여 드려요')
         return
       }
-      const next = { ...s, endAt, stopped, frame: reduce ? s.frame : s.frame + 1 }
+      const next = { ...s, frame: reduce ? s.frame : s.frame + 1 }
       spinRef.current = next; setSpin(next)
     }, FRAME_MS)
     return () => clearInterval(id)
@@ -230,7 +226,7 @@ export default function Home() {
   /** 돌리기를 시작한다. target을 알면(돌려 보기) 그 추천의 줄로, 모르면(새로 받는 중) 지금 보이는 추천의 줄로 돈다 */
   const startSpin = (target: Recommendation | null, cycleTo: number | null) => putSpin({
     rows: (target ?? shown)?.items.map((it) => it.category) ?? GUESS_ROWS,
-    target, startAt: Date.now(), endAt: null, frame: 0, stopped: 0, cycleTo,
+    target, startAt: Date.now(), frame: 0, cycleTo,
   })
 
   // 오늘 추천을 하나도 안 받았으면 처음 안내만, 받은 뒤에만 '이 코디를 고른 이유'를 보여 준다. 아래 값은 그 칸에 쓴다
@@ -323,12 +319,10 @@ export default function Home() {
         {!isAvatar ? (
           <>
           {spin ? (
-            /* 돌리기: 줄마다 옷장 사진이 빠르게 돌다가(rolling) 위에서부터 차례로 추천 코디의 옷에 멈춘다 */
+            /* 돌리기: 모든 줄에서 옷장 사진이 빠르게 돈다(rolling). 멈추면 이 카드 대신 아래 추천 카드가 그려진다 */
             <div className="lookcard spinning" aria-busy="true">
               <div className="lc-head"><span className="lc-badge">맞추는 중</span></div>
               {spin.rows.map((cat, i) => {
-                const land = spin.target && i < spin.stopped ? spin.target.items[i] : null
-                if (land) return <RecRow key={i} cat={land.category} name={land.name ?? land.sub_category ?? land.category} src={land.preview_url} rolling={false} />
                 const it = spinItem(cat, i, spin.frame)
                 return <RecRow key={i} cat={cat} name={it?.name ?? cat} src={it?.previewUrl ?? null} rolling />
               })}
