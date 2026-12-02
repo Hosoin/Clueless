@@ -22,11 +22,24 @@ spring:
       max-request-size: 11MB
       resolve-lazily: true
 closet:
+  tidy:
+    # 확정된 옷의 AI 정리 사진 작업자 (ML /v1/garments/tidy). 배포 서버 한 곳 이상에서 true
+    enabled: '${TIDY_WORKER_ENABLED:false}'
   security:
     google:
       client-id: '${GOOGLE_CLIENT_ID:}'
       client-secret: '${GOOGLE_CLIENT_SECRET:}'
       success-url: '${FRONTEND_LOGIN_SUCCESS_URL:http://localhost:5173/home}'
+springdoc:
+  # API 문서: Caddy 한 주소 뒤에서 두 서비스가 겹치지 않게 /swagger/closet/ 아래에 둔다. 기본 꺼짐 (운영에서 켜지 않음)
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: /swagger/closet/api-docs
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: /swagger/closet/ui.html
+  paths-to-match: /api/**
+  paths-to-exclude: /api/internal/**
 server:
   port: 8081
 logging:
