@@ -1,18 +1,18 @@
 // 아직 백엔드 API가 없는 데이터의 임시 저장소 (Zustand). 처음 값은 data/seed.ts의 가짜 데이터다.
 // - 들어 있는 것: 홈 코디 줄에 쓰는 옷(items)과 추천 코디(outfits), 저장한 코디·입은 기록·입을 계획(saved·history·plans, 홈·코디 올리기용),
-//   커뮤니티 글·좋아요·팔로우·저장한 글
+//   커뮤니티 글·좋아요, 친구·친구 요청·친구에게 보여 줄 옷·코디 부탁(12/2. 팔로우와 글 저장은 친구 개편으로 없앰)
 // - 옷장·캘린더·저장한 코디 화면은 서버 데이터(TanStack Query, src/queries/)를 쓰고 이 값을 쓰지 않는다
 // - API가 생기면 그 데이터를 TanStack Query로 옮기고 여기서 지운다 (docs/STATE_MANAGEMENT.md)
 // - 값을 바꿀 때는 늘 새 배열·새 객체를 만든다(불변 업데이트). 같은 객체를 고치면 Zustand가 바뀐 줄 몰라 화면이 다시 그려지지 않는다
 // - 메모리에만 있어서 새로고침하면 처음 값으로 돌아온다
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
-import { CMTS, MY_CMTS, seedHistory, seedItems, seedOutfits, seedPosts, seedSaved } from '../data/seed'
-import type { Comment, Hist, Item, Look, Outfit, Plan, Post, Saved } from '../data/types'
+import { CMTS, MY_CMTS, SEED_SHARED, seedAsks, seedFriendIn, seedFriendOut, seedFriends, seedHistory, seedItems, seedOutfits, seedPosts, seedSaved } from '../data/seed'
+import type { Ask, Comment, Friend, FriendReq, Hist, Item, Look, Outfit, Plan, Post, Proposal, Saved } from '../data/types'
 import { todayDateKey } from '../data/dates'
 
-/** 예시 댓글 한 줄([작성자, 내용, 언제, 좋아요, 답글])을 Comment로 바꾼다 */
-const toCmt = (x: (typeof CMTS)[number]): Comment => ({ u: x[0], t: x[1], ago: x[2], likes: x[3] || 0, liked: false, replies: (x[4] || []).map((r) => ({ u: r[0], t: r[1], ago: r[2], likes: r[3] || 0, liked: false, replies: [] })) })
+/** 예시 댓글 한 줄([작성자, 내용, 언제, 좋아요, 답글])을 Comment로 바꾼다. 답글은 그 댓글 쓴 사람을 부른 것으로(to) 둔다 */
+const toCmt = (x: (typeof CMTS)[number]): Comment => ({ u: x[0], t: x[1], ago: x[2], likes: x[3] || 0, liked: false, replies: (x[4] || []).map((r) => ({ u: r[0], t: r[1], ago: r[2], likes: r[3] || 0, liked: false, replies: [], to: x[0] })) })
 /** 글을 만들 때 댓글 목록을 채운다 (내 글은 MY_CMTS, 남의 글은 CMTS 예시 댓글).
  *  가짜 데이터(seed.ts)의 글에만 쓴다. 새로 올린 글은 WriteSheet.tsx에서 빈 댓글 목록으로 만든다 (코드 리뷰 11/27 7번).
  *  cmList가 이미 있으면 그대로 둔다 */
@@ -45,13 +45,22 @@ type MockData = {
   plans: Plan[]
   /** 커뮤니티 글 */
   posts: Post[]
-  /** 좋아요를 누른 글 id, 저장한 글 id, 팔로우하는 사람 아이디 */
+  /** 좋아요를 누른 글 id */
   liked: Set<number>
-  savedPosts: Set<number>
-  followingSet: Set<string>
   /** 새로 만드는 저장한 코디·글의 id (예시 데이터의 id와 겹치지 않게 큰 수에서 시작) */
   sid: number
   pid: number
+  /** 친구, 받은 친구 요청, 보낸 친구 요청 (커뮤니티 '친구' 화면) */
+  friends: Friend[]
+  friendIn: FriendReq[]
+  friendOut: FriendReq[]
+  /** 친구에게 보여 줄 내 옷 id, 새로 등록한 옷도 보여 줄지 (커뮤니티 '친구에게 보여 줄 옷' 화면) */
+  shared: Set<number>
+  autoShare: boolean
+  /** 코디 부탁 (내가 올린 것과 친구가 나에게 보낸 것) */
+  asks: Ask[]
+  /** 새로 만드는 코디 부탁의 id */
+  aid: number
 }
 
 /** 처음 상태. 앱을 켤 때와 로그아웃할 때 같은 값으로 시작하려고 함수로 둔다 */
@@ -60,8 +69,10 @@ function initial(): MockData {
   return {
     items: recalcWorn(seedItems(), history), outfits: seedOutfits(), saved: seedSaved(), history, plans: newPlans(),
     posts: seedPosts().map(withComments),
-    liked: new Set(), savedPosts: new Set([4]), followingSet: new Set(['mina.closet', 'hyun.wear']),
+    liked: new Set(),
     sid: 9, pid: 200,
+    friends: seedFriends(), friendIn: seedFriendIn(), friendOut: seedFriendOut(),
+    shared: new Set(SEED_SHARED), autoShare: false, asks: seedAsks(), aid: 100,
   }
 }
 
@@ -78,10 +89,8 @@ const toggled = <T>(set: Set<T>, v: T) => { const next = new Set(set); if (next.
 type MockActions = {
   /** 글 좋아요를 누르거나 푼다. 결과: 이제 눌렀으면 true */
   toggleLike: (id: number) => boolean
-  toggleFollow: (user: string) => boolean
-  toggleSavedPost: (id: number) => boolean
   createPost: (post: Omit<Post, 'id'>) => Post
-  updatePost: (id: number, updates: Partial<Pick<Post, 'body' | 't' | 'scope' | 'ch'>>) => void
+  updatePost: (id: number, updates: Partial<Pick<Post, 'body' | 't'>>) => void
   deletePost: (id: number) => void
   /** 내 글의 쓴 사람 아이디를 바꾼다 (프로필에서 아이디를 바꿀 때) */
   renameMyPosts: (handle: string) => void
@@ -92,6 +101,23 @@ type MockActions = {
   deleteComment: (postId: number, index: number, replyIndex?: number) => boolean
   /** 댓글 좋아요. 결과: 이제 눌렀으면 true */
   toggleCommentLike: (postId: number, index: number, replyIndex?: number) => boolean
+  /** 받은 친구 요청을 수락한다: 요청 목록에서 빼고 친구로 넣는다 (예시라 그 친구가 보여 주는 옷은 비어 있다) */
+  acceptFriend: (user: string) => void
+  /** 받은 친구 요청을 거절한다 */
+  rejectFriend: (user: string) => void
+  /** 친구 요청을 보낸다. 이미 친구이거나 이미 보냈으면 보내지 않는다. 결과: 보냈으면 true */
+  sendFriendReq: (req: FriendReq) => boolean
+  /** 보낸 친구 요청을 취소한다 */
+  cancelFriendReq: (user: string) => void
+  /** 이 옷을 친구에게 보여 줄지 바꾼다. ids를 여러 개 주면 on 값으로 한꺼번에 맞춘다 ('모두 선택'·'모두 해제') */
+  setShared: (ids: number[], on: boolean) => void
+  setAutoShare: (on: boolean) => void
+  /** 코디 부탁을 올린다 (id는 여기서 정한다) */
+  createAsk: (ask: Omit<Ask, 'id'>) => void
+  /** 친구 부탁에 내 조합을 보낸다. 이미 보냈으면 보내지 않는다 */
+  proposeAsk: (id: number, prop: Proposal) => void
+  /** 내 부탁에서 입을 조합을 정한다 (null이면 다시 고르기) */
+  chooseProposal: (id: number, index: number | null) => void
   /** 옷 등록에서 확정한 옷을 홈 코디 줄에도 넣는다 (맨 앞) */
   addItems: (items: Item[]) => void
   setItemExcluded: (id: number, on: boolean) => void
@@ -116,18 +142,13 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     set((s) => ({ liked: toggled(s.liked, id), posts: mapPost(s.posts, id, (p) => ({ ...p, likes: Math.max(0, p.likes + (on ? 1 : -1)) })) }))
     return on
   },
-  toggleFollow: (user) => { const on = !get().followingSet.has(user); set((s) => ({ followingSet: toggled(s.followingSet, user) })); return on },
-  toggleSavedPost: (id) => { const on = !get().savedPosts.has(id); set((s) => ({ savedPosts: toggled(s.savedPosts, id) })); return on },
   createPost: (post) => {
     const created = { ...post, id: get().pid + 1 }
     set((s) => ({ pid: created.id, posts: [created, ...s.posts] }))
     return created
   },
   updatePost: (id, updates) => set((s) => ({ posts: mapPost(s.posts, id, (p) => ({ ...p, ...updates })) })),
-  deletePost: (id) => set((s) => {
-    const savedPosts = new Set(s.savedPosts); savedPosts.delete(id)
-    return { posts: s.posts.filter((p) => p.id !== id), savedPosts }
-  }),
+  deletePost: (id) => set((s) => ({ posts: s.posts.filter((p) => p.id !== id) })),
   renameMyPosts: (handle) => set((s) => ({ posts: s.posts.map((p) => (p.mine ? { ...p, user: handle } : p)) })),
   setReplyTo: (postId, index) => set((s) => ({ posts: mapPost(s.posts, postId, (p) => ({ ...p, replyTo: index })) })),
 
@@ -168,7 +189,31 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     return liked
   },
 
-  addItems: (items) => set((s) => ({ items: [...items, ...s.items] })),
+  acceptFriend: (user) => set((s) => {
+    const req = s.friendIn.find((r) => r.user === user); if (!req) return {}
+    return { friendIn: s.friendIn.filter((r) => r.user !== user), friends: [...s.friends, { user: req.user, nick: req.nick, code: req.code, shared: [], ootd: 0 }] }
+  }),
+  rejectFriend: (user) => set((s) => ({ friendIn: s.friendIn.filter((r) => r.user !== user) })),
+  sendFriendReq: (req) => {
+    const s = get()
+    if (s.friends.some((f) => f.user === req.user) || s.friendOut.some((r) => r.user === req.user)) return false
+    set({ friendOut: [...s.friendOut, req] })
+    return true
+  },
+  cancelFriendReq: (user) => set((s) => ({ friendOut: s.friendOut.filter((r) => r.user !== user) })),
+  setShared: (ids, on) => set((s) => {
+    const shared = new Set(s.shared)
+    ids.forEach((id) => { if (on) shared.add(id); else shared.delete(id) })
+    return { shared }
+  }),
+  setAutoShare: (autoShare) => set({ autoShare }),
+  createAsk: (ask) => set((s) => ({ aid: s.aid + 1, asks: [{ ...ask, id: s.aid + 1 }, ...s.asks] })),
+  proposeAsk: (id, prop) => set((s) => ({
+    asks: s.asks.map((a) => (a.id === id && !a.props.some((p) => p.mine) ? { ...a, props: [...a.props, prop] } : a)),
+  })),
+  chooseProposal: (id, index) => set((s) => ({ asks: s.asks.map((a) => (a.id === id ? { ...a, chosen: index } : a)) })),
+
+  addItems: (items) => set((s) => ({ items: [...items, ...s.items], shared: s.autoShare ? new Set([...s.shared, ...items.map((it) => it.id)]) : s.shared })),
   setItemExcluded: (id, on) => set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, ex: on } : it)) })),
   setItemMemo: (id, value) => set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, memo: value.trim() || null } : it)) })),
   setItemName: (id, value) => {

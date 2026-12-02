@@ -1,0 +1,143 @@
+// 코디 부탁 보기: 친구 부탁이면 후보 옷으로 조합을 골라 보내고, 내 부탁이면 받은 조합을 보고 입을 것을 정한다 (담당: C)
+// - 주소: /community/ask/:id. 없는 부탁이면 커뮤니티로 돌려보낸다
+// - 친구 부탁(골라 주기): 종류마다 후보를 가로로 넘기며 하나씩 고른다. 상의·하의 등은 꼭, 덧입기·아우터는 골라도 안 골라도 된다(OPTIONAL_CATS).
+//   아래 줄에 고른 옷이 작게 쌓이고 필요한 종류를 다 고르면 [제안하기]가 켜진다.
+//   다른 친구의 조합은 내가 보낸 뒤에만 보인다 (먼저 보면 따라 고르게 돼서, 커뮤니티 목업 결정)
+// - 내 부탁: 받은 조합을 사진으로 비교하고 [이걸로 입기]로 정한다. 정하면 그 조합을 강조하고 나머지는 흐리게, [다시 고르기]로 되돌린다.
+//   정해도 친구에게 알림은 가지 않는다(서버 알림 기능이 없음). 캘린더에도 아직 넣지 않는다: 후보가 예시 옷이라 서버 캘린더가 모르는 옷이다.
+//   커뮤니티 API와 진짜 옷장이 연결되면 a.date 날짜로 캘린더 API(PUT /api/calendar/{date})에 넣는다
+// 아직 API가 없어 useMockStore의 asks를 바꾼다 (proposeAsk, chooseProposal)
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { Navigate, useNavigate, useParams } from 'react-router'
+import { useShallow } from 'zustand/react/shallow'
+import { Back, CheckIc } from '../components/Icons'
+import { Face } from '../components/Face'
+import { CATS } from '../data/seed'
+import type { Item, Proposal } from '../data/types'
+import { OPTIONAL_CATS, clothOf, nameOf, wearDayLabel } from '../rules'
+import { useMockStore } from '../stores/mock'
+import { useSessionStore } from '../stores/session'
+import { formatDateKey, todayDateKey } from '../data/dates'
+import { toast } from '../ui'
+
+/** 조합 사진 판: 옷 사진을 한 줄로 붙여 보여 준다 (3벌이면 3칸, 4벌 이상이면 4칸) */
+function Board({ items }: { items: Item[] }) {
+  return <div className={`cm-board ${items.length === 3 ? 'n3' : ''}`}>{items.map((it) => <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>)}</div>
+}
+
+/** 코디 부탁 보기 화면 */
+export default function CommunityAsk() {
+  const nav = useNavigate()
+  const { id } = useParams()
+  const { asks, items, friends, proposeAsk, chooseProposal } = useMockStore(useShallow((s) => ({
+    asks: s.asks, items: s.items, friends: s.friends, proposeAsk: s.proposeAsk, chooseProposal: s.chooseProposal,
+  })))
+  const me = useSessionStore((s) => s.me)
+  // 골라 주기에서 종류마다 고른 옷 id와 한마디. 보내기 전까지 이 화면에서만 쓴다
+  const [pick, setPick] = useState<Record<string, number | null>>({})
+  const [say, setSay] = useState('')
+  const a = asks.find((x) => x.id === Number(id))
+  if (!a) return <Navigate to="/community" replace />
+  const who = (user: string) => nameOf(user, friends, me)
+  const clothes = (ids: number[]) => ids.map((x) => clothOf(items, x)).filter((it): it is Item => !!it)
+  /** 조합 카드 하나. extra는 이름 줄 오른쪽(버튼·표시), cls는 강조(chosen)·흐림(faded) */
+  const card = (p: Proposal, extra: ReactNode, cls = '') => (
+    <div className={`cm-prop ${cls}`}>
+      <Board items={clothes(p.ids)} />
+      <div className="by"><Face name={who(p.user)} mine={p.mine} className={`cm-av sm ${p.mine ? 'me' : ''}`} /><b>{p.mine ? '나' : who(p.user)}</b>{extra}</div>
+      {p.say && <p className="say">{p.say}</p>}
+    </div>
+  )
+  const head = (
+    <div className="cm-ask">
+      {!a.mine && <p className="cm-askby"><Face name={who(a.user)} className="cm-av sm" />{who(a.user)} · {a.ago}</p>}
+      <h2 className="cm-title">{a.q}</h2>
+      <p className="sub">{a.sit} · {wearDayLabel(a.date)}{a.mine ? ` · ${a.to.map(who).join(', ')}에게` : ''}</p>
+      {a.note && <p className="cm-quote">{a.note}</p>}
+    </div>
+  )
+
+  // ── 내 부탁: 받은 조합 보고 정하기 ──
+  if (a.mine) {
+    const chosen = a.chosen
+    // 정했을 때 알림: 오늘이면 '오늘의 코디로', 다른 날이면 '12월 5일 코디로' (친구에게 알림은 보내지 않는다)
+    const decidedToast = a.date === todayDateKey() ? '오늘의 코디로 결정했어요' : `${formatDateKey(a.date)} 코디로 결정했어요`
+    return (
+      <section className="screen on" id="s-ask">
+        <div className="cm-toprow">
+          <button className="backrow" onClick={() => nav(-1)}><Back />뒤로</button>
+          {chosen != null && <button className="link" onClick={() => chooseProposal(a.id, null)}>다시 고르기</button>}
+        </div>
+        {head}
+        <div className="pad">
+          {chosen != null && <p className="cm-done"><b>{who(a.props[chosen].user)}의 조합</b>을 {a.date === todayDateKey() ? '오늘의' : `${wearDayLabel(a.date)}`} 코디로 결정했어요</p>}
+          {a.props.length ? (
+            <>
+              <p className="cm-label flat">도착한 조합 {a.props.length}</p>
+              {a.props.map((p, i) => <div key={i}>{card(p,
+                chosen === i ? <span className="cm-pill"><CheckIc />코디로 결정</span>
+                  : chosen == null ? <button className="link ink" onClick={() => { chooseProposal(a.id, i); toast(decidedToast) }}>이걸로 입기</button> : null,
+                chosen === i ? 'chosen' : chosen != null ? 'faded' : '')}</div>)}
+            </>
+          ) : (
+            <>
+              <p className="empty">아직 도착한 조합이 없어요<br />친구가 골라 주면 여기에 모여요</p>
+              <p className="cm-label flat">올린 후보</p>
+              <div className="cm-grid">{clothes(a.cands).map((it) => <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>)}</div>
+            </>
+          )}
+        </div>
+      </section>
+    )
+  }
+
+  // ── 친구 부탁: 골라 주기 ──
+  const mine = a.props.find((p) => p.mine)
+  // 후보를 종류별로 나눈다 (CATS 순서). 종류를 모르는 옷은 건너뛴다
+  const groups = CATS.map((c) => [c, clothes(a.cands).filter((it) => it.cat === c)] as const).filter(([, l]) => l.length)
+  const need = groups.filter(([c]) => !OPTIONAL_CATS.includes(c)).every(([c]) => pick[c])
+  const picked = groups.map(([c]) => pick[c]).filter((x): x is number => !!x)
+  const send = () => {
+    proposeAsk(a.id, { user: me.handle, ids: picked, say: say.trim(), ago: '방금', mine: true })
+    setPick({}); setSay(''); toast(`${who(a.user)}에게 보냈어요`)
+  }
+  return (
+    <section className="screen on" id="s-ask">
+      <button className="backrow" onClick={() => nav(-1)}><Back />뒤로</button>
+      {head}
+      {mine ? (
+        <div className="pad">
+          <p className="cm-label flat">내가 보낸 조합</p>
+          {/* 친구가 내 조합으로 정했으면 표시 (알림 대신 여기와 커뮤니티 첫 화면에서 확인) */}
+          {card(mine, a.chosen != null && a.props[a.chosen] === mine ? <span className="cm-pill"><CheckIc />코디로 결정</span> : null)}
+          <p className="cm-label flat">다른 친구의 조합</p>
+          {a.props.filter((p) => !p.mine).map((p, i) => <div key={i}>{card(p, null)}</div>)}
+          {a.props.every((p) => p.mine) && <p className="empty">아직 없어요</p>}
+        </div>
+      ) : (
+        <>
+          {groups.map(([c, list]) => (
+            <div key={c} className="cm-lane">
+              <p className="cm-lane-h"><b>{c}</b><span>{OPTIONAL_CATS.includes(c) ? '안 골라도 돼요' : '하나 고르기'}</span></p>
+              <div className="cm-lane-scroll">{list.map((it) => {
+                const on = pick[c] === it.id
+                return (
+                  <button key={it.id} className={`cm-tile sel ${on ? 'on' : pick[c] ? 'mute' : ''}`} aria-pressed={on} aria-label={it.name}
+                    onClick={() => setPick((prev) => ({ ...prev, [c]: prev[c] === it.id ? null : it.id }))}>
+                    {it.img && <img src={it.img} alt="" />}<span className="ck"><CheckIc /></span>
+                  </button>
+                )
+              })}</div>
+            </div>
+          ))}
+          <div className="pad"><label className="field2"><span>한마디 (선택)</span><input maxLength={60} value={say} onChange={(e) => setSay(e.target.value)} placeholder="예: 코트까지 하면 단정해" /></label></div>
+          <div className="row2 cm-dock cm-tray">
+            <span className="slots">{groups.map(([c]) => { const it = pick[c] ? clothOf(items, pick[c]!) : null; return <span key={c} className={`slot ${it ? 'f' : ''}`}>{it?.img && <img src={it.img} alt="" />}</span> })}</span>
+            <button className="btn solid" disabled={!need} onClick={send}>제안하기</button>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}

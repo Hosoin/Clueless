@@ -1,74 +1,92 @@
-// MY: 커뮤니티 프로필과 내 글 (담당: C)
+// MY: 내 프로필(닉네임#코드·소개), 친구 수, 내가 올린 오늘 코디(OOTD) (담당: C)
+// 12/2 개편 (MY 시안 v2): 친구끼리만 쓰는 커뮤니티에 맞춰 나에 대한 것만 남겼다.
+// - 뺀 것: 팔로워·팔로잉 숫자, [저장한 글] 탭(글 저장 기능 없앰), @아이디, 내 글의 공개 범위 표시, 탭 줄
+// - 닉네임 아래에 친구 코드('닉네임#코드')와 [복사]: 친구가 커뮤니티 친구 화면에서 이 값으로 나를 찾는다
+// - 숫자: 친구(누르면 MY 탭 안에서 친구 화면 /my/friends, 12/2) · 내 OOTD. 아래는 내가 올린 코디 격자(하트 수), 누르면 글 보기
+// - 친구에게 보낸 조합의 결과는 MY가 아니라 커뮤니티 첫 화면의 '골라 달라는 부탁' 상태로 본다
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useShallow } from 'zustand/react/shallow'
 import { Gear, Heart } from '../components/Icons'
 import { Face } from '../components/Face'
-import { writeSheet } from '../sheets'
+import { MY_CODE } from '../data/seed'
 import { JPEG_QUALITY, PROFILE_SIDE, resizeImage } from '../image'
 import { openPost, toLogin } from '../nav'
 import { updateMyProfile } from '../actions'
 import { useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
-import { useViewStore } from '../stores/view'
 import { askPermission, closeAll, openSheet, toast } from '../ui'
 
-/** MY 화면: 프로필, 내 게시물 / 저장한 글. 로그인하지 않았으면 로그인 안내 */
+/** 친구 코드를 클립보드에 복사한다. 브라우저가 막으면(권한·http 등) 코드를 알림으로 보여 줘 직접 적게 한다 */
+async function copyCode(code: string) {
+  try { await navigator.clipboard.writeText(code); toast('친구 코드를 복사했어요') } catch { toast(`복사하지 못했어요. 친구 코드: ${code}`) }
+}
+
+/** MY 화면. 로그인하지 않았으면 로그인 안내 */
 export default function My() {
   const nav = useNavigate()
-  const { posts, savedPosts, followingSet } = useMockStore()
-  const { loggedIn, me } = useSessionStore()
-  const { myTab, setMyTab } = useViewStore()
-  const mine = posts.filter((p) => p.mine), sv = posts.filter((p) => savedPosts.has(p.id))
-  const list = myTab === 'posts' ? mine : sv
+  const { posts, friends } = useMockStore(useShallow((s) => ({ posts: s.posts, friends: s.friends })))
+  const loggedIn = useSessionStore((s) => s.loggedIn)
+  const me = useSessionStore((s) => s.me)
+  // 내 OOTD: 최근에 올린 글부터 (min은 올린 지 몇 분)
+  const mine = posts.filter((p) => p.mine).sort((a, b) => a.min - b.min)
+  const code = `${me.nick}#${MY_CODE}`
   return (
     <section className="screen on" id="s-my">
       <div className="head"><div className="h1row"><h1>My <i>Page</i></h1><button className="gear" onClick={() => nav('/settings')}><Gear />설정</button></div></div>
-      <div className="pad">
-        {!loggedIn ? (
-          <>
-            <div className="prof"><div className="avatar off">?</div><div><p className="nm">로그인이 필요해요</p><p className="em">로그인하면 닉네임을 정하고 커뮤니티에 코디를 올릴 수 있어요</p></div></div>
-            <div className="login"><button className="btn solid" onClick={() => toLogin('/my')}>로그인하기</button></div>
-          </>
-        ) : (
-          <>
-            <div className="prof"><Face mine name={me.nick} className="avatar" />
-              <div style={{ flex: 1, minWidth: 0 }}><p className="nm">{me.nick}</p><p className="em">@{me.handle}</p>{me.bio && <p className="bio">{me.bio}</p>}</div>
-              <button className="btn" style={{ minHeight: 34, padding: '0 12px', fontSize: 12, flexShrink: 0 }} onClick={() => openSheet(() => <Profile />)}>프로필 편집</button></div>
-            <div className="stats"><div><b>{mine.length}</b><span>게시물</span></div><div><b>{me.followers}</b><span>팔로워</span></div><div><b>{followingSet.size}</b><span>팔로잉</span></div></div>
-            <div className="tabs">
-              {([['posts', `내 게시물 ${mine.length}`], ['saved', `저장한 글 ${sv.length}`]] as const).map(([k, l]) => <button key={k} className={k === myTab ? 'on' : ''} onClick={() => setMyTab(k)}>{l}</button>)}
+      {!loggedIn ? (
+        <div className="pad">
+          <div className="prof"><div className="avatar off">?</div><div><p className="nm">로그인이 필요해요</p><p className="em">로그인하면 친구와 오늘 코디를 나눌 수 있어요</p></div></div>
+          <div className="login"><button className="btn solid" onClick={() => toLogin('/my')}>로그인하기</button></div>
+        </div>
+      ) : (
+        <>
+          <div className="my-prof">
+            <Face mine name={me.nick} className="avatar my-av" />
+            <div className="mid">
+              <p className="nm">{me.nick}</p>
+              <p className="my-code"><span>{code}</span><button onClick={() => { void copyCode(code) }}>복사</button></p>
+              {me.bio && <p className="bio">{me.bio}</p>}
             </div>
-            {list.length ? (
-              <div className="pgrid">{list.map((p) => (
-                  <button key={p.id} aria-label={p.t} onClick={() => openPost(p.id, '/my')}>
-                    <img src={p.img} alt="" style={{ objectPosition: p.pos }} /><span><Heart on={false} />{p.likes}</span>{p.mine && p.scope === '팔로워만' && <i>팔로워만</i>}
-                  </button>
-                ))}</div>
-            ) : myTab === 'posts'
-              ? <div className="empty">아직 올린 코디가 없어요<br /><button className="btn cta" onClick={() => writeSheet()}>코디 올리기</button></div>
-              : <div className="empty">커뮤니티에서 마음에 드는 글을 저장해 보세요<br /><button className="btn cta" onClick={() => nav('/community')}>커뮤니티 보기</button></div>}
-          </>
-        )}
-      </div>
+          </div>
+          <button className="my-edit" onClick={() => openSheet(() => <Profile />)}>프로필 편집</button>
+          <div className="my-stats">
+            <button onClick={() => nav('/my/friends')}><b>{friends.length}</b><span>친구</span></button>
+            <div><b>{mine.length}</b><span>내 OOTD</span></div>
+          </div>
+          <p className="cm-label my-sec">내 OOTD</p>
+          {mine.length ? (
+            <div className="pgrid my-grid">{mine.map((p) => (
+              <button key={p.id} aria-label={p.t} onClick={() => openPost(p.id, '/my')}>
+                <img src={p.img} alt="" style={{ objectPosition: p.pos }} /><span><Heart on={false} />{p.likes}</span>
+              </button>
+            ))}</div>
+          ) : (
+            <div className="empty">아직 올린 코디가 없어요<br /><button className="btn cta solid" onClick={() => nav('/community/ootd')}>오늘 코디 올리기</button></div>
+          )}
+        </>
+      )}
     </section>
   )
 }
 
-/** 프로필 편집 창: 사진·닉네임·아이디·소개. 저장을 눌러야 세션 저장소의 내 프로필에 넣고, 내 글의 아이디도 함께 바꾼다 (actions.ts updateMyProfile).
- *  고치는 동안은 창 안의 useState에만 두고, 처음 값은 창을 열 때의 내 프로필이다 */
+/** 프로필 편집 창: 사진·닉네임·소개. 저장을 눌러야 세션 저장소의 내 프로필에 넣는다 (actions.ts updateMyProfile).
+ *  고치는 동안은 창 안의 useState에만 두고, 처음 값은 창을 열 때의 내 프로필이다.
+ *  @아이디 칸은 12/2에 뺐다: 친구는 '닉네임#코드'로 찾고, 아이디(handle)는 내 글을 가리키는 값으로만 남아 그대로 둔다.
+ *  닉네임 옆 #코드는 바뀌지 않는 값이라 칸 밖에 글자로만 보여 준다 */
 function Profile() {
   const me = useSessionStore.getState().me
   const [photo, setPhoto] = useState(me.photo)
   const file = useRef<HTMLInputElement>(null)
-  const [nick, setNick] = useState(me.nick), [handle, setHandle] = useState(me.handle), [bio, setBio] = useState(me.bio)
-  const [e1, setE1] = useState(''), [e2, setE2] = useState('')
-  const okH = (h: string) => /^[a-z0-9._]{3,20}$/.test(h)
+  const [nick, setNick] = useState(me.nick), [bio, setBio] = useState(me.bio)
+  const [err, setErr] = useState('')
   return (
     <>
-      <h3>프로필 편집</h3><p>커뮤니티에서 다른 사람에게 보이는 정보예요</p>
+      <h3>프로필 편집</h3><p>친구에게 보이는 정보예요</p>
       <div className="pfphoto">
         <Face name={nick} photo={photo} className="avatar" />
-        <div>
+        {/* 두 버튼을 한 줄에 붙여 같은 높이로 맞춘다 (MY 시안: 사진 바꾸기·사진 지우기 간격 4px) */}
+        <div className="my-pf-acts">
           <button className="btn" onClick={() => askPermission('photos', () => file.current?.click(), '프로필 사진을 고르려면 사진 보관함과 파일에 접근해야 해요. 고른 사진만 올라가요.')}>사진 바꾸기</button>
           {photo && <button className="link" onClick={() => setPhoto(null)}>사진 지우기</button>}
         </div>
@@ -81,15 +99,14 @@ function Profile() {
           })
         }} />
       </div>
-      <label className="field2"><span>닉네임</span><input maxLength={12} value={nick} onChange={(e) => setNick(e.target.value)} /><em>{e1}</em></label>
-      <label className="field2"><span>아이디</span><input maxLength={20} value={handle} onChange={(e) => setHandle(e.target.value)} /><em>{e2}</em></label>
+      <label className="field2"><span>닉네임</span>
+        <span className="my-nick"><input maxLength={12} value={nick} onChange={(e) => setNick(e.target.value)} /><i>#{MY_CODE}</i></span>
+        <em>{err || '코드는 바뀌지 않아요. 친구는 닉네임#코드로 나를 찾아요'}</em></label>
       <label className="field2"><span>소개</span><textarea maxLength={60} value={bio} onChange={(e) => setBio(e.target.value)} /></label>
       <button className="btn solid full" onClick={() => {
-        const n = nick.trim(), h = handle.trim()
-        setE1(n.length < 2 ? '닉네임은 2자 이상이에요' : '')
-        setE2(okH(h) ? '' : '영문 소문자, 숫자, 점(.), 밑줄(_)로 3자 이상 적어 주세요')
-        if (n.length < 2 || !okH(h)) return
-        updateMyProfile({ nick: n, handle: h, bio: bio.trim(), photo })
+        const n = nick.trim()
+        if (n.length < 2) return setErr('닉네임은 2자 이상이에요')
+        updateMyProfile({ nick: n, handle: me.handle, bio: bio.trim(), photo })
         closeAll(); toast('프로필을 바꿨어요')
       }}>저장</button>
     </>

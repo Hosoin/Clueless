@@ -22,7 +22,7 @@ import { resetUiState } from './ui'
  * 로그아웃한 뒤 앱에 남은 내 정보를 처음 상태로 비운다 (docs/API_CONVENTION.md 4장).
  * 비우지 않으면 다음 사람이 로그인 화면을 거쳐 들어와도 앞 사람의 닉네임·프로필 사진·첫 설정 결과·옷장이 그대로 보인다.
  * - 서버 데이터: TanStack Query 캐시를 통째로 비운다 (queryClient.clear). 다음 사람은 자기 옷장을 새로 받는다
- * - 화면 상태: Zustand 저장소마다 reset()으로 처음 값. 가짜 데이터(팔로우·좋아요·내가 쓴 댓글 표시 등)도 처음으로
+ * - 화면 상태: Zustand 저장소마다 reset()으로 처음 값. 가짜 데이터(친구·좋아요·내가 쓴 댓글 표시 등)도 처음으로
  * - 기기에 남긴 위치 기록, 열린 창과 방문 기록 칸도 지운다
  * 서버 세션과 CSRF 토큰은 api/auth.ts의 logout이 정리한다
  */
@@ -44,7 +44,7 @@ export function clearMe() {
  * - 캘린더: 달력 보기, 이번 달·오늘. 서버 캐시도 다시 받게 해서 다른 기기에서 바꾼 내용까지 보이게 한다
  * - 옷장: 내 옷, 종류 전체, 모든 색, 최근 넣은 순 (선택 모드·정렬 목록은 tabResets를 보고 Closet.tsx가 닫음)
  * - 홈: 코디 추천 화면(아바타 보기 끝냄). 펼친 스타일 목록은 tabResets를 보고 Home.tsx가 닫음
- * - 커뮤니티: 인기 탭, 챌린지 글만 보기 끔 / MY: 내 게시물 탭
+ * - 커뮤니티·MY: 되돌릴 보기 상태가 없다(12/2 개편으로 커뮤니티의 인기·최신 탭과 챌린지 보기, MY의 저장한 글 탭을 없앰). 그 탭의 첫 화면으로만 간다
  */
 export function resetTab(tab: string) {
   const view = useViewStore.getState()
@@ -54,8 +54,6 @@ export function resetTab(tab: string) {
     void queryClient.invalidateQueries({ queryKey: savedOutfitKeys.all })
   } else if (tab === '/closet') view.resetClosetFilters()
   else if (tab === '/') useHomeStore.getState().setHomeView('rows')
-  else if (tab === '/community') useViewStore.setState({ cmTab: '인기', chOnly: false })
-  else if (tab === '/my') view.setMyTab('posts')
   useViewStore.setState((s) => ({ tabResets: { ...s.tabResets, [tab]: (s.tabResets[tab] ?? 0) + 1 } }))
 }
 

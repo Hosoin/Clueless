@@ -10,7 +10,7 @@ import type { Grid, Region } from '../api/region'
 
 /** 첫 설정 진행 상태: 지금 단계와 고른 값. 지역은 고르는 즉시 region에 넣으므로 여기에 두지 않는다 */
 export type Onboarding = { step: 'mode' | 'taste' | 'gender' | 'region' | 'nick'; mode: 'trend' | 'taste'; styles: string[]; nick: string }
-/** 내 프로필. nick은 서버 닉네임, 나머지(handle·bio·followers·photo)는 아직 가짜 데이터다. photo가 없으면 닉네임 첫 글자 */
+/** 내 프로필. nick은 서버 닉네임, 나머지(handle·bio·photo)는 아직 가짜 데이터다. handle은 화면에 보이지 않고 내 글(Post.user)을 가리키는 아이디로만 쓴다 (12/2 MY 개편). photo가 없으면 닉네임 첫 글자 */
 export type Profile = typeof ME & { photo: string | null }
 /** 추천 방식(유행대로·취향대로)과 좋아하는 스타일 */
 export type Preference = { mode: 'trend' | 'taste'; styles: string[] }

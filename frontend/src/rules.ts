@@ -3,10 +3,10 @@
 // - 상태는 Zustand 저장소(src/stores/)와 TanStack Query 캐시(src/queries/)에 있고, 이 파일의 함수는 필요한 값을 인자로 받는다.
 //   그래서 같은 입력이면 늘 같은 결과이고, 화면·저장소 어디서 불러도 된다 (docs/STATE_MANAGEMENT.md)
 // 예전 store.ts에 함께 있던 규칙을 옮겨 왔다
-import { COLORS, TRENDS } from './data/seed'
-import type { Hist, Item, Look, Post } from './data/types'
+import { COLORS, TRENDS, exampleItem } from './data/seed'
+import type { Friend, Hist, Item, Look, Post } from './data/types'
 
-import { daysBetweenDateKeys, formatDateKey, todayDateKey } from './data/dates'
+import { dateKeyDaysAgo, daysBetweenDateKeys, formatDateKey, todayDateKey } from './data/dates'
 
 /* ---------- 공통 ---------- */
 /** 빈 값(null·undefined)을 걸러 내면서 타입도 좁힌다. `.filter(present)`로 쓰면 `as Item[]` 단언 없이 Item[]이 된다 (코드 리뷰 32번) */
@@ -157,3 +157,16 @@ export const owned = (p: Post, items: Item[]) => p.wear.filter((w) => w[2] && fi
 /** 프로필 동그라미에 쓸 첫 글자 (영어는 대문자).
  *  앞의 기호·숫자를 모두 지우고 첫 글자를 쓴다 (g가 없으면 앞 기호를 하나만 지웠다, 코드 리뷰 24번) */
 export const ini = (u: string) => (u || '?').replace(/[^a-z가-힣]/gi, '').slice(0, 1).toUpperCase()
+/** 커뮤니티 화면에 보일 이름: 내 아이디면 내 닉네임, 친구면 친구 닉네임, 그 밖에는 아이디 그대로 (12/2) */
+export const nameOf = (user: string, friends: Friend[], me: { handle: string; nick: string }) =>
+  user === me.handle ? me.nick : friends.find((f) => f.user === user)?.nick ?? user
+/** 코디 부탁·친구 옷장의 옷 하나: 내 옷장에 있으면 그 옷(새로 등록한 옷 포함), 없으면 예시 옷 (12/2) */
+export const clothOf = (items: Item[], id: number) => findItem(items, id) ?? exampleItem(id)
+/** 코디 부탁의 입을 날 문구: 오늘·내일은 그대로, 그 밖에는 '12월 9일 화요일' (12/2) */
+export const wearDayLabel = (date: string) =>
+  date === todayDateKey() ? '오늘' : date === dateKeyDaysAgo(-1) ? '내일' : `${formatDateKey(date)} ${'일월화수목금토'[dateOf(date).getDay()]}요일`
+/** 코디 부탁의 입을 날 짧은 문구 (칩·묻는 말에 씀): 오늘·내일, 그 밖에는 '12월 9일 (화)' */
+export const wearDayShort = (date: string) =>
+  date === todayDateKey() ? '오늘' : date === dateKeyDaysAgo(-1) ? '내일' : `${formatDateKey(date)} (${'일월화수목금토'[dateOf(date).getDay()]})`
+/** 코디 부탁에서 안 골라도 되는 종류. 상의·하의(또는 원피스)만 있으면 한 벌이 되므로 덧입기·아우터는 고르지 않아도 제안할 수 있다 */
+export const OPTIONAL_CATS: readonly string[] = ['덧입기', '아우터']

@@ -24,7 +24,7 @@ npm run lint     # oxlint로 코드 검사
 | --- | --- |
 | `src/main.tsx` | 앱 진입점 (글꼴·스타일 불러오기, HashRouter) |
 | `src/App.tsx` | 화면 주소 연결 |
-| `src/pages/` | 화면 하나 = 파일 하나 (홈, 옷장, 옷 등록, 캘린더, 커뮤니티, 글 보기, MY, 설정, 회원 탈퇴, 로그인, 첫 설정) |
+| `src/pages/` | 화면 하나 = 파일 하나 (홈, 옷장, 옷 등록, 캘린더, 커뮤니티와 그 안의 친구·코디 부탁 화면, 글 보기, MY, 설정, 회원 탈퇴, 로그인, 첫 설정) |
 | `src/components/` | 공통 부품 (폰 틀·하단 탭, 옷 사진 칸, 아이콘, 코디 올리기) |
 | `src/queries/` | 서버 데이터 (TanStack Query). 옷장·캘린더·저장한 코디·날씨·코디 추천을 훅(`useItems` 등)으로 읽고 바꾼다 |
 | `src/stores/` | 화면 상태 저장소 (Zustand). 탭·필터, 홈 선택, 로그인 상태, 열린 창, 아직 API가 없는 가짜 데이터(`mock.ts`) |
@@ -86,9 +86,15 @@ frontend/
 │  │  ├─ Closet.tsx       옷장: 내 옷 / 추천에서 뺀 옷
 │  │  ├─ Upload.tsx       옷 등록: AI가 고른 값을 한 벌씩 확인하고 고치기
 │  │  ├─ Calendar.tsx     캘린더: 입은 기록, 입을 계획, 저장한 코디
-│  │  ├─ Community.tsx    커뮤니티 피드
+│  │  ├─ Community.tsx    커뮤니티: 친구 줄, 골라 달라는 부탁, 내 부탁, 오늘의 친구들(친구 글 격자), 올리기 버튼
+│  │  ├─ CommunityFriends.tsx  친구: 닉네임#코드로 찾기, 받은·보낸 친구 요청, 친구 목록
+│  │  ├─ CommunityFriend.tsx   친구 프로필: 친구가 보여 주는 옷, 친구 글
+│  │  ├─ CommunityShare.tsx    친구에게 보여 줄 내 옷 고르기
+│  │  ├─ CommunityOotd.tsx     오늘 코디 올리기 (입은 기록 + 사진 한 장 + 한 줄)
+│  │  ├─ CommunityAskWrite.tsx 코디 골라 달라고 하기 (누구에게 → 상황 → 후보 옷, 3단계)
+│  │  ├─ CommunityAsk.tsx      코디 부탁 보기: 친구 부탁은 골라 주기, 내 부탁은 받은 조합 보고 정하기
 │  │  ├─ Post.tsx         글 보기: 댓글, 내 옷장과 비교, 따라 입기
-│  │  ├─ My.tsx           MY: 프로필과 내 글
+│  │  ├─ My.tsx           MY: 프로필(닉네임#코드·소개), 친구 수, 내 OOTD 격자
 │  │  ├─ Settings.tsx     설정
 │  │  ├─ Withdraw.tsx     회원 탈퇴 안내 (탈퇴 API 전까지 '준비 중' 알림만)
 │  │  ├─ Login.tsx        로그인 (Google은 백엔드 로그인, 카카오·Apple은 가짜)
@@ -100,9 +106,10 @@ frontend/
 │  │  ├─ lightbox.tsx     옷 크게 보기 창(`lightbox`, `openClosetItem`)과 그 안의 이름 바꾸기·삭제 창을 여는 함수
 │  │  ├─ ClosetModals.tsx 위 창들과 여러 벌 삭제 창의 내용(컴포넌트)
 │  │  ├─ Face.tsx         프로필 동그라미
+│  │  ├─ PostCard.tsx     커뮤니티 글 카드 (커뮤니티 격자, 친구 프로필이 같이 씀)
 │  │  ├─ StyleGrid.tsx    좋아하는 스타일 고르기 격자 (첫 설정·설정에서 같이 씀)
 │  │  ├─ Icons.tsx        선 아이콘
-│  │  └─ WriteSheet.tsx   코디 올리기·글 수정 창의 내용(`Write`). 여는 함수는 sheets.tsx의 `writeSheet`
+│  │  └─ WriteSheet.tsx   내 글 수정 창의 내용(`Write`). 여는 함수는 sheets.tsx의 `writeSheet`
 │  ├─ styles/             proto.css(기본) 위에 luxe.css(확정 디자인)를 덮어씀. dark.css는 다크 모드일 때만 색 변수를 바꿈
 │  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 탭 무늬 이미지
 ├─ public/                빌드에 그대로 복사되는 파일 (avatar.js, 아이콘, 아바타 원본 이미지, 홈 화면 설치용 manifest.webmanifest·icons/)

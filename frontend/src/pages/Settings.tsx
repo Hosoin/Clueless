@@ -18,7 +18,7 @@ import { loadTheme, setTheme } from '../theme'
 import { GENDER_LABEL, changeGender, loadGender, toServerSex } from '../gender'
 import type { Gender } from '../gender'
 import { clearMe } from '../actions'
-// 숨긴 블록을 되살릴 때: euro는 '../rules', setRecentDays·setDefaultScope·setClosetComparison은 '../stores/settings'의 useSettingsStore,
+// 숨긴 블록을 되살릴 때: euro는 '../rules', setRecentDays·setClosetComparison은 '../stores/settings'의 useSettingsStore,
 // setPreferenceMode는 '../stores/session'의 useSessionStore에서 가져온다
 import { useSessionStore } from '../stores/session'
 import { closeAll, openSheet, toast } from '../ui'
@@ -125,8 +125,7 @@ export default function Settings() {
           (좋아하는 스타일 줄은 12/2부터 아래 '취향' 구역으로 옮겨 보여 준다. 이 블록을 되살려도 다시 넣지 않는다)
         </div>
         <div className="sec"><h3>커뮤니티</h3>
-          <div className="setrow"><div><p>내 글 공개 범위</p><p className="sub2">새로 올리는 글에 적용돼요</p></div>
-            <div className="chips2">{['전체 공개', '팔로워만'].map((x) => <button key={x} className={x === S.defScope ? 'on' : ''} onClick={() => { setDefaultScope(x); toast(`새 글은 ${x}${euro(x)} 올라가요`) }}>{x}</button>)}</div></div>
+          (내 글 공개 범위 줄은 12/2 친구 개편으로 없앴다: 글은 늘 친구에게만 보인다. 되살리지 않는다)
           <div className="setrow"><div><p>내 옷장과 비교해 보기</p><p className="sub2">다른 사람 글에 내 옷장의 비슷한 옷을 표시해요</p></div><Switch label="내 옷장과 비교해 보기" on={S.cmpOn} set={setClosetComparison} /></div>
         </div>
         */}

@@ -83,11 +83,11 @@ src/rules.ts: 상태가 없는 규칙·계산 (조사, 날짜 문구, 홈 줄 �
 | `useUiStore` (`ui.ts`) | 알림, 아래 창, 가운데 창. 여닫는 함수는 `src/ui.tsx` |
 | `useViewStore` (`view.ts`) | 탭·필터·정렬, 캘린더에서 보던 달·고른 날, 돌아갈 화면(`postFrom`, `loginBack`), 하단 탭 다시 누른 횟수(`tabResets`) |
 | `useClockStore` (`clock.ts`) | 오늘 날짜. 자정이 지나면 `actions.ts`의 `rollDay`가 바꿈 |
-| `useSettingsStore` (`settings.ts`) | 최근 입은 옷 기준일(`recentDays`), 새 글 공개 범위, 내 옷장 비교 켜기 |
+| `useSettingsStore` (`settings.ts`) | 최근 입은 옷 기준일(`recentDays`), 내 옷장 비교 켜기 |
 | `useSessionStore` (`session.ts`) | 로그인 여부, 첫 설정 진행(`ob`), 내 프로필(`me`), 추천 취향(`pref`), 내 지역·격자(`region`, `grid`) |
 | `useHomeStore` (`home.ts`) | 홈에서 고른 옷·겹옷 줄·보기, 고른 스타일, 받은 서버 추천(`srvRec`), 옷 고르기 창 정렬, 트렌드 |
 | `useUploadStore` (`upload.ts`) | 옷 등록의 사진 묶음과 진행 (분석 중·저장 중·색 뽑는 중) |
-| `useMockStore` (`mock.ts`) | **API가 아직 없는 가짜 데이터**: 홈 코디 줄의 옷과 추천 코디, 입은 기록, 커뮤니티 글·좋아요·팔로우 |
+| `useMockStore` (`mock.ts`) | **API가 아직 없는 가짜 데이터**: 홈 코디 줄의 옷과 추천 코디, 입은 기록, 커뮤니티 글·좋아요, 친구·친구 요청(`friends`·`friendIn`·`friendOut`), 친구에게 보여 줄 옷(`shared`·`autoShare`), 코디 부탁(`asks`) |
 
 - 저장소마다 `reset()`이 있고, 로그아웃할 때 `actions.ts`의 `clearMe`가 모두 부릅니다.
 - 개발 서버(`npm run dev`)에서는 `devtools` 미들웨어가 켜져서, 브라우저의 Redux DevTools 확장에서 저장소별로 무엇이 언제 바뀌었는지 볼 수 있습니다.
@@ -151,7 +151,7 @@ useViewStore.getState().setLoginBack('/closet')
 
 | 남은 것 | 지금 상태 |
 | --- | --- |
-| 가짜 데이터 | 커뮤니티 글·댓글·좋아요·팔로우, 내 프로필의 아이디·소개·사진, 홈 코디 줄의 옷과 추천 코디가 아직 `useMockStore`에 있음. API가 생기면 쿼리로 옮기고 지움 |
+| 가짜 데이터 | 커뮤니티 글·댓글·좋아요·친구·코디 부탁, 내 프로필의 소개·사진, 홈 코디 줄의 옷과 추천 코디가 아직 `useMockStore`에 있음. API가 생기면 쿼리로 옮기고 지움 |
 | 홈 코디 줄과 서버 옷장 | 홈 줄은 가짜 옷장(`useMockStore`)으로 계산하고, 옷장 화면은 서버 옷장(`useItems`)을 씀. 서버 목록에 종류·색이 생기면 홈 줄도 서버 옷장으로 옮김 |
 | 내 정보 | 앱을 켤 때 `/api/auth/me`를 한 번 받아 `useSessionStore`에 옮겨 둠. 프로필의 다른 칸이 서버에 생기면 `['me']` 쿼리로 옮김 |
 | 화면 문구로 된 날짜 | `Saved.at`(예: '11월 26일'), `Post.ago`·`Comment.ago`(예: '2시간 전'). 서버 날짜로 받을 때 바꿈 |
