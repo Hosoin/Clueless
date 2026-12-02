@@ -16,7 +16,7 @@ import { closeAll, toast } from '../ui'
 import { Overlays } from './Overlays'
 import { setNav } from '../nav'
 import { isWinScroll, scrollToTop, viewHeight } from '../scrollMode'
-import { RainIc, SunIc, TabIcon } from './Icons'
+import { CloudIc, PartlyCloudyIc, RainIc, SleetIc, SnowIc, SunIc, TabIcon } from './Icons'
 
 // 하단 탭 순서: [캘린더][옷장][홈(가운데)][커뮤니티][MY]
 const TABS = [
@@ -40,10 +40,23 @@ function tabOf(path: string, postFrom: string) {
 const todayLabel = () => { const d = new Date(); return `${d.getMonth() + 1}. ${d.getDate()} ${['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][d.getDay()]}` }
 
 /** 폰 틀 + 위쪽 워드마크 + 화면 + 하단 탭 */
-/** 위쪽 날씨 칸에 하늘 상태를 보여 주는 모양 (기온 뒤에 붙는다). 맑음은 해 그림(SunIc), 비는 비구름 그림(RainIc)으로 보여 주고,
- *  그 밖의 상태(구름많음·흐림 등)는 지금처럼 글자로 보여 준다. 그림은 다른 선 아이콘처럼 직접 그린 SVG다 (이모지 글자를 쓰지 않는다).
- *  비는 '비'·'비옴'·'흐리고 비'처럼 '비'가 들어간 말을 모두 비로 본다. 날씨 API(BE)가 하늘 상태를 어떤 말로 줄지 아직 정해지지 않아서다 */
-const SkyLabel = ({ sky }: { sky: string }) => sky === '맑음' ? <SunIc /> : sky.includes('비') ? <RainIc /> : <>, {sky}</>
+/** 위쪽 날씨 칸에 하늘 상태를 보여 주는 모양 (기온 뒤에 붙는다). 기온만 글자로 두고 날씨는 모두 그림으로 보여 준다 (12/2, 11/30에는 맑음·비만 그림이었음).
+ *  그림은 다른 선 아이콘처럼 직접 그린 SVG다 (이모지 글자를 쓰지 않는다). 날씨 이름은 화면 읽기용 aria-label(Layout 아래)에 그대로 남는다.
+ *  서버 값(closet-service forecastSevice: 하늘 상태 맑음·구름 많음·흐림, 비·눈이 오면 강수 형태 비·비/눈·눈·소나기·빗방울·빗방울/눈날림·눈날림)을 이렇게 나눈다:
+ *  - 비/눈·빗방울/눈날림 → 비+눈(SleetIc). '비'가 들어가 있어 비보다 먼저 본다
+ *  - 눈·눈날림 → 눈(SnowIc) / 비·소나기·빗방울·'흐리고 비' 등 '비'·'빗'·'소나기'가 들어간 말 → 비(RainIc)
+ *  - 맑음 → 해(SunIc) / 구름 많음(띄어 쓰지 않은 구름많음도) → 해+구름(PartlyCloudyIc) / 흐림 → 구름(CloudIc)
+ *  - 위에 없는 새 값은 빈칸으로 두지 않으려고 예전처럼 글자로 보여 준다 */
+const SkyLabel = ({ sky }: { sky: string }) => {
+  const wet = /비|빗|소나기/.test(sky), snow = sky.includes('눈')
+  if (wet && snow) return <SleetIc />
+  if (snow) return <SnowIc />
+  if (wet) return <RainIc />
+  if (sky === '맑음') return <SunIc />
+  if (sky.includes('구름')) return <PartlyCloudyIc />
+  if (sky.includes('흐림')) return <CloudIc />
+  return <>, {sky}</>
+}
 
 export function Layout() {
   useClockStore((s) => s.today) // 날짜가 바뀌면 위쪽 날짜를 다시 그리려고 읽는다
@@ -150,7 +163,7 @@ export function Layout() {
     <div className={`phone ${loginOn ? 'login-on' : ''}`} id="app" ref={phone}
       onScroll={(e) => { if (e.currentTarget.scrollTop) e.currentTarget.scrollTop = 0 }}
       >{/* 폰 틀(#app)은 절대 움직이지 않게 */}
-      {/* 위쪽 날씨 칸: 지역(세션 저장소의 region)을 알면 그 시/군/구의 오늘 날씨(useWeather, 서버 캐시)를 보여 주고(하늘 상태는 맑음·비만 그림, SkyLabel. 지역 이름은 화면 읽기용으로만),
+      {/* 위쪽 날씨 칸: 지역(세션 저장소의 region)을 알면 그 시/군/구의 오늘 날씨(useWeather, 서버 캐시)를 보여 주고(하늘 상태는 모두 그림, SkyLabel. 지역 이름은 화면 읽기용으로만),
           모르면(권한 거절·아직 안 불러옴) '위치 켜기'를 보여 준다. 누르면 위치 권한을 다시 묻는다 (locate.tsx) */}
       {!loginOn && (
         <div className="top">

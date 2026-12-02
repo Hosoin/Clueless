@@ -27,7 +27,7 @@ export const SpinIc = () => (
 /** 스타일 추천 버튼 아이콘: 조절 막대(필터) 모양 */
 export const StyleIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
 
-/** 위쪽 날씨 칸의 날씨 그림(해·비)이 같이 쓰는 바깥 틀. 글자 옆에 붙는 작은 그림이라 15px, 기온 숫자와 세로 중심이 맞도록 글자 바닥선 아래로 4px 내리고(verticalAlign. 소수 값은 브라우저가 정수로 맞춰서 정수로 썼다) 왼쪽에 틈을 둔다.
+/** 위쪽 날씨 칸의 날씨 그림(해·구름·비·눈)이 같이 쓰는 바깥 틀. 글자 옆에 붙는 작은 그림이라 15px, 기온 숫자와 세로 중심이 맞도록 글자 바닥선 아래로 4px 내리고(verticalAlign. 소수 값은 브라우저가 정수로 맞춰서 정수로 썼다) 왼쪽에 틈을 둔다.
  *  선 두께·끝 모양은 다른 선 아이콘(Arrow)과 같고 색은 글자색을 따른다(currentColor) */
 const WeatherSvg = ({ children }: { children: ReactNode }) => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
@@ -39,7 +39,31 @@ export const SunIc = () => (
 )
 /** 날씨 '비' 그림: 구름 윤곽과 그 아래 비스듬한 빗줄기 3개 */
 export const RainIc = () => (
-  <WeatherSvg><path d="M17.5 14.5H7a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17.2 7.5a3.5 3.5 0 0 1 .3 7z" /><path d="M8 17.5l-1 3M12.5 17.5l-1 3M17 17.5l-1 3" /></WeatherSvg>
+  <WeatherSvg><path d={RAIN_CLOUD} /><path d="M8 17.5l-1 3M12.5 17.5l-1 3M17 17.5l-1 3" /></WeatherSvg>
+)
+/** 비·눈 그림이 같이 쓰는 위쪽 구름 윤곽. 아래에 빗줄기·눈송이를 그릴 자리를 남기려고 위로 올려 그렸다 */
+const RAIN_CLOUD = 'M17.5 14.5H7a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17.2 7.5a3.5 3.5 0 0 1 .3 7z'
+/** 눈송이 점. 선 그림 사이에서 눈으로 읽히게 속을 채운 작은 동그라미로 그린다(fill은 글자색) */
+const Flake = ({ x, y }: { x: number; y: number }) => <circle cx={x} cy={y} r=".9" style={{ fill: 'currentColor' }} />
+/** 날씨 '구름 많음' 그림: 왼쪽 위의 작은 해와, 그 앞을 가리는 구름 (12/2).
+ *  구름 속을 바탕색(--ivory)으로 채워 뒤의 해 선이 구름 안으로 비치지 않게 한다. 다크 모드도 바탕색 변수를 따라간다 */
+export const PartlyCloudyIc = () => (
+  <WeatherSvg>
+    <circle cx="8.5" cy="8.5" r="3" /><path d="M8.5 2.5V4M2.5 8.5H4M4.3 4.3l1.05 1.05M12.7 4.3l-1.05 1.05M4.3 12.7l1.05-1.05" />
+    <path d="M18 20H10a3.3 3.3 0 0 1-.33-6.58A4.5 4.5 0 0 1 18.3 13.5a3.25 3.25 0 0 1-.3 6.5z" style={{ fill: 'var(--ivory)' }} />
+  </WeatherSvg>
+)
+/** 날씨 '흐림' 그림: 가운데에 놓인 구름 윤곽 하나 (12/2) */
+export const CloudIc = () => (
+  <WeatherSvg><path d="M17.5 18H7a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17.2 11a3.5 3.5 0 0 1 .3 7z" /></WeatherSvg>
+)
+/** 날씨 '눈' 그림: 비와 같은 구름 아래 눈송이 점 3개 (12/2) */
+export const SnowIc = () => (
+  <WeatherSvg><path d={RAIN_CLOUD} /><Flake x={8} y={19} /><Flake x={12.25} y={20.5} /><Flake x={16.5} y={19} /></WeatherSvg>
+)
+/** 날씨 '비/눈'(진눈깨비) 그림: 구름 아래 빗줄기 2개 사이에 눈송이 점 1개 (12/2) */
+export const SleetIc = () => (
+  <WeatherSvg><path d={RAIN_CLOUD} /><path d="M8.5 17.5l-1 3M16.5 17.5l-1 3" /><Flake x={12} y={19.5} /></WeatherSvg>
 )
 
 /** 위로 펼쳐지는 목록을 알리는 화살표(^). 목록이 열리면 CSS로 뒤집는다 */
