@@ -90,7 +90,8 @@ public class GarmentTidyClient implements AutoCloseable {
             var display = Base64.getDecoder().decode(json.path("image_webp_base64").asString(""));
             var avatar = Base64.getDecoder().decode(json.path("avatar_png_base64").asString(""));
             // 이미지가 아닌 바이트를 정리 완료로 저장하면 미리보기가 415가 된다 → 형식이 맞을 때만 받는다
-            if (!isWebp(display) || !isPng(avatar) || !json.path("passed").isBoolean()) {
+            if (!"webp".equals(subtype(display)) || !MediaType.IMAGE_PNG.equals(ClosetPreviewBlobClient.servableType(avatar))
+                    || !json.path("passed").isBoolean()) {
                 return failure(HttpStatus.BAD_GATEWAY);
             }
             return new Result(HttpStatus.OK, display, avatar, json.path("passed").booleanValue());
@@ -109,22 +110,10 @@ public class GarmentTidyClient implements AutoCloseable {
         }
     }
 
-    static boolean isWebp(byte[] b) {
-        return b.length > 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
-                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
-    }
-
-    static boolean isPng(byte[] b) {
-        byte[] sig = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
-        if (b.length <= sig.length) {
-            return false;
-        }
-        for (int i = 0; i < sig.length; i++) {
-            if (b[i] != sig[i]) {
-                return false;
-            }
-        }
-        return true;
+    /** 미리보기(ClosetPreviewBlobClient)와 같은 기준으로 본 이미지 형식. 미리보기에서 거절될 이미지는 정리 완료로 받지 않는다. */
+    private static String subtype(byte[] bytes) {
+        var type = ClosetPreviewBlobClient.servableType(bytes);
+        return type == null ? null : type.getSubtype();
     }
 
     private static void write(ByteArrayOutputStream out, String text) {

@@ -205,6 +205,16 @@ class ClosetTidyTest {
                     {"image_webp_base64":"%s","avatar_png_base64":"%s","passed":true}
                     """.formatted(Base64.getEncoder().encodeToString(WEBP), Base64.getEncoder().encodeToString(WEBP))});
             assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.BAD_GATEWAY);
+            // 미리보기가 415로 거절할 이미지(RIFF·WEBP 머리만 있고 VP8 청크가 없는 잘린 WebP, 머리만 있는 PNG)는 정리 완료로 받지 않는다
+            byte[] truncatedWebp = java.util.Arrays.copyOf(WEBP, 12);
+            byte[] headerOnlyPng = java.util.Arrays.copyOf(PNG, 8);
+            for (byte[][] pair : new byte[][][] {{truncatedWebp, PNG}, {WEBP, headerOnlyPng}}) {
+                reply.set(new Object[] {200, """
+                        {"image_webp_base64":"%s","avatar_png_base64":"%s","passed":true}
+                        """.formatted(Base64.getEncoder().encodeToString(pair[0]), Base64.getEncoder().encodeToString(pair[1]))});
+                assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.BAD_GATEWAY);
+                assertThat(ClosetPreviewBlobClient.servableType(pair[0]) == null || ClosetPreviewBlobClient.servableType(pair[1]) == null).isTrue();
+            }
         } finally {
             server.stop(0);
         }

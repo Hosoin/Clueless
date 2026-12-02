@@ -239,8 +239,20 @@ public class ClosetPreviewBlobClient {
         return Optional.of(buffer.toByteArray());
     }
 
+    /** 미리보기가 내려줄 수 있는 이미지 형식 (아니면 null). AI 정리 결과도 저장 전에 같은 기준으로 확인한다. */
+    static MediaType servableType(byte[] bytes) {
+        try {
+            return imageType(bytes);
+        } catch (ResponseStatusException ex) {
+            return null;
+        }
+    }
+
     // shortcut: signatures identify raster MIME only, decode/re-encode if full file sanitization is required.
     private static MediaType imageType(byte[] bytes) {
+        if (bytes.length < 16) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        }
         String signature = HexFormat.of().formatHex(bytes, 0, Math.min(bytes.length, 16));
         if (signature.startsWith("89504e470d0a1a0a0000000d49484452")) {
             return MediaType.IMAGE_PNG;
