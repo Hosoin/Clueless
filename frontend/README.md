@@ -31,7 +31,7 @@ npm run lint     # oxlint로 코드 검사
 | `src/rules.ts`, `src/actions.ts` | 상태가 없는 규칙·계산(조사, 날짜 문구, 홈 줄 계산) / 여러 저장소를 함께 바꾸는 일(로그아웃 정리, 하단 탭 다시 누르기) |
 | `src/ui.tsx` | 알림·아래 창·가운데 창 (`toast`, `openSheet`, `openModal`) |
 | `src/nav.ts` | 창 안의 버튼에서 화면 옮기기 |
-| `src/api/` | 백엔드 요청 함수. 지금은 로그인(`/api/auth/me`, 로그아웃, Google 로그인 시작)과 옷(사진 분석, 확정 저장, 옷장 목록·상세·삭제·이름·메모 수정·추천 제외 변경)이 있다. 코디 추천·선택(`outfits.ts`, 홈의 [코디 추천받기]·[다음 추천 코디]·[이 코디로 입을래요])과 캘린더·저장한 코디(`calendar.ts`, 캘린더 화면)도 있다 |
+| `src/api/` | 백엔드 요청 함수. 지금은 로그인(`/api/auth/me`, 로그아웃, Google 로그인 시작)과 옷(사진 분석, 확정 저장, 옷장 목록·상세·삭제·이름·메모 수정·추천 제외 변경)이 있다. 코디 추천·선택(`outfits.ts`, 홈의 [코디 추천받기]·[이 코디로 입을래요])과 캘린더·저장한 코디(`calendar.ts`, 캘린더 화면)도 있다 |
 | `src/data/` | 가짜 데이터(`seed.ts`)와 타입. 백엔드 API가 생기면 가짜 데이터 대신 `src/queries/`의 훅으로 바꾼다 |
 | `src/styles/` | `proto.css`(프로토타입 스타일) 위에 `luxe.css`(지금 디자인)를 덮어씀 |
 | `src/assets/` | 옷 사진, 커뮤니티 사진 |
@@ -83,7 +83,7 @@ frontend/
 │  │  ├─ dates.ts         날짜 계산 (YYYY-MM-DD 날짜 키 만들기, 두 날짜의 차이, 화면 문구)
 │  │  └─ seed.ts          가짜 데이터와 목록 상수 (COLORS, MATERIALS, CATS, SUBS, TRENDS, STYLES)
 │  ├─ pages/              화면 하나 = 파일 하나, `export default`
-│  │  ├─ Home.tsx         홈: 오늘의 추천 코디 받기(처음 안내 → 5개 → 1번부터 다시), 아바타 보기, 트렌드
+│  │  ├─ Home.tsx         홈: 오늘의 추천 코디 받기(초기화면 → 하루 5개, 받은 코디는 화살표로 넘겨 보기), 아바타 보기, 트렌드
 │  │  ├─ Closet.tsx       옷장: 내 옷 / 추천에서 뺀 옷
 │  │  ├─ Upload.tsx       옷 등록: AI가 고른 값을 한 벌씩 확인하고 고치기
 │  │  ├─ Calendar.tsx     캘린더: 입은 기록, 입을 계획, 저장한 코디
