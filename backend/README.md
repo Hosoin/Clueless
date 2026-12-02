@@ -99,6 +99,30 @@ curl -i http://localhost:8082/test
 
 `/test`는 인증 없이 사용할 수 있는 기동 확인용 API입니다. 옷장 서비스의 루트 경로(`/`)는 미인증 시 `401`을 반환할 수 있으므로 기동 확인에는 `/test`를 사용하세요.
 
+## API 문서 (Swagger)
+
+`SWAGGER_ENABLED=true`일 때만 열립니다 (기본 꺼짐, 운영에서는 켜지 않음).
+
+| 서비스 | 화면 | OpenAPI JSON |
+| --- | --- | --- |
+| 옷장 (8081) | `/swagger/closet/ui.html` | `/swagger/closet/api-docs` |
+| 코디 추천 (8082) | `/swagger/outfits/ui.html` | `/swagger/outfits/api-docs` |
+
+- 로컬: `SWAGGER_ENABLED=true ./gradlew :closet-service:bootRun` → `http://localhost:8081/swagger/closet/ui.html`
+- 같은 주소에서 Google 로그인 뒤 열면 세션 쿠키가 같이 갑니다. 값을 바꾸는 요청은 `GET /api/auth/me` 응답 헤더 `X-CSRF-TOKEN`을 **Authorize → csrf**에 넣습니다.
+- 컨트롤러가 요청 본문을 직접 읽어 springdoc이 형식을 모르므로, 요청·응답 예시와 오류 코드는 각 서비스의 `config/OpenApiDocs.java`에 적습니다. **API를 추가·변경하면 여기도 같이 고칩니다** (`SwaggerDocsTests`가 경로 불일치를 잡음).
+- VM(Caddy)에서 보려면 사이트 블록에 두 경로를 추가합니다 (추천 경로와 같은 방식):
+  ```caddyfile
+  handle /swagger/closet/* {
+      reverse_proxy closet-service:8081
+  }
+  handle /swagger/outfits/* {
+      reverse_proxy recommendation-service:8082
+  }
+  ```
+  편집 뒤 `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`로 확인하고 Caddy만 reload합니다.
+- 컨테이너에 값이 전달돼야 켜집니다. 추천 서비스는 `compose.recommendation.yaml`이 `SWAGGER_ENABLED`를 넘깁니다(기본 false). 옷장 서비스도 VM의 옷장 compose `environment`(또는 `env_file`)에 `SWAGGER_ENABLED`가 있어야 합니다.
+
 ## 옷장 서비스 Google 로그인
 
 `GOOGLE_CLIENT_ID`와 `GOOGLE_CLIENT_SECRET`을 모두 설정한 뒤 `/oauth2/authorization/google`로 시작합니다. 로컬 콜백 주소는 `http://localhost:8081/login/oauth2/code/google`입니다. 요청 범위는 `openid profile email`입니다.
@@ -119,8 +143,14 @@ curl -i http://localhost:8082/test
 - [의류 전용 빈 설정 템플릿](closet-service/.env.example)의 항목을 환경변수 또는 `bootRun`이 읽는 Git 제외 `backend/.env`에 설정합니다. 배포 JAR은 `.env`를 자동으로 읽지 않습니다. `ML_API_URL`은 `/v1/garments/analyze`를 제외한 기본 주소이며 기본적으로 HTTPS와 루프백 HTTP만 허용합니다. `ML_API_KEY`는 서버 간 인증 키입니다. Blob 연결 문자열·키·서명 URL은 로그, 이슈, 커밋에 남기지 마세요.
 - **격리된 개발 환경에서만** 옷장 서비스의 실행 환경에 `SPRING_PROFILES_ACTIVE=dev`, `ML_API_URL=http://172.16.0.4:8000`(경로·끝 슬래시 없이 정확히 이 주소), `ML_API_KEY`를 설정하면 지정된 ML 개발 서버에 HTTP로 요청합니다. `dev`가 유일한 활성 프로필이어야 하며 프로필 미설정, 운영 또는 다른 프로필과 함께 활성화한 경우 이 예외는 적용되지 않습니다. 이 HTTP 연결은 이미지와 API 키를 암호화하지 않습니다. 운영에서는 HTTPS를 사용하세요.
 - `AZURE_STORAGE_CONNECTION_STRING`은 Blob 조회와 분석 미리보기용 SAS 발급에 사용합니다. SAS 발급에는 계정 키 인증이 필요합니다. `BLOB_DRAFTS_CONTAINER`는 ML이 쓰는 `closet-drafts` 컨테이너와 일치해야 하고, `BLOB_CONTAINER_NAME`은 기존 등록 의류 이미지의 컨테이너 설정입니다. 분석과 ML 크롭 프리뷰에는 후자 설정이 필요하지 않습니다.
-- 새 DB에는 [`db/closet/schema.sql`](db/closet/schema.sql)을 적용합니다. 기존 DB에는 [`001` → `002` → `003` → `004` 마이그레이션](db/closet/migrations)을 배포 전에 수동으로 한 번씩 적용합니다. 기존 등록 행은 `CONFIRMED`/`Y`로 보존되고, `002`부터 모든 신규 INSERT는 `status`를 명시해야 합니다. Spring은 SQL을 자동 적용하지 않습니다.
-- **배포 전 확인:** 비재촬영 응답에는 ML이 업로드한 `crop_blob` 키가 필요합니다(`closet-drafts/<UUID>.webp`). 현재 `main`의 base64 PNG만 반환하는 ML로는 비재촬영 분석이 `502`로 끝납니다. 또한 confirm은 DB 상태만 변경합니다. Blob 복사·이동은 하지 않으므로 원본 컨테이너의 수명 정책이 Blob을 삭제하면 확정된 의류의 미리보기도 사라집니다. Blob 호환 ML과 확정 Blob 보존 방안을 별도로 확인하세요.
+- 새 DB에는 [`db/closet/schema.sql`](db/closet/schema.sql)을 적용합니다. 기존 DB에는 [`001` → … → `009` 마이그레이션](db/closet/migrations)을 배포 전에 수동으로 한 번씩 적용합니다. 기존 등록 행은 `CONFIRMED`/`Y`로 보존되고, `002`부터 모든 신규 INSERT는 `status`를 명시해야 합니다. Spring은 SQL을 자동 적용하지 않습니다.
+- **배포 전 확인:** 비재촬영 응답에는 ML이 업로드한 `crop_blob` 키가 필요합니다(`closet-drafts/<UUID>.webp`). 현재 `main`의 base64 PNG만 반환하는 ML로는 비재촬영 분석이 `502`로 끝납니다. confirm은 ML 임시 크롭(`closet-drafts`, 1일 뒤 삭제)을 `BLOB_CONTAINER_NAME`의 `items/{user}/{item}.webp`로 복사하고 `image_blob`을 그 경로로 바꿉니다. 복사에 실패하면 `503`이고 확정도 되돌립니다(임시 크롭이 이미 지워졌으면 사진 없이 확정). 그래서 confirm에는 `BLOB_CONTAINER_NAME`이 필요합니다.
+
+## AI 정리 사진 (확정 뒤 비동기)
+
+- confirm은 사진이 있으면 `tidy_status = 'PENDING'`만 남기고 바로 응답합니다. `TIDY_WORKER_ENABLED=true`인 서버의 `ClosetTidyWorker`가 30초마다 하나씩 ML `POST /v1/garments/tidy`(20초 안팎, 1장 약 $0.023)를 불러 옷장 화면용 WebP를 `items/{user}/tidy/{item}.webp`, 아바타용 투명 PNG를 `items/{user}/avatar/{item}.png`에 저장하고 `DONE`으로 바꿉니다. 서버가 여러 대여도 `FOR UPDATE SKIP LOCKED`로 같은 옷을 두 번 처리하지 않습니다.
+- `GET /api/closet/preview`는 `DONE`이면 정리 사진, 아니면 원래 크롭을 돌려줍니다. ML 품질 검사 실패(`passed=false`)는 `FAILED`로 두고 크롭을 계속 씁니다. ML 처리량 한도(`429`)는 시도 횟수를 세지 않고 다시 대기, 그 밖의 실패는 3번까지 다시 시도한 뒤 `FAILED`입니다. 처리 중 서버가 꺼진 `RUNNING`은 10분 뒤 다시 가져갑니다.
+- 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`, `tidy_at`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
 
 ## 저장 코디 스키마 전환 (미배포 로컬 계약)
 
@@ -159,19 +189,19 @@ curl -i http://localhost:8082/test
 
 같은 오리진이나 프록시를 권장합니다. 직접 호출 시 로컬 FE `http://localhost:5173`에는 `/api/auth/me`의 `X-CSRF-TOKEN` 헤더 조회와 위 confirm/PATCH만 CORS로 허용됩니다. 그 경우에도 `credentials: 'include'`와 CSRF 헤더가 필요합니다.
 
-## 의류 목록 조회 (미배포 로컬 계약)
+## 의류 목록 조회
 
 `GET /api/closet/items?category=상의&color=블랙&recommend_yn=N` — 로그인 세션 쿠키가 필요하며 CSRF 토큰은 필요하지 않습니다. 본인의 `CONFIRMED`, `disp_yn = 'Y'` 의류만 반환합니다. `sort`를 생략하면 기존 `created_at DESC, id DESC`(최근 넣은 순)입니다.
 
 - `category`, `color`, `recommend_yn`은 각각 선택 사항이며, 전달한 조건은 AND로 결합합니다. 한글 쿼리는 URL 인코딩해서 전송합니다.
-- `sort`는 `recently_worn`(최근 입은 순, 미착용은 끝), `least_recently_worn`(오래 안 입은 순, 미착용은 처음), `most_recommended`(추천 많은 순, 0회는 끝)를 지원합니다. 동률은 최근 넣은 순을 따르며, `sort` 빈 값·미지원 값·중복은 `400`입니다. [정렬·집계 기준 및 FE 연동](docs/FE_API_HANDOFF.md#11-옷장-목록-조회-및-정렬-미배포-로컬-계약)을 참고하세요.
+- 기존 정렬 `recently_worn`(최근 입은 순, 미착용은 끝), `least_recently_worn`(오래 안 입은 순, 미착용은 처음), `most_recommended`(추천 많은 순, 0회는 끝)와 상세 `wearCount`는 전날 배포·사용자 테스트가 완료됐습니다. 이번에 추가한 `most_worn`(자주 입은 순, 미착용은 끝)만 현재 개발서버 반영 전인 로컬 계약입니다. `GET /api/closet/items?sort=most_worn`은 상세 `wearCount`와 같은 본인의 활성 캘린더 최종 구성에서 KST 오늘까지의 서로 다른 착용일 수 내림차순입니다. 모든 동률은 최근 넣은 순(`created_at DESC, id DESC`)을 따르며 응답 필드는 변경되지 않습니다. `sort` 빈 값·미지원 값·중복은 `400`입니다. [정렬·집계 기준 및 FE 연동](docs/FE_API_HANDOFF.md#11-옷장-목록-조회-및-정렬)을 참고하세요.
 - 종류/색상 필터의 **전체**는 해당 파라미터 생략입니다. `recommend_yn` 생략은 추천 포함/제외 모두, `N`은 추천에서 제외한 의류, `Y`는 추천에 포함한 의류입니다. 추천 제외는 숨김/삭제가 아닙니다.
 - 응답은 `{"total_count":1,"items":[{"id":"5000000001","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=5000000001"}]}` 형태입니다(설명용 예시, 실제 데이터/검증 결과 아님). `id`는 문자열이며 각 항목은 `id`, `name`, `preview_url`만 포함합니다. `preview_url`은 상세 조회와 같은 상대 경로 또는 JSON `null`입니다.
 - 0건도 `200`과 `{"total_count":0,"items":[]}`를 반환합니다. 색상 선택지는 FE 18색 상수를 사용하며 `color_options`는 반환하지 않습니다.
 
-## 의류 상세 조회 및 삭제 (미배포 로컬 계약)
+## 의류 상세 조회 및 삭제
 
-아래는 미배포 로컬 계약이며, 원격 DB 적용·배포 완료를 의미하지 않습니다.
+상세 조회(`wearCount` 포함)는 전날 배포·사용자 테스트가 완료됐습니다. 삭제는 아래에 기술한 미배포 로컬 계약이며 배포 완료를 의미하지 않습니다.
 
 | 요청 | 처리 |
 | --- | --- |

@@ -15,13 +15,16 @@ import java.util.regex.Pattern;
 import com.azure.core.http.HttpClient;
 import com.azure.core.http.policy.HttpLogDetailLevel;
 import com.azure.core.http.policy.HttpLogOptions;
+import com.azure.core.util.BinaryData;
 import com.azure.core.util.Context;
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobServiceClientBuilder;
 import com.azure.storage.blob.models.BlobErrorCode;
+import com.azure.storage.blob.models.BlobHttpHeaders;
 import com.azure.storage.blob.models.BlobRange;
 import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.blob.options.BlobDownloadStreamOptions;
+import com.azure.storage.blob.options.BlobParallelUploadOptions;
 import com.azure.storage.blob.sas.BlobSasPermission;
 import com.azure.storage.blob.sas.BlobServiceSasSignatureValues;
 import com.azure.storage.common.sas.SasProtocol;
@@ -39,6 +42,7 @@ public class ClosetPreviewBlobClient {
 
     private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
     private static final Duration DOWNLOAD_TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration UPLOAD_TIMEOUT = Duration.ofSeconds(30);
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*");
     private static final String DRAFT_CONTAINER = "closet-drafts";
     // Deployed ML uses uuid4().hex; also accept the canonical hyphenated form without changing the key.
@@ -130,7 +134,68 @@ public class ClosetPreviewBlobClient {
         if (container == null || mlCrop && !DRAFT_CONTAINER.equals(container.getBlobContainerName())) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         }
+        return download(container, key).map(bytes -> new PreviewImage(imageType(bytes), bytes));
+    }
 
+    public boolean isDraftKey(String key) {
+        return key != null && DRAFT_KEY.matcher(key).matches();
+    }
+
+    /**
+     * 확정할 때 ML 임시 크롭(closet-drafts, 1일 뒤 삭제)을 등록 의류 컨테이너의 {@code items/{user}/{item}.webp}로 복사한다.
+     * 임시 크롭이 이미 지워졌으면 빈 값(사진 없이 확정). 저장소 설정·복사 실패는 503이라 확정 트랜잭션도 되돌아간다.
+     */
+    public Optional<String> promoteDraft(long userId, long itemId, String draftKey) {
+        var match = DRAFT_KEY.matcher(draftKey);
+        if (!match.matches()) {
+            throw new IllegalArgumentException("Not an ML draft key");
+        }
+        if (items == null || drafts == null || !DRAFT_CONTAINER.equals(drafts.getBlobContainerName())) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        try {
+            var bytes = download(drafts, match.group(1) + ".webp");
+            if (bytes.isEmpty()) {
+                return Optional.empty();
+            }
+            String key = "items/" + userId + "/" + itemId + ".webp";
+            upload(key, bytes.get(), "image/webp");
+            return Optional.of(key);
+        } catch (ResponseStatusException ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    /** 등록 의류 컨테이너에 쓴다 (정리 사진·아바타 PNG). 키는 {@code items/{user}/…} 안이어야 미리보기로 읽힌다. */
+    public void upload(String key, byte[] bytes, String contentType) {
+        if (items == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        if (!key.startsWith("items/") || !KEY.matcher(key).matches() || bytes.length == 0 || bytes.length > MAX_IMAGE_BYTES) {
+            throw new IllegalArgumentException("Invalid closet image upload");
+        }
+        try {
+            var options = new BlobParallelUploadOptions(BinaryData.fromBytes(bytes))
+                    .setHeaders(new BlobHttpHeaders().setContentType(contentType));
+            items.getBlobClient(key).uploadWithResponse(options, UPLOAD_TIMEOUT, Context.NONE);
+        } catch (RuntimeException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY);
+        }
+    }
+
+    /** 등록 의류 컨테이너에서 지운다 (없거나 실패해도 조용히). 쓸모없어진 정리 사진 정리용. */
+    public void deleteQuietly(String key) {
+        if (items == null || !key.startsWith("items/") || !KEY.matcher(key).matches()) {
+            return;
+        }
+        try {
+            items.getBlobClient(key).deleteIfExists();
+        } catch (RuntimeException ignored) {
+            // 남은 파일은 미리보기에 쓰이지 않는다 (DB가 가리키지 않음)
+        }
+    }
+
+    private Optional<byte[]> download(BlobContainerClient container, String key) {
         var buffer = new ByteArrayOutputStream();
         var limited = new OutputStream() {
             @Override
@@ -171,12 +236,23 @@ public class ClosetPreviewBlobClient {
         if (buffer.size() > MAX_IMAGE_BYTES) {
             throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
         }
-        byte[] bytes = buffer.toByteArray();
-        return Optional.of(new PreviewImage(imageType(bytes), bytes));
+        return Optional.of(buffer.toByteArray());
+    }
+
+    /** 미리보기가 내려줄 수 있는 이미지 형식 (아니면 null). AI 정리 결과도 저장 전에 같은 기준으로 확인한다. */
+    static MediaType servableType(byte[] bytes) {
+        try {
+            return imageType(bytes);
+        } catch (ResponseStatusException ex) {
+            return null;
+        }
     }
 
     // shortcut: signatures identify raster MIME only, decode/re-encode if full file sanitization is required.
     private static MediaType imageType(byte[] bytes) {
+        if (bytes.length < 16) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        }
         String signature = HexFormat.of().formatHex(bytes, 0, Math.min(bytes.length, 16));
         if (signature.startsWith("89504e470d0a1a0a0000000d49484452")) {
             return MediaType.IMAGE_PNG;

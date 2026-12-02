@@ -74,6 +74,8 @@ class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/test").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/weather").permitAll()
+                        // API 문서(Swagger). SWAGGER_ENABLED=false(기본)면 이 경로에 응답할 것이 없어 404
+                        .requestMatchers(HttpMethod.GET, "/swagger/closet/**").permitAll()
                         .anyRequest().authenticated())
                 .requestCache(cache -> cache.disable())
                 .logout(logout -> logout

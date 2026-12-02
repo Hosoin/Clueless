@@ -3,7 +3,7 @@
 **Base URL: `https://api-closet-service.p-e.kr`**
 
 - 상태(공유 기준): main API 구현·배포 공유 완료, `/test` 및 Google OAuth 사용자 로그인 성공 확인. 전체 FE 흐름·실제 ML 연동은 미검증.
-- **추가 계약(미배포 로컬 변경):** 아래 표준 18색 정규화, 목록 GET과 정렬, `recommend_yn` PATCH, 의류 상세 GET(`wearCount` 포함)·DELETE는 기존 배포 공유 범위와 별개이며, 로컬 계약이다. 원격 DB 적용·배포는 확인되지 않았다. DB 기본값은 `"Y"`이고 기존 DB에는 마이그레이션 `004_closet_item_recommend_yn.sql`이 필요하다.
+- **추가 계약(미배포 로컬 변경):** 아래 표준 18색 정규화, `recommend_yn` PATCH, 의류 DELETE와 이번에 추가한 `most_worn` 정렬은 로컬 계약이다. 기존 세 정렬(`recently_worn`, `least_recently_worn`, `most_recommended`)과 의류 상세 GET(`wearCount` 포함)은 전날 배포·사용자 테스트가 완료됐다. 정렬 중 `most_worn`만 현재 개발서버 반영 전이다. 나머지 로컬 계약의 원격 DB 적용·배포는 확인되지 않았다. DB 기본값은 `"Y"`이고 기존 DB에는 마이그레이션 `004_closet_item_recommend_yn.sql`이 필요하다.
 - API 목록·스키마 근거: 기존 공유 본문은 `71902ca`의 `backend/README.md`, `closet-service`의 controllers, `SecurityConfig`, `ClosetDraftService`, `GarmentAnalysisClient`, `ClosetItemService` 및 구현체.
 - `204 No Content` 응답에는 본문이 없으므로 `response.json()`을 호출하지 않는다.
 - 인증: 세션 쿠키 사용 → 로그인 후 `GET /api/auth/me` → 응답 `X-CSRF-TOKEN` 값을 모든 POST/PUT/PATCH/DELETE(로그아웃 포함)의 요청 헤더로 전달. 로그인·재로그인 등 세션 변경 후 `/me`를 다시 호출해 토큰을 갱신한다.
@@ -240,7 +240,9 @@ X-Content-Type-Options: nosniff
 <이미지 바이너리>
 ```
 
-## 9. 의류 상세 조회 (미배포 로컬 계약)
+## 9. 의류 상세 조회
+
+상세 조회(`wearCount` 포함)는 전날 배포·사용자 테스트가 완료됐다.
 
 `GET /api/closet/items/{id}` — 로그인 세션 쿠키 필요, CSRF 불필요. 본인의 `CONFIRMED`, `disp_yn = 'Y'` 의류만 조회한다. 아래 예시는 배포 Base URL에서 사용 가능함을 보장하지 않으며 로컬 서버/동일 오리진 프록시 기준이다.
 
@@ -294,9 +296,9 @@ X-CSRF-TOKEN: <csrf-token>
 ### 응답
 `204 No Content`, **본문 없음**(`response.json()` 호출 금지). 없는 대상·타인 소유·숨김·DRAFT 등 상태 불일치와 재삭제는 `404`다. CSRF 누락/불일치는 `403`이다. 직접 cross-origin DELETE 허용은 확인되지 않았으므로 동일 오리진/프록시를 사용한다.
 
-## 11. 옷장 목록 조회 및 정렬 (미배포 로컬 계약)
+## 11. 옷장 목록 조회 및 정렬
 
-기본 목록 조회와 `DRAFT` 제외는 기존 로컬 Postman에서 확인됐다. 새 정렬은 미배포 계약이며 실제 FE 연결은 별도 작업이다. 정렬과 `wearCount`는 기존 추천·캘린더 테이블을 사용하며 새 마이그레이션은 없다.
+기존 세 정렬(`recently_worn`, `least_recently_worn`, `most_recommended`)과 상세 `wearCount`는 전날 배포·사용자 테스트가 완료됐다. 이번에 추가한 `most_worn`만 현재 개발서버 반영 전인 미배포 로컬 계약이며, 해당 정렬의 실제 FE 연결은 별도 작업이다. 정렬과 `wearCount`는 기존 추천·캘린더 테이블을 사용하며 새 마이그레이션은 없다.
 
 ### 요청
 
@@ -307,7 +309,7 @@ X-CSRF-TOKEN: <csrf-token>
 | `category` | 상의, 덧입기, 하의, 아우터, 원피스 | 모든 카테고리 |
 | `color` | FE 18색의 표준 색상명(예: `블랙`). HEX가 아님 | 모든 색 |
 | `recommend_yn` | `Y` 추천 포함, `N` 추천 제외 | 둘 다 포함(내 옷 탭) |
-| `sort` | `recently_worn`, `least_recently_worn`, `most_recommended` | 최근 넣은 순 (`created_at DESC, id DESC`) |
+| `sort` | `recently_worn`, `least_recently_worn`, `most_worn`, `most_recommended` | 최근 넣은 순 (`created_at DESC, id DESC`) |
 
 필터는 모두 선택 사항이며 함께 보내면 **AND**로 적용한다. 추천 제외 탭은 `?recommend_yn=N`만 추가한다. ‘전체’는 빈 값을 보내는 것이 아니라 키 자체를 생략한다. 한글 값은 URL 인코딩한다. Postman에서는 Params에 입력하면 된다.
 
@@ -316,9 +318,10 @@ X-CSRF-TOKEN: <csrf-token>
 | 생략 | 최근 넣은 순 | 등록 시각 내림차순, 같은 시각이면 ID 내림차순 |
 | `least_recently_worn` | 오래 안 입은 순 | 마지막 착용일 오름차순, 미착용이 처음 |
 | `recently_worn` | 최근 입은 순 | 마지막 착용일 내림차순, 미착용이 마지막 |
+| `most_worn` | 자주 입은 순 | 상세 `wearCount`와 같은 본인의 활성 캘린더 최종 구성에서 KST 오늘까지의 서로 다른 착용일 수 내림차순, 미착용(0일)이 마지막 |
 | `most_recommended` | AI 추천 많은 순 | 본인의 서로 다른 추천 요청에 포함된 횟수 내림차순, 0회가 마지막 |
 
-마지막 착용일은 상세 `wearCount`와 같은 캘린더 조건으로 계산한다. 추천 선택 여부는 포함 횟수에 영향을 주지 않으며 같은 추천 재선택도 횟수를 늘리지 않는다. 모든 동률은 최근 넣은 순으로 처리한다. 정렬은 항목을 제외하지 않으며 30일 제한은 없다. FE의 메뉴 인덱스(`S.cSort`) 대신 위 문자열을 보내고, `자주 입은 순`은 지원하지 않는다.
+마지막 착용일은 상세 `wearCount`와 같은 캘린더 조건으로 계산한다. 추천 선택 여부는 포함 횟수에 영향을 주지 않으며 같은 추천 재선택도 횟수를 늘리지 않는다. 모든 동률은 최근 넣은 순으로 처리한다. 정렬은 항목을 제외하지 않으며 30일 제한은 없다. FE의 메뉴 인덱스(`S.cSort`) 대신 위 문자열을 보내며, 자주 입은 순은 `GET /api/closet/items?sort=most_worn`으로 요청한다. 목록 응답 필드와 형식은 변경되지 않으며 `wearCount`를 목록에 추가하지 않는다.
 
 ### 요청 전문
 
