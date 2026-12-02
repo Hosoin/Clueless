@@ -57,6 +57,10 @@ WORN_PROMPTS = ["a photo of a person wearing clothes", "a fashion model posing i
 ITEM_PROMPTS = ["a photo of a garment laid flat on the floor", "a photo of clothing on a hanger",
                 "a product photo of a garment on a plain background", "a photo of folded clothes"]
 WORN_MARGIN = 0.0
+# 옷을 거의 못 찾음(사진의 2% 미만): 너무 가까이 찍어 옷이 화면을 꽉 채우고 가장자리에 걸렸거나, 흰 벽에 흰 니트처럼 배경과 옷 색이 같음.
+# fruits 643장 중 7장, 모두 이 경우 (실제로 작게 찍힌 옷은 2% 이상으로 잡힘). 예전에는 "너무 작게 찍힘"으로 안내해 맞지 않았다.
+# 합성 시험(기본 옷 15벌 × 흰·회색·베이지·검정·남색 바닥)에서는 같은 색 바닥도 IoU 0.90 이상으로 잘려, 색만 같다고 막지는 않는다
+MIN_FOUND_RATIO = 0.02
 MIN_MASK_RATIO = 0.15  # 옷이 사진의 15% 미만이면 다시 찍기. fruits 실사진: 15% 미만은 대부분 프린트·일부만 남은 실패, 15~20%는 정상
 COLOR_REVIEW_PROB = 0.5  # 색 모델 1위 확률이 이보다 낮으면 색을 사용자에게 고르게 한다
 
@@ -110,9 +114,11 @@ def style_scores(head: tuple[torch.nn.Module, list[float]], emb: np.ndarray) -> 
 
 
 def retake_reason(worn: float, mask_ratio: float, fill: float) -> str | None:
-    """다시 찍기 이유 (없으면 None): 사람이 입은 사진 > 옷이 너무 작게 찍힘 > 배경 제거 실패(옷은 지워지고 프린트 조각만 남음)."""
+    """다시 찍기 이유 (없으면 None): 사람이 입은 사진 > 옷을 거의 못 찾음 > 옷이 너무 작게 찍힘 > 배경 제거 실패(프린트 조각만 남음)."""
     if worn > WORN_MARGIN:
         return "worn"
+    if mask_ratio < MIN_FOUND_RATIO:
+        return "low_contrast"
     if mask_ratio < MIN_MASK_RATIO:
         return "small"
     return "bg_fail" if fill < MIN_MASK_FILL else None
