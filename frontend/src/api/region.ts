@@ -98,8 +98,16 @@ function loadKakao(): Promise<KakaoMaps> {
   return sdk
 }
 
-/** 브라우저에서 지금 위치(위도·경도)를 받는다. 이 요청이 브라우저·폰 자체의 위치 권한 창을 띄운다 */
-function currentPosition(): Promise<{ lat: number; lng: number }> {
+/** 저절로 위치를 확인할 때(홈에 들어올 때) 다시 쓰는 '얼마 전에 받은 위치'의 한도: 10분. 시/군/구만 쓰므로 그사이 크게 옮기는 일은 드물고, 배터리·시간을 아낀다 */
+const REUSE_POSITION_MS = 10 * 60 * 1000
+
+/**
+ * 브라우저에서 지금 위치(위도·경도)를 받는다. 이 요청이 브라우저·폰 자체의 위치 권한 창을 띄운다.
+ * - fresh: true면 전에 받아 둔 위치를 쓰지 않고 늘 새로 받는다 (maximumAge 0).
+ *   사용자가 직접 '위치 다시 맞추기'를 눌렀을 때 쓴다. 예전에는 늘 10분 안의 위치를 다시 써서,
+ *   다른 동네로 옮긴 직후 'in Seoul'을 눌러도 10분 동안 예전 지역(예: 마포구)이 나왔다 (12/2 버그)
+ */
+function currentPosition(fresh: boolean): Promise<{ lat: number; lng: number }> {
   return new Promise((ok, fail) => {
     // http(로컬 주소 제외)에서는 브라우저가 권한 창 없이 바로 거절하므로, 이유를 알 수 있게 먼저 막는다
     if (!window.isSecureContext || !navigator.geolocation) {
@@ -112,8 +120,8 @@ function currentPosition(): Promise<{ lat: number; lng: number }> {
         else if (e.code === e.TIMEOUT) fail(new RegionError('timeout', '위치를 확인하는 데 오래 걸려요. 다시 해 주세요'))
         else fail(new RegionError('unavailable', '지금 위치를 알 수 없어요. 위치 서비스가 켜져 있는지 확인해 주세요'))
       },
-      // 시/군/구만 쓰므로 정밀한 GPS는 필요 없다 (배터리·시간 절약). 10분 안에 받은 위치가 있으면 그대로 쓴다
-      { enableHighAccuracy: false, timeout: WAIT_MS, maximumAge: 10 * 60 * 1000 },
+      // 시/군/구만 쓰므로 정밀한 GPS는 필요 없다 (배터리·시간 절약). 저절로 확인할 때만 10분 안에 받은 위치를 그대로 쓴다
+      { enableHighAccuracy: false, timeout: WAIT_MS, maximumAge: fresh ? 0 : REUSE_POSITION_MS },
     )
   })
 }
@@ -159,15 +167,17 @@ function toRegion(maps: KakaoMaps, lat: number, lng: number): Promise<Region> {
  * 지금 있는 지역을 불러온다. 앱의 권한 안내 창(ui.tsx의 askPermission('location'))에서 '허용'을 누른 뒤에 부른다.
  *   그 '허용'은 다음으로 넘어가겠다는 뜻일 뿐 권한을 주지 않는다 (앱이 그린 창이라서)
  * - 이 함수가 브라우저·폰의 위치 권한 창을 띄운다. 여기서 허용해야 실제로 동의한 것이다
+ * - fresh: true면 위치를 늘 새로 받는다 (사용자가 직접 누른 'in Seoul'·'위치 켜기'·첫 설정의 '내 위치 불러오기').
+ *   false(기본)면 10분 안에 받은 위치를 다시 쓴다 (홈에 들어올 때 저절로 확인)
  * - 결과: Located. region(시/도, 시/군/구)과 날씨용 격자(grid). 위도·경도는 돌려주지 않는다
  * - 실패하면 RegionError를 던진다. 화면에는 message를 그대로 보여 준다 (권한 거절은 denied)
  * - 가짜 데이터 상태이거나 카카오 키가 없어도 위치 권한은 실제로 묻고, 허용하면 MOCK_LOCATED(마포구 이름·격자)를 돌려준다.
  *   이름이 가짜인데 격자만 실제 위치면 '마포구'라고 쓰고 다른 곳 날씨를 보여 주게 되어, 격자도 마포구로 맞춘다.
  *   권한을 건너뛰면 로컬에서 동의 흐름(허용·거절)을 확인할 수 없어서다
  */
-export async function fetchRegion(): Promise<Located> {
+export async function fetchRegion({ fresh = false }: { fresh?: boolean } = {}): Promise<Located> {
   // 위치를 먼저 받는다. SDK를 먼저 불러오면 사용자가 위치를 거절해도 쓸데없이 SDK를 받게 된다
-  const { lat, lng } = await currentPosition()
+  const { lat, lng } = await currentPosition(fresh)
   if (MOCK.region || !KAKAO_JS_KEY) return mock(MOCK_LOCATED, 300)
   return { region: await toRegion(await loadKakao(), lat, lng), grid: toGrid(lat, lng) }
 }
