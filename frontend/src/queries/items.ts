@@ -15,7 +15,9 @@ import { isUnauthorized, queryClient } from './client'
 export const itemKeys = {
   /** 옷장 데이터 전체 (무효화할 때 이 아래를 모두) */
   all: ['items'] as const,
-  /** 필터별 목록 */
+  /** 모든 목록 (필터·정렬과 상관없이). 입은 기록·추천이 바뀌어 정렬 순서가 달라질 때 무효화한다 */
+  lists: ['items', 'list'] as const,
+  /** 필터·정렬별 목록. 정렬도 필터 안에 있어서 정렬마다 캐시가 따로다 */
   list: (filter: ClosetFilter) => ['items', 'list', filter] as const,
   /** 종류별로 나눈 전체 옷장 (캘린더의 '빠뜨린 옷 더하기') */
   byCategory: ['items', 'by-category'] as const,

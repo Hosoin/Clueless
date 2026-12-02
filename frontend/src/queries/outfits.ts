@@ -11,25 +11,32 @@ import { useHomeStore } from '../stores/home'
 import { toast } from '../ui'
 import { calendarKeys } from './calendar'
 import { isUnauthorized, queryClient } from './client'
+import { itemKeys } from './items'
 
-/** 추천 받기 (POST /api/outfits/recommend). 429(오늘 5회 다 씀)면 오늘은 추천 버튼을 막는다 */
+/** 추천 받기 (POST /api/outfits/recommend). 429(오늘 5회 다 씀)면 오늘은 추천 버튼을 막는다.
+ *  추천을 받으면 거기 든 옷의 추천 횟수가 늘어 옷장의 'AI 추천 많은 순'이 바뀌므로 옷장 목록도 다시 받게 한다 */
 export const useRecommend = () => useMutation({
   mutationKey: ['outfits', 'recommend'],
   mutationFn: ({ grid, style }: { grid: RecommendLocation; style: RecommendStyle | null }) => recommendOutfit(grid, style),
-  onSuccess: (rec) => useHomeStore.getState().setServerRec(rec),
+  onSuccess: (rec) => {
+    useHomeStore.getState().setServerRec(rec)
+    void queryClient.invalidateQueries({ queryKey: itemKeys.lists })
+  },
   onError: (e) => {
     if (e instanceof ApiError && e.code === 'DAILY_LIMIT_REACHED') useHomeStore.getState().setRecLimitDay(todayDateKey())
     if (!isUnauthorized(e)) toast(errorText(e))
   },
 })
 
-/** 받은 추천을 오늘 코디로 고른다 (PUT /api/outfits/{requestId}/selection). 서버가 오늘 캘린더를 바꾸므로 캘린더 캐시도 다시 받게 한다 */
+/** 받은 추천을 오늘 코디로 고른다 (PUT /api/outfits/{requestId}/selection). 서버가 오늘 캘린더를 바꾸므로 캘린더 캐시와,
+ *  입은 날로 정렬하는 옷장 목록('오래 안 입은 순'·'최근 입은 순')도 다시 받게 한다 */
 export const useSelectOutfit = () => useMutation({
   mutationKey: ['outfits', 'select'],
   mutationFn: (requestId: string) => selectOutfit(requestId),
   onSuccess: (_, requestId) => {
     useHomeStore.getState().setRecPicked(requestId)
     void queryClient.invalidateQueries({ queryKey: calendarKeys.all })
+    void queryClient.invalidateQueries({ queryKey: itemKeys.lists })
   },
 })
 
