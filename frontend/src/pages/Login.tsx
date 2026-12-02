@@ -1,7 +1,8 @@
 // 로그인: Google은 백엔드 로그인 주소로 이동. 카카오·Apple은 가짜 로그인이라 버튼을 숨겨 둠(주석) (담당: C)
 import { useNavigate } from 'react-router'
 import { GOOGLE_LOGIN_URL } from '../api/auth'
-import { S, beginLoginSetup } from '../store'
+import { useSessionStore } from '../stores/session'
+import { useViewStore } from '../stores/view'
 import { toast } from '../ui'
 
 /** 로그인 화면 */
@@ -17,8 +18,8 @@ export default function Login() {
 
   const login = (via: string) => {
     // 로그인 화면은 replace로 떠나 방문 기록에서 지운다. 쌓아 두면 로그인한 뒤 뒤로가기로 로그인 화면이 다시 나왔다
-    if (beginLoginSetup()) return nav('/onboard', { replace: true }) // 처음이면 추천 방식부터
-    toast(`${via}로 로그인했어요`); nav(S.loginBack, { replace: true })
+    if (useSessionStore.getState().beginLoginSetup()) return nav('/onboard', { replace: true }) // 처음이면 추천 방식부터
+    toast(`${via}로 로그인했어요`); nav(useViewStore.getState().loginBack, { replace: true })
   }
   // 카카오·Apple 버튼을 숨긴 동안 login을 부르는 곳이 없어 '쓰지 않는 변수' 빌드 오류가 난다.
   // 버튼을 다시 살릴 때 함수도 그대로 쓰도록 지우지 않고, 여기서 쓰는 것으로 표시만 해 둔다

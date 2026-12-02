@@ -3,7 +3,7 @@
 //  2. 카카오 지도 JavaScript SDK의 좌표 → 행정구역 변환(Geocoder.coord2RegionCode)으로 '서울특별시 마포구' 같은 이름을 얻는다
 //  3. 같은 위도·경도를 기상청 단기예보 격자(nx, ny)로 바꾼다. 날씨 API(GET /api/weather?nx&ny, api/weather.ts)가 이 격자를 받는다
 //  4. 위도·경도는 이 함수 밖으로 내보내지 않는다. 밖으로 나가는 것은 시/군/구 이름과 격자(5km 칸)뿐이고,
-//     상태(S.region)에는 이름만 남긴다 (정확한 위치는 저장하지 않음). 격자는 날씨와 코디 추천 요청에 쓰려고
+//     상태(세션 저장소의 region)에는 이름만 남긴다 (정확한 위치는 저장하지 않음). 격자는 날씨와 코디 추천 요청에 쓰려고
 //     이 기기(localStorage)에만 남긴다 (locate.tsx의 applyRegion·loadGrid, 12/1)
 // 카카오 키는 JavaScript 키(VITE_KAKAO_JS_KEY)를 쓴다. 브라우저에 보이도록 만든 키이고, 카카오 콘솔에 등록한 사이트 주소에서만 동작해서
 // 공개 저장소·빌드 결과에 보여도 다른 사이트에서는 쓸 수 없다. REST API 키는 어디서나 쓸 수 있어 프론트에 넣지 않는다.
@@ -19,7 +19,7 @@ export type Region = { sido: string; sigungu: string }
 /** 기상청 단기예보 격자 좌표. 한반도를 5km 칸으로 나눈 번호(nx: 1~149, ny: 1~253). 날씨 API에 그대로 보낸다 */
 export type Grid = { nx: number; ny: number }
 
-/** fetchRegion의 결과. region: 화면과 S.region에 쓰는 이름, grid: 날씨를 부를 때만 쓰는 격자 */
+/** fetchRegion의 결과. region: 화면과 세션 저장소의 region에 쓰는 이름, grid: 날씨를 부를 때만 쓰는 격자 */
 export type Located = { region: Region; grid: Grid }
 
 /** 화면에 보여 줄 지역 이름. 시/군/구가 없으면 시/도만 ('세종특별자치시') */

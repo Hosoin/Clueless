@@ -1,36 +1,33 @@
 // 화면 위에 뜨는 것들: 알림(toast), 아래에서 올라오는 창(sheet), 가운데 창(modal)
 // 프로토타입처럼 어디서든 toast('...'), openSheet(() => <내용/>), openModal(() => <내용/>)로 부른다.
-// 이 파일에는 함수만 둔다. 화면에 그리는 컴포넌트(Overlays)는 components/Overlays.tsx에 있다 (컴포넌트와 함수를 한 파일에서 같이 내보내면
+// 상태는 Zustand 저장소(stores/ui.ts의 useUiStore)에 있고, 이 파일에는 여닫는 함수만 둔다.
+// 화면에 그리는 컴포넌트(Overlays)는 components/Overlays.tsx에 있다 (컴포넌트와 함수를 한 파일에서 같이 내보내면
 // 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다, 코드 리뷰 29번)
-import type { ReactNode } from 'react'
-import { emit, registerModuleReset } from './store'
 import { scrollerOf, viewHeight } from './scrollMode'
-
-/** 창 안에 그릴 내용을 돌려주는 함수. 창이 다시 그려질 때마다 불려서 최신 상태(S)를 보여 준다 */
-type Render = () => ReactNode
-/** 지금 떠 있는 알림·창 상태. 그리는 일은 components/Overlays.tsx가 이 값을 읽어서 한다 */
-export const O = {
-  toast: '', toastOn: false, toastH: 0 as ReturnType<typeof setTimeout> | 0,
-  sheet: null as Render | null, sheetTall: false,
-  modal: null as Render | null, modalCls: '',
-}
+import { resetUiStore, useUiStore } from './stores/ui'
+import type { Render } from './stores/ui'
 
 /** 아래쪽에 알림 글을 2.4초 동안 띄운다. 띄우는 중에 또 부르면 새 글로 바꾸고 시간을 처음부터 다시 잰다 */
 export function toast(msg: string) {
-  O.toast = msg; O.toastOn = true; emit()
-  if (O.toastH) clearTimeout(O.toastH)
-  O.toastH = setTimeout(() => { O.toastOn = false; emit() }, 2400)
+  const { toastTimer } = useUiStore.getState()
+  if (toastTimer) clearTimeout(toastTimer)
+  const timer = setTimeout(() => useUiStore.setState({ toastOn: false, toastTimer: 0 }), 2400)
+  useUiStore.setState({ toast: msg, toastOn: true, toastTimer: timer })
 }
-/** 아래에서 올라오는 창을 연다. tall이면 더 높게. 뒤로가기로 닫을 수 있게 방문 기록에 한 칸을 쌓는다 */
-export function openSheet(r: Render, tall = false) { O.sheet = r; O.sheetTall = tall; pushOverlay(); emit() }
+/** 아래에서 올라오는 창을 연다. tall이면 더 높게. 뒤로가기로 닫을 수 있게 방문 기록에 한 칸을 쌓는다.
+ *  r은 컴포넌트로 그려지므로 안에서 훅을 써도 된다 (stores/ui.ts의 Render) */
+export function openSheet(r: Render, tall = false) { pushOverlay(); useUiStore.setState({ sheet: r, sheetTall: tall }) }
 /** 가운데 창을 연다. cls는 창에 더할 클래스 (예: 옷 크게 보기는 'lb'). 이미 열린 가운데 창이 있으면 내용을 바꾼다 */
-export function openModal(r: Render, cls = '') { O.modal = r; O.modalCls = cls; pushOverlay(); emit() }
+export function openModal(r: Render, cls = '') { pushOverlay(); useUiStore.setState({ modal: r, modalCls: cls }) }
 /** 가운데 창만 닫는다. 아래 창이 남아 있으면 쌓아 둔 방문 기록 칸은 그대로 둔다 */
-export function closeModal() { O.modal = null; if (!anyOpen()) popOverlay(); emit() }
+export function closeModal() { useUiStore.setState({ modal: null }); if (!anyOpen()) popOverlay() }
 /** 아래 창과 가운데 창을 모두 닫는다 */
-export function closeAll() { O.sheet = null; O.modal = null; popOverlay(); emit() }
+export function closeAll() { useUiStore.setState({ sheet: null, modal: null }); popOverlay() }
 /** 아래 창이나 가운데 창이 하나라도 열려 있는지 */
-export const anyOpen = () => !!(O.sheet || O.modal)
+export const anyOpen = () => { const { sheet, modal } = useUiStore.getState(); return !!(sheet || modal) }
+/** 이 내용(r)의 가운데 창이 아직 열려 있는지. 서버 응답을 기다리는 사이 사용자가 창을 닫았거나 다른 창으로 바꿨으면 false.
+ *  응답이 늦게 왔을 때 닫힌 창을 다시 열지 않으려고 쓴다 (lightbox.tsx, closetBulk.tsx) */
+export const isModalOpen = (r: Render) => useUiStore.getState().modal === r
 
 /* ---------- 뒤로가기로 창 닫기 ----------
    폰에서 창(아래 창·가운데 창)을 연 채로 뒤로가기를 하면, 창만 닫히지 않고 보던 화면까지 이전 화면으로 넘어갔다.
@@ -67,7 +64,7 @@ function popOverlay() {
 export function handleOverlayPopState() {
   if (!inHist || pending) return // 창이 없거나, popOverlay가 스스로 칸을 뺀 경우는 무시
   inHist = false
-  O.sheet = null; O.modal = null; emit()
+  useUiStore.setState({ sheet: null, modal: null })
 }
 
 /** 화면만 스크롤해서 el을 가운데로 (폰 틀 자체는 움직이지 않게).
@@ -121,14 +118,13 @@ export function slideToEnd(el: HTMLElement | null) {
    앱이 먼저 이유(시/군/구만 씀)를 알리고, '허용'을 누르면 그 창으로 넘어간다. 거기서 거절하면 fetchRegion이 denied 오류를 준다.
    Capacitor 앱으로 만들 때는 @capacitor/camera의 requestPermissions()로 바꾸면 폰 자체 권한 창이 뜬다 */
 const granted = new Set<string>() // 이번에 앱을 켠 동안 안내 창에서 '허용'을 누른 권한 (새로고침하면 다시 묻는다). 실제 권한 허용 여부가 아니다
+/** 로그아웃할 때 알림·창과 방문 기록 칸, 허용한 권한 기록을 처음 상태로 (actions.ts의 clearMe가 부른다).
+ *  inHist·pending·granted는 화면에 그리지 않는 값이라 저장소가 아니라 이 파일에 둔다 */
 export function resetUiState() {
-  if (O.toastH) clearTimeout(O.toastH)
   if (pending) clearTimeout(pending)
-  O.toast = ''; O.toastOn = false; O.toastH = 0
-  O.sheet = null; O.sheetTall = false; O.modal = null; O.modalCls = ''
+  resetUiStore()
   inHist = false; pending = 0; granted.clear()
 }
-registerModuleReset(resetUiState)
 /** 권한마다 창 제목, 기본 설명, '허용 안 함'을 눌렀을 때 알림 */
 const PERM = {
   photos: { title: '사진과 파일에 접근하려고 해요', why: '옷 사진을 올리려면 사진 보관함과 파일에 접근해야 해요. 고른 사진만 올라가요.', deny: '접근을 허용해야 사진을 올릴 수 있어요' },

@@ -1,0 +1,87 @@
+// 옷장(서버 옷) 데이터를 TanStack Query로 읽고 바꾸는 훅. 요청 함수는 api/items.ts 것을 그대로 쓴다.
+// 쿼리 키(캐시 이름)는 itemKeys로만 만든다. 이름이 같으면 같은 데이터라서, 여러 화면이 같은 키로 부르면 요청은 한 번만 간다.
+// 옷을 바꾼 뒤(삭제·이름·메모·추천 제외·새로 넣기)에는 invalidateItems로 관련 캐시를 '오래됨'으로 표시해 다시 받게 한다.
+// 무효화는 기다리지 않는다(void): 기다리면 다시 받기가 끝날 때까지 '저장했어요' 알림과 창 닫기가 늦어진다
+// 다시 받는 동안에는 전에 받은 목록을 그대로 보여 주다가 새 목록이 오면 바꿔 끼운다 (목록이 '불러오는 중'으로 줄어들어 스크롤이 튀지 않음)
+import { useMutation, useMutationState, useQuery } from '@tanstack/react-query'
+import { ApiError, errorText } from '../api/error'
+import * as itemsApi from '../api/items'
+import type { ClosetEdit, ClosetFilter, ClosetListItem } from '../api/items'
+import { CATS } from '../data/seed'
+import { calendarKeys, savedOutfitKeys } from './calendar'
+import { closeAll, toast } from '../ui'
+import { isUnauthorized, queryClient } from './client'
+
+export const itemKeys = {
+  /** 옷장 데이터 전체 (무효화할 때 이 아래를 모두) */
+  all: ['items'] as const,
+  /** 필터별 목록 */
+  list: (filter: ClosetFilter) => ['items', 'list', filter] as const,
+  /** 종류별로 나눈 전체 옷장 (캘린더의 '빠뜨린 옷 더하기') */
+  byCategory: ['items', 'by-category'] as const,
+  /** 옷 한 벌의 상세 */
+  detail: (id: string) => ['items', 'detail', id] as const,
+}
+
+/** 옷이 바뀐 뒤: 옷장 목록·상세와, 옷 이름·사진이 함께 보이는 캘린더·저장한 코디를 다시 받게 한다 */
+export const invalidateItems = () => Promise.all([
+  queryClient.invalidateQueries({ queryKey: itemKeys.all }),
+  queryClient.invalidateQueries({ queryKey: calendarKeys.all }),
+  queryClient.invalidateQueries({ queryKey: savedOutfitKeys.all }),
+])
+
+/** 추천 제외를 바꾼 뒤 알림 문구. 앱 안 옷(가짜 옷장)과 서버 옷(상세 창, 옷장의 '다시 추천받기')이 같은 문구를 쓴다 */
+export const EXCLUDE_TOAST = {
+  excluded: '이 옷은 추천에 넣지 않을게요. 옷장의 추천 제외에서 되돌릴 수 있어요',
+  included: '다시 추천에 넣을게요',
+}
+
+/** 서버 옷을 바꾸는 요청(수정·추천 제외·삭제)이 실패했을 때. 이미 없는 옷(404)이면 창을 닫는다 (캐시는 요청 훅이 무효화해 목록에서 빠진다).
+ *  로그인이 풀린 401은 queries/client.ts가 맡으므로 알리지 않는다. 그 밖의 실패는 창을 그대로 두고 알림만 띄워 다시 누를 수 있게 한다 */
+export function itemChangeFailed(e: unknown) {
+  if (isUnauthorized(e)) return
+  if (e instanceof ApiError && e.status === 404) { closeAll(); toast('이미 없는 옷이에요'); return }
+  toast(errorText(e))
+}
+
+/** 옷장 목록 (GET /api/closet/items). 실패하면 error에 ApiError가 든다. 로그인이 풀린 401은 queries/client.ts가 로그인 화면으로 보낸다 */
+export const useItems = (filter: ClosetFilter) => useQuery({ queryKey: itemKeys.list(filter), queryFn: () => itemsApi.getItems(filter) })
+
+/** 종류별 전체 옷장. 옷장 목록에는 종류가 없어서 종류마다 따로 부른다. enabled가 false면 부르지 않는다 */
+export const useItemsByCategory = (enabled = true) => useQuery({
+  queryKey: itemKeys.byCategory,
+  queryFn: () => Promise.all(CATS.map(async (c) => [c, (await itemsApi.getItems({ category: c })).items] as [string, ClosetListItem[]])),
+  enabled,
+})
+
+/** 옷 한 벌의 상세를 받는다 (GET /api/closet/items/{id}). 창을 여는 함수(lightbox.tsx)에서 부르려고 훅이 아니라 Promise로 돌려준다.
+ *  누를 때마다 새로 받는다(staleTime 0): 다른 기기에서 바꾼 값까지 보여 주려고 */
+export const fetchItem = (id: string) => queryClient.fetchQuery({ queryKey: itemKeys.detail(id), queryFn: () => itemsApi.getItem(id), staleTime: 0 })
+
+/** 옷 이름·메모 수정 (PATCH). 성공·실패 모두 끝나면 관련 캐시를 다시 받게 한다 */
+export const useUpdateItem = () => useMutation({
+  mutationKey: ['items', 'update'],
+  mutationFn: ({ id, edit }: { id: string; edit: ClosetEdit }) => itemsApi.updateItem(id, edit),
+  onSettled: () => { void invalidateItems() },
+})
+
+/** 추천 제외 켜고 끄기 (PATCH의 recommend_yn). 바꾸는 중인 옷을 usePendingExcludes로 알 수 있게 따로 이름(mutationKey)을 둔다 */
+export const useSetExcluded = () => useMutation({
+  mutationKey: ['items', 'exclude'],
+  mutationFn: ({ id, excluded }: { id: string; excluded: boolean }) => itemsApi.updateItem(id, { excluded }),
+  onSettled: () => { void invalidateItems() },
+})
+
+/** 지금 추천 제외를 바꾸는 중인 옷 id들. 옷장의 '다시 추천받기'와 상세 창 버튼이 같은 옷에 두 번 보내지 않게 막는 데 쓴다.
+ *  어느 화면에서 보냈든 캐시 전체의 진행 중인 요청을 보므로, 탭을 옮겼다 와도 맞다 */
+export const usePendingExcludes = () => new Set(useMutationState({
+  filters: { mutationKey: ['items', 'exclude'], status: 'pending' },
+  select: (m) => (m.state.variables as { id: string } | undefined)?.id ?? '',
+}))
+
+/** 옷 한 벌 삭제 (DELETE) */
+export const useDeleteItem = () => useMutation({
+  mutationKey: ['items', 'delete'],
+  mutationFn: (id: string) => itemsApi.deleteItem(id),
+  onSettled: () => { void invalidateItems() },
+})

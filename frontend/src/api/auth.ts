@@ -33,8 +33,8 @@ export const GOOGLE_LOGIN_URL = `${import.meta.env.VITE_CLOSET_LOGIN_URL || CLOS
    (예전에는 Google 버튼을 누를 때 sessionStorage에 표시를 남겨 매번 첫 설정으로 보냈는데, 그러면 기존 회원도 첫 설정이 떴다) */
 
 /** 서버(Google) 로그인 세션이 있는지. /me가 200이면 true, 401이거나 로그아웃하면 false.
- *  카카오·Apple 가짜 로그인은 S.loggedIn만 true이고 이 값은 false라서, 로그아웃할 때 서버에 요청하지 않는다.
- *  S의 구조를 바꾸지 않으려고 이 파일 안에만 둔다 */
+ *  카카오·Apple 가짜 로그인은 세션 저장소(stores/session.ts)의 loggedIn만 true이고 이 값은 false라서, 로그아웃할 때 서버에 요청하지 않는다.
+ *  서버 세션 여부는 요청 함수만 알면 되어서 이 파일 안에만 둔다 */
 let serverSession = false
 
 /** 로그인했는지 서버에 물어본다. 로그인했으면 사용자 정보, 아니면(401) null.

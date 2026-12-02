@@ -1,10 +1,11 @@
 // 화면 위에 뜨는 것들을 그리는 자리: 알림(toast), 바깥 어둡게(scrim), 아래 창(sheet), 가운데 창(modal).
-// 상태와 여닫는 함수(toast, openSheet, openModal, closeAll …)는 ui.tsx에 있고, 이 컴포넌트는 그 상태(O)를 읽어서 그리기만 한다.
+// 상태는 stores/ui.ts(useUiStore), 여닫는 함수(toast, openSheet, openModal, closeAll …)는 ui.tsx에 있고, 이 컴포넌트는 그 상태를 읽어서 그리기만 한다.
+// 창 내용은 <Sheet />·<Modal />처럼 컴포넌트로 그린다. 그래서 창 안에서도 훅(useQuery, 저장소 훅 등)을 쓸 수 있다.
 // Layout.tsx가 폰 틀 안에 한 번 둔다.
 // 창이 열려 있는 동안에는 키보드 포커스를 창 안에 두고, 뒤 화면은 누르거나 Tab으로 갈 수 없게 한다 (접근성, 코드 리뷰 34번).
 import { useEffect, useRef } from 'react'
-import { useApp } from '../store'
-import { O, closeAll, handleOverlayPopState } from '../ui'
+import { useUiStore } from '../stores/ui'
+import { closeAll, handleOverlayPopState } from '../ui'
 
 /** 창이 아닌 것(알림·바깥 어둡게·창)을 고르는 선택자. 폰 틀(#app)의 나머지 자식은 뒤 화면이다 */
 const OVERLAY = '.toast, .scrim, .sheet, .modal'
@@ -13,12 +14,13 @@ const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabi
 
 /** 알림·창 자리. 창이 열려 있으면 바깥을 어둡게 하고, 바깥을 누르면 모두 닫는다 */
 export function Overlays() {
-  useApp()
-  const open = !!(O.sheet || O.modal)
+  // 저장소의 값을 모두 그리므로 통째로 읽는다 (값이 하나라도 바뀌면 다시 그린다)
+  const { toast, toastOn, sheet: Sheet, sheetTall, modal: Modal, modalCls } = useUiStore()
+  const open = !!(Sheet || Modal)
   const sheetRef = useRef<HTMLDivElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
   const before = useRef<HTMLElement | null>(null) // 창을 열기 전에 포커스가 있던 곳 (닫으면 돌려준다)
-  const top = O.modal ? 'modal' : O.sheet ? 'sheet' : null // 맨 위에 보이는 창
+  const top = Modal ? 'modal' : Sheet ? 'sheet' : null // 맨 위에 보이는 창
 
   useEffect(() => {
     window.addEventListener('popstate', handleOverlayPopState)
@@ -65,11 +67,11 @@ export function Overlays() {
 
   return (
     <>
-      <div className={`toast ${O.toastOn ? 'on' : ''}`} role="status">{O.toast}</div>
+      <div className={`toast ${toastOn ? 'on' : ''}`} role="status">{toast}</div>
       <div className={`scrim ${open ? 'on' : ''}`} onClick={closeAll} />
       {/* tabIndex -1: 창 자체에 포커스를 둘 수 있게 (Tab 순서에는 넣지 않음). aria-modal은 열려 있을 때만 */}
-      <div ref={sheetRef} className={`sheet ${O.sheet ? 'on' : ''} ${O.sheetTall ? 'tall' : ''}`} role="dialog" aria-modal={O.sheet ? true : undefined} tabIndex={-1}>{O.sheet?.()}</div>
-      <div ref={modalRef} className={`modal ${O.modal ? 'on' : ''} ${O.modalCls}`} role="dialog" aria-modal={O.modal ? true : undefined} tabIndex={-1}>{O.modal?.()}</div>
+      <div ref={sheetRef} className={`sheet ${Sheet ? 'on' : ''} ${sheetTall ? 'tall' : ''}`} role="dialog" aria-modal={Sheet ? true : undefined} tabIndex={-1}>{Sheet && <Sheet />}</div>
+      <div ref={modalRef} className={`modal ${Modal ? 'on' : ''} ${modalCls}`} role="dialog" aria-modal={Modal ? true : undefined} tabIndex={-1}>{Modal && <Modal />}</div>
     </>
   )
 }

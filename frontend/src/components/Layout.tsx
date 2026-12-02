@@ -7,7 +7,11 @@ import { fetchMe } from '../api/auth'
 import { errorText } from '../api/error'
 import { regionLabel } from '../api/region'
 import { locateNow } from '../locate'
-import { S, acceptServerSession, emit, resetTab, rollDay, setLoginBack, useApp } from '../store'
+import { resetTab, rollDay } from '../actions'
+import { useWeather } from '../queries/weather'
+import { useClockStore } from '../stores/clock'
+import { useSessionStore } from '../stores/session'
+import { useViewStore } from '../stores/view'
 import { closeAll, toast } from '../ui'
 import { Overlays } from './Overlays'
 import { setNav } from '../nav'
@@ -23,16 +27,16 @@ const TABS = [
   { to: '/my', label: 'MY', icon: 'my' },
 ] as const
 
-/** 어떤 탭에 불이 들어올지: 글 보기는 들어온 탭, 설정·회원 탈퇴는 MY, 옷 등록은 옷장 */
-function tabOf(path: string) {
-  if (path.startsWith('/post')) return S.postFrom
+/** 어떤 탭에 불이 들어올지: 글 보기는 들어온 탭(postFrom), 설정·회원 탈퇴는 MY, 옷 등록은 옷장 */
+function tabOf(path: string, postFrom: string) {
+  if (path.startsWith('/post')) return postFrom
   if (path === '/settings' || path === '/withdraw') return '/my'
   if (path === '/upload') return '/closet'
   return path
 }
 
 /** 위쪽 날짜 (예: 11. 26 THU). 앱을 켜 둔 채 자정이 지나도 바뀌게, 앱이 켜질 때 한 번이 아니라 그릴 때마다 계산한다.
- *  날짜가 바뀌면 store.ts의 rollDay()가 emit()을 불러 다시 그려진다 */
+ *  날짜가 바뀌면 actions.ts의 rollDay()가 오늘 날짜(stores/clock.ts)를 바꾸고, Layout이 그 값을 읽고 있어서 다시 그려진다 */
 const todayLabel = () => { const d = new Date(); return `${d.getMonth() + 1}. ${d.getDate()} ${['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][d.getDay()]}` }
 
 /** 폰 틀 + 위쪽 워드마크 + 화면 + 하단 탭 */
@@ -42,7 +46,10 @@ const todayLabel = () => { const d = new Date(); return `${d.getMonth() + 1}. ${
 const SkyLabel = ({ sky }: { sky: string }) => sky === '맑음' ? <SunIc /> : sky.includes('비') ? <RainIc /> : <>, {sky}</>
 
 export function Layout() {
-  useApp()
+  useClockStore((s) => s.today) // 날짜가 바뀌면 위쪽 날짜를 다시 그리려고 읽는다
+  const postFrom = useViewStore((s) => s.postFrom)
+  const region = useSessionStore((s) => s.region)
+  const weather = useWeather()
   const { pathname } = useLocation()
   const nav = useNavigate()
   // 창 안의 버튼처럼 컴포넌트 밖에서 쓰는 go()에 화면 이동 함수를 넘긴다. 그리는 중이 아니라 그린 뒤에 넘긴다 (코드 리뷰 23번).
@@ -55,9 +62,9 @@ export function Layout() {
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
   }, [])
   const loginOn = pathname === '/login' || pathname === '/onboard'
-  const tab = tabOf(pathname)
+  const tab = tabOf(pathname, postFrom)
   /** 하단 탭 누르기: 지금 어디에 있든 그 탭의 기본 화면으로 간다 (12/1).
-   *  새로고침하지 않고, 열린 창을 닫고(closeAll) 그 탭의 보기 상태만 처음 값으로 돌린 뒤(store.ts resetTab) 탭 주소로 옮긴다.
+   *  새로고침하지 않고, 열린 창을 닫고(closeAll) 그 탭의 보기 상태만 처음 값으로 돌린 뒤(actions.ts resetTab) 탭 주소로 옮긴다.
    *  예: 홈의 아바타 보기에서 [홈] → 코디 추천 화면, 설정에서 [MY] → MY의 내 게시물.
    *  옷·코디·기록 데이터와 홈에서 맞춰 둔 코디는 그대로다. 같은 화면이면 맨 위로 올린다 */
   const goTab = (to: string) => {
@@ -75,7 +82,7 @@ export function Layout() {
   useEffect(() => { // 앱을 처음 열면 서버에 로그인했는지 물어보고(GET /api/auth/me) 그 결과로 어디로 갈지 정한다
     if (started.current) return
     started.current = true
-    const goLogin = () => { if (pathname !== '/login') { setLoginBack('/'); nav('/login', { replace: true }) } }
+    const goLogin = () => { if (pathname !== '/login') { useViewStore.getState().setLoginBack('/'); nav('/login', { replace: true }) } }
     fetchMe().then((me) => {
       if (!me) return goLogin() // 401: 로그인 안 됨 → 로그인 화면
       // 서버의 닉네임을 쓴다. 닉네임이 없으면(null) Google 이름, 그것도 없으면 빈칸으로 둔다.
@@ -86,7 +93,7 @@ export function Layout() {
       // 첫 가입 때 첫 설정을 저장하지 않고 나간 계정은 다음 로그인에 #/로 와 첫 설정을 다시 못 했다 (api/auth.ts 주석).
       // 첫 설정을 마치면 스타일을 서버에 저장하므로(Onboard.tsx), 스타일이 있으면 첫 설정을 마친 계정이다
       const needsOnboarding = me.preferredStyles.length === 0
-      acceptServerSession(nick, me.preferredStyles)
+      useSessionStore.getState().acceptServerSession(nick, me.preferredStyles)
       // 첫 설정 전이면 어느 주소로 열렸든 첫 설정으로 보낸다 (옷장 등에서 새로고침해도 첫 설정을 마쳐야 앱을 쓴다)
       if (needsOnboarding) { if (pathname !== '/onboard') nav('/onboard', { replace: true }) }
       // 첫 설정을 마친 계정이 로그인 화면·첫 설정 주소로 열렸으면 홈으로. 그 밖의 화면(옷장 등)에서 새로고침한 경우는 그대로 둔다
@@ -96,7 +103,7 @@ export function Layout() {
       // 다만 '로그인 안 됨(401)'과 달리 서버 문제라서, 왜 로그인 화면이 떴는지 알 수 있게 알림을 띄운다 (API_CONVENTION 3장)
       goLogin(); toast(errorText(e))
     })
-      .finally(() => { setReady(true); emit() })
+      .finally(() => setReady(true))
   }, [nav, pathname])
   // 화면을 옮기면 창을 닫고 탭을 다시 보이고 맨 위로. 페이지 전체가 스크롤되는 기기(모바일 브라우저, scrollMode.ts)는 문서도 맨 위로 올린다
   useEffect(() => { closeAll(); setNavHide(false); lastY.current = 0; if (phone.current) phone.current.scrollTop = 0; if (isWinScroll()) window.scrollTo(0, 0) }, [pathname])
@@ -143,13 +150,13 @@ export function Layout() {
     <div className={`phone ${loginOn ? 'login-on' : ''}`} id="app" ref={phone}
       onScroll={(e) => { if (e.currentTarget.scrollTop) e.currentTarget.scrollTop = 0 }}
       >{/* 폰 틀(#app)은 절대 움직이지 않게 */}
-      {/* 위쪽 날씨 칸: 지역(S.region)을 알면 그 시/군/구의 오늘 날씨(S.weather)를 보여 주고(하늘 상태는 맑음·비만 그림, SkyLabel. 지역 이름은 화면 읽기용으로만),
+      {/* 위쪽 날씨 칸: 지역(세션 저장소의 region)을 알면 그 시/군/구의 오늘 날씨(useWeather, 서버 캐시)를 보여 주고(하늘 상태는 맑음·비만 그림, SkyLabel. 지역 이름은 화면 읽기용으로만),
           모르면(권한 거절·아직 안 불러옴) '위치 켜기'를 보여 준다. 누르면 위치 권한을 다시 묻는다 (locate.tsx) */}
       {!loginOn && (
         <div className="top">
           <span className="d">{todayLabel()}</span><p className="logo">Clueless</p>
-          {S.region
-            ? <span className="w" aria-label={`${regionLabel(S.region)} 날씨, 최저 ${S.weather.low}도 최고 ${S.weather.high}도, ${S.weather.sky}`}>{S.weather.low}°/{S.weather.high}°<SkyLabel sky={S.weather.sky} /></span>
+          {region
+            ? <span className="w" aria-label={`${regionLabel(region)} 날씨, 최저 ${weather.low}도 최고 ${weather.high}도, ${weather.sky}`}>{weather.low}°/{weather.high}°<SkyLabel sky={weather.sky} /></span>
             : <button className="w wloc" onClick={() => { void locateNow() }}>위치 켜기</button>}
         </div>
       )}

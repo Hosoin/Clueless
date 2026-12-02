@@ -18,7 +18,10 @@ export default defineConfig(({ mode }) => {
       allowedHosts: ['.trycloudflare.com'],
       // 개발 서버가 /api 요청을 백엔드로 대신 전달한다. 브라우저에게는 같은 출처(localhost:5173)로 보여서
       // 백엔드에 CORS 설정이 없어도 로그인 쿠키가 같이 가고, https로 연 폰 화면에서 http 백엔드를 불러도 막히지 않는다.
-      proxy: { '/api': env.API_PROXY_TARGET || 'http://localhost:8081' },
+      proxy: { 
+        '/api/outfits': env.RECOMMENDATION_PROXY_TARGET || 'http://localhost:8082',
+        '/api': env.API_PROXY_TARGET || 'http://localhost:8081', 
+      },
     },
   }
 })
