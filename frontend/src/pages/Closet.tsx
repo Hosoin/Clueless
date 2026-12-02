@@ -11,7 +11,7 @@
 // - '추천 제외' 탭의 [다시 추천받기]는 상세를 열지 않고 바로 서버에 저장한다 (useSetExcluded). 저장하면 목록을 다시 받는다
 // - '선택'을 누르면 여러 벌을 골라 한꺼번에 삭제할 수 있다 (closetBulk.tsx). 고르는 동안 카드를 누르면 상세 대신 선택이 바뀌고,
 //   화면 아래(하단 탭 바로 위)에 [삭제] 버튼이 붙는다
-// - 아바타 성별(avatarGender.ts)이 남자면 종류 칩에서 '원피스'를 뺀다 (12/1 요청, isHiddenForGender). 옷 데이터는 그대로라 원피스가 있으면 '전체'에는 보인다
+// - 사용자 성별(gender.ts)이 남자면 종류 칩에서 '원피스'를 뺀다 (12/1 요청, isHiddenForGender). 옷 데이터는 그대로라 원피스가 있으면 '전체'에는 보인다
 import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
@@ -25,7 +25,7 @@ import type { Category } from '../data/types'
 import { EXCLUDE_TOAST, itemChangeFailed, usePendingExcludes, useItems, useSetExcluded } from '../queries/items'
 
 import { useViewStore } from '../stores/view'
-import { isHiddenForGender } from '../avatarGender'
+import { isHiddenForGender } from '../gender'
 import { toast } from '../ui'
 
 /**

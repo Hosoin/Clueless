@@ -287,7 +287,7 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
 | --- | --- | --- |
 | `/oauth2/authorization/google` | GET | Google 로그인 시작. 브라우저가 이 주소로 이동하면 BE가 Google 로그인 화면으로 보냅니다 (302) |
 | `/api/auth/me` | GET | 로그인한 사용자 정보. 200이면 `{ id, userName, nickName, email, preferredStyles }`(`id`는 문자열, `preferredStyles`는 고른 스타일 배열이고 안 골랐으면 `[]`), 로그인 안 됐으면 401. 200 응답의 **헤더에 CSRF 토큰**(헤더 이름과 값)이 같이 옵니다 |
-| `/api/auth/me` | PATCH | 내 정보 부분 수정. `{ nickName?, preferredStyles? }`(닉네임 2~12자, 스타일은 미니멀·캐주얼·클래식·페미닌·스트리트·스포티 중 0~3개). CSRF 토큰 필요. 204 (본문 없음), 값이 규칙에 안 맞으면 400. 첫 설정의 '시작하기'에서 씁니다(`api/auth.ts`의 `updateProfile`) |
+| `/api/auth/me` | PATCH | 내 정보 부분 수정. `{ sex, nickName?, preferredStyles? }`. **`sex`(`MALE`·`FEMALE`, 대문자)는 모든 요청에 필수**(12/1 BE 변경, `f1eeb22`)이고, 빠지거나 틀리면 400이며 함께 보낸 닉네임·스타일도 저장되지 않습니다. 닉네임 2~12자, 스타일은 미니멀·캐주얼·클래식·페미닌·스트리트·스포티 중 0~3개. CSRF 토큰 필요. 204 (본문 없음). GET은 `sex`를 돌려주지 않아서, 프론트는 이 기기에 고른 사용자 성별(`gender.ts`, localStorage `clueless.gender`)을 보내고 없으면 먼저 고르게 합니다. 부르는 곳: 첫 설정 '시작하기', 설정의 좋아하는 스타일 저장·성별 바꾸기, 홈의 성별 묻는 창(`api/auth.ts`의 `updateProfile`, `gender.ts`의 `changeGender`) |
 | `/api/auth/logout` | POST | 로그아웃. 204 (본문 없음) |
 | `/test` | GET | 로그인 없이 부를 수 있는 유일한 경로 |
 
@@ -307,7 +307,7 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
        │         └─ [로그인 없이 둘러보기] → 게스트 (정책 미확정)
        └─ 200 → 세션 저장소(useSessionStore)에 사용자 정보 저장, loggedIn = true, CSRF 토큰 보관
             ├─ preferredStyles가 비었음 (첫 설정 전) → 어느 주소로 열렸든 첫 설정(#/onboard)
-            │     → [시작하기] PATCH /api/auth/me 로 닉네임·스타일 저장 → 성공하면 홈, 실패하면 첫 설정에 머물고 이유 표시
+            │     → [시작하기] PATCH /api/auth/me 로 성별·닉네임·스타일 저장 → 성공하면 홈, 실패하면 첫 설정에 머물고 이유 표시
             └─ preferredStyles가 있음 (첫 설정 마침) → 로그인 화면·첫 설정 주소였으면 홈으로, 다른 화면은 그대로
 ```
 
@@ -317,7 +317,7 @@ BE(`closet-service`)가 이미 구현한 방식이 기준입니다. **Google 소
 - 로그인 API(`/me`, 로그아웃)는 **10초**가 지나도 응답이 없으면 끊습니다(`closetFetch`의 `timeoutMs`). 앱을 켤 때 `/me`가 시간 초과·연결 실패·5xx이면 로그인 화면으로 보내되, 401과 달리 [3장](#화면에-보여-주기)의 문구(`'서버에 연결할 수 없어요'`, `'잠시 후 다시 시도해 주세요'`)를 `toast`로 띄웁니다(`api/error.ts`의 `errorText`).
 - Google 로그인 시작 주소는 API 주소와 따로 정합니다(`VITE_CLOSET_LOGIN_URL`, [1장](#환경-변수-키)). API는 같은 출처의 `/api` 프록시로 부르더라도, 로그인은 브라우저가 백엔드 주소로 직접 이동해야 하기 때문입니다. Google이 돌려주는 콜백(`/login/oauth2/code/google`)은 BE가 처리하고, 프론트는 code·state를 다루지 않습니다.
 - `/me`의 응답이 오기 전에는 로그인 화면이나 홈을 그리지 않고 로딩 화면을 보여 줍니다. (`Layout.tsx`가 처음에 무조건 `/login`으로 보내던 부분은 이 흐름으로 바뀌었습니다)
-- 첫 설정을 마쳤는지는 `/me`의 `preferredStyles`로 압니다. 비어 있으면 첫 설정 전이라 `#/`·`#/closet` 등 어느 주소로 열려도 `#/onboard`로 보냅니다. BE가 돌려보낸 주소(`#/onboard`·`#/`)는 '이번에 계정을 만들었는지'만 알려 줘서, 첫 가입 때 저장하지 않고 나간 계정을 놓쳤기 때문입니다. 첫 설정의 '시작하기'는 닉네임·스타일을 `PATCH /api/auth/me`로 먼저 저장하고(`updateProfile`, CSRF 토큰이 없거나 403이면 `/me`로 새로 받아 한 번만 다시 보냄), 성공해야 홈으로 갑니다. 첫 설정은 스타일을 1개 이상 골라야 넘어가므로 저장 뒤에는 `preferredStyles`가 비지 않습니다. 내 지역은 서버에 저장하지 않습니다. 서버 스타일은 세션 저장소의 `pref.styles`에도 넣습니다.
+- 첫 설정을 마쳤는지는 `/me`의 `preferredStyles`로 압니다. 비어 있으면 첫 설정 전이라 `#/`·`#/closet` 등 어느 주소로 열려도 `#/onboard`로 보냅니다. BE가 돌려보낸 주소(`#/onboard`·`#/`)는 '이번에 계정을 만들었는지'만 알려 줘서, 첫 가입 때 저장하지 않고 나간 계정을 놓쳤기 때문입니다. 첫 설정의 '시작하기'는 성별·닉네임·스타일을 `PATCH /api/auth/me`로 먼저 저장하고(`updateProfile`, CSRF 토큰이 없거나 403이면 `/me`로 새로 받아 한 번만 다시 보냄), 성공해야 홈으로 갑니다. 첫 설정은 스타일을 1개 이상 골라야 넘어가므로 저장 뒤에는 `preferredStyles`가 비지 않습니다. 내 지역은 서버에 저장하지 않습니다. 서버 스타일은 세션 저장소의 `pref.styles`에도 넣습니다.
 
 ### 요청에 붙는 것 (`client.ts`)
 

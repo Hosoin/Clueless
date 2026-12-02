@@ -1,12 +1,14 @@
-// 첫 로그인 설정: 좋아하는 스타일 → 아바타 성별 → 내 지역 → 닉네임 (담당: C)
-// - 아바타 성별(12/1 추가): 여자·남자 중 하나를 골라야 다음으로 넘어간다(기본값 없음). 누르는 즉시 이 기기에 저장한다(avatarGender.ts).
-//   서버에는 보내지 않는다. 남자 아바타는 아직 준비 중이지만 고를 수는 있다
+// 첫 로그인 설정: 좋아하는 스타일 → 성별 → 내 지역 → 닉네임 (담당: C)
+// - 성별(12/1 추가): 사용자의 성별이다. 여자·남자 중 하나를 골라야 다음으로 넘어간다(기본값 없음). 누르는 즉시 이 기기에 저장한다(gender.ts).
+//   홈의 아바타 보기도 이 값을 쓴다. 처음에는 '아바타 성별'로 불렀지만 서버에 회원 성별(sex)로 저장하게 되어 12/2에 문구와 코드 이름(gender.ts)을 '성별'로 바꿨다.
+//   서버에는 마지막 '시작하기'에서 닉네임·스타일과 함께 보낸다(sex, 12/2). 남자 아바타는 아직 준비 중이지만 고를 수는 있다
 // - 추천 방식(유행대로·취향대로) 단계는 잠시 숨김 (11/27). 방식은 기본값(세션 저장소의 pref.mode)을 그대로 쓴다.
 //   다시 보이게 하려면 아래 steps와 step을 예전 줄로 되돌리고 'mode' 화면 주석을 푼다
 // - 내 지역: '내 위치 불러오기'를 누르면 앱의 권한 안내 창 → 브라우저 위치 권한 창 → 시/군/구 이름(api/region.ts) 순서로 진행한다.
 //   실제 위치 동의는 두 번째인 브라우저·폰 권한 창에서 받는다. 첫 번째 앱 안내 창의 '허용'은 이유를 읽고 넘어가는 버튼일 뿐이다.
 //   불러온 지역은 바로 세션 저장소(stores/session.ts)의 region에 넣고 그 지역 날씨도 불러온다 (locate.tsx의 applyRegion). 거절하거나 불러오지 못해도 '건너뛰기'로 넘어갈 수 있다 (꼭 필요한 값이 아니라서)
-// - '시작하기'를 누르면 닉네임·좋아하는 스타일을 서버에 저장한다(api/auth.ts의 updateProfile). 앱은 서버의 스타일이 비었으면
+// - '시작하기'를 누르면 성별·닉네임·좋아하는 스타일을 서버에 저장한다(api/auth.ts의 updateProfile). 서버는 성별(sex)이 빠지면
+//   400으로 거절하고 닉네임·스타일도 저장하지 않는다(12/2 BE 변경). 앱은 서버의 스타일이 비었으면
 //   첫 설정을 띄우므로(Layout.tsx), 저장하지 않고 나간 계정은 다음에 앱을 열 때 첫 설정을 다시 한다
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router'
@@ -17,8 +19,8 @@ import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
 // 추천 방식 단계를 숨긴 동안 쓰지 않음: import { MODES } from '../data/seed'
 import { applyRegion, rememberLocationAnswer } from '../locate'
-import { GENDER_LABEL, loadAvatarGender, saveAvatarGender } from '../avatarGender'
-import type { AvatarGender } from '../avatarGender'
+import { GENDER_LABEL, loadGender, saveGender, toServerSex } from '../gender'
+import type { Gender } from '../gender'
 import { useSessionStore } from '../stores/session'
 import { useViewStore } from '../stores/view'
 import { askPermission } from '../ui'
@@ -33,8 +35,8 @@ export default function Onboard() {
   const [regionErr, setRegionErr] = useState('')
   // '시작하기'를 눌러 서버에 저장하는 중인지 (버튼 연타로 저장 요청이 여러 번 가지 않게 막는다)
   const [saving, setSaving] = useState(false)
-  // 아바타 성별 단계에서 고른 값. 이 기기에 이미 골라 둔 값이 있으면 그걸로 시작한다(없으면 null이라 골라야 넘어감)
-  const [gender, setGender] = useState<AvatarGender | null>(loadAvatarGender)
+  // 성별 단계에서 고른 값. 이 기기에 이미 골라 둔 값이 있으면 그걸로 시작한다(없으면 null이라 골라야 넘어감)
+  const [gender, setGender] = useState<Gender | null>(loadGender)
   // 첫 설정 진행 정보가 없으면: 로그인 전이면 로그인 화면, 첫 설정을 이미 마쳤으면(끝낼 때 비움) 홈으로
   if (!ob) return <Navigate to={loggedIn ? '/' : '/login'} replace />
   // 예전: const steps = ob.mode === 'taste' ? (['mode', 'taste', 'nick'] as const) : (['mode', 'nick'] as const)
@@ -63,13 +65,16 @@ export default function Onboard() {
     if (step !== 'nick') return set({ step: steps[i + 1] })
     const v = ob.nick.trim()
     if (v.length < 2) return setErr('닉네임은 2자 이상이에요')
-    // 닉네임·스타일을 서버에 먼저 저장한다(PATCH /api/auth/me). 앱은 다음에 켤 때 서버의 스타일이 비었는지로
+    // 성별 단계에서 골라야 넘어오므로 보통 비어 있지 않다. 다만 단계 진행은 세션 저장소에, 성별은 이 기기 저장소에 따로 있어서
+    // 성별만 지워진 채(사이트 데이터 지우기 등) 닉네임 단계로 돌아올 수 있다. 서버는 성별 없이는 저장하지 않으므로 성별 단계로 돌려보낸다
+    if (!gender) return set({ step: 'gender' })
+    // 성별·닉네임·스타일을 서버에 먼저 저장한다(PATCH /api/auth/me). 앱은 다음에 켤 때 서버의 스타일이 비었는지로
     // 첫 설정을 띄울지 정하므로(Layout.tsx), 저장하지 않고 넘어가면 다음 로그인에 첫 설정이 또 뜬다.
     // 실패하면 첫 설정에 그대로 머물고 이유를 닉네임 칸 아래에 보여 준다. 다시 누르면 다시 저장한다.
     // 서버 로그인이 아니면(가짜 로그인) updateProfile은 아무것도 보내지 않는다. 내 지역은 서버에 저장하지 않는다
     setErr(''); setSaving(true)
     try {
-      await updateProfile({ nickName: v, preferredStyles: ob.styles })
+      await updateProfile({ sex: toServerSex(gender), nickName: v, preferredStyles: ob.styles })
     } catch (e) {
       setSaving(false); return setErr(errorText(e))
     }
@@ -108,12 +113,12 @@ export default function Onboard() {
         )}
         {step === 'gender' && (
           <>
-            <h2>아바타 성별을<br />골라 주세요</h2><p className="sub">홈의 아바타에 코디를 입혀 볼 때 써요</p>
+            <h2>성별을<br />골라 주세요</h2><p className="sub">아바타에 코디를 입혀 볼 때도 써요</p>
             {/* 스타일 고르기와 같은 칸 모양(ob-styles·ob-sty)을 쓴다. 누르면 바로 이 기기에 저장한다 */}
-            <div className="ob-styles" role="radiogroup" aria-label="아바타 성별">
+            <div className="ob-styles" role="radiogroup" aria-label="성별">
               {(['female', 'male'] as const).map((g) => (
-                <button key={g} className={`ob-sty ${gender === g ? 'on' : ''}`} role="radio" aria-checked={gender === g} onClick={() => { setGender(g); saveAvatarGender(g) }}>
-                  <b>{GENDER_LABEL[g]} 아바타</b>{g === 'female' && <span>아바타에 코디를 입혀 봐요</span>}
+                <button key={g} className={`ob-sty ${gender === g ? 'on' : ''}`} role="radio" aria-checked={gender === g} onClick={() => { setGender(g); saveGender(g) }}>
+                  <b>{GENDER_LABEL[g]}</b>
                 </button>
               ))}
             </div>
