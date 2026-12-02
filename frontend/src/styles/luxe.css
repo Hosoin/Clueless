@@ -803,3 +803,12 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 .recguide .sub{margin:0 0 12px;word-break:keep-all}
 /* 돌아가는 줄의 사진이 빈 칸(사진 없는 옷)이어도 폭이 흔들리지 않게 사진 칸 배경을 깐다 */
 .lookcard.spinning .pc .ph{background:var(--ph)}
+/* 홈 코디 보기 (12/2): 받은 추천 코디를 카드 양옆 화살표로 넘긴다. 화살표는 줄마다 비워 둔 양옆 칸(.pstep, 36px) 위에 카드 높이 가운데로 띄운다 */
+.lookcard.recview{position:relative}
+.rec-arrow{position:absolute;top:50%;transform:translateY(-50%);width:36px;height:64px;border:none;background:none;padding:0;display:flex;align-items:center;justify-content:center;color:var(--ink);cursor:pointer}
+.rec-arrow.prev{left:14px}
+.rec-arrow.next{right:14px}
+.rec-arrow svg{width:20px;height:20px}
+.rec-arrow:disabled{opacity:.2;cursor:default}
+/* 초기화면 버튼 두 개(추천받기·받은 코디 보기)가 붙지 않게 */
+.recguide .btn + .btn{margin-top:2px}
