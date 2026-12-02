@@ -62,6 +62,8 @@ class RecommendationQuotaPostgresTest {
         var ds = new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:" + System.getenv("OUTFIT_TEMP_POSTGRES_PORT") + "/be78_fresh", "closet_test", "");
         var sql = JdbcClient.create(ds);
         long owner = user(sql);
+        sql.sql("UPDATE user_info SET sex = 'MALE' WHERE id = ?").param(owner).update();
+        assertThat(new RecommendationRepository(sql).sex(owner)).isEqualTo("MALE");
         long a = sql.sql("INSERT INTO closet_items(user_id,category,color,status) VALUES (?,'원피스','블랙','CONFIRMED') RETURNING id").param(owner).query(Long.class).single();
         long b = sql.sql("INSERT INTO closet_items(user_id,category,color,status) VALUES (?,'원피스','화이트','CONFIRMED') RETURNING id").param(owner).query(Long.class).single();
         var json = new JsonMapper();

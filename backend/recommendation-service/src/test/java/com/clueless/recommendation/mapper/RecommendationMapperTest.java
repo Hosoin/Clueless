@@ -85,6 +85,9 @@ class RecommendationMapperTest {
             assertThatExceptionOfType(ResponseStatusException.class).isThrownBy(() -> mapper.match(json.readTree(bad), List.of(shirt)));
         }
         assertThat(mapper.request(List.of(shirt), null, List.of(), null).get("fill_mockups").asBoolean()).isTrue();
+        // 스타일을 고른 요청에도 프로필 성별을 보내고, 없으면 칸을 뺀다
+        assertThat(mapper.request(List.of(shirt), "페미닌", List.of(), null, "MALE").get("sex").stringValue()).isEqualTo("MALE");
+        assertThat(mapper.request(List.of(shirt), "페미닌", List.of(), null, null).has("sex")).isFalse();
     }
 
     @ParameterizedTest

@@ -32,6 +32,11 @@ public class RecommendationMapper {
     }
 
     public JsonNode request(List<ClosetItem> items, String style, List<String> preferredStyles, JsonNode forecast) {
+        return request(items, style, preferredStyles, forecast, null);
+    }
+
+    /** sex: 프로필 성별(MALE·FEMALE). 목업 채우기에만 쓰임 (MALE이면 스커트·원피스 등 목업 제외), 없으면 보내지 않음. */
+    public JsonNode request(List<ClosetItem> items, String style, List<String> preferredStyles, JsonNode forecast, String sex) {
         var request = mapper.createObjectNode().put("k", CHOICES).put("fill_mockups", true); // 여러 벌 받아 오늘 보여 준 코디는 건너뜀, 옷이 부족하면 기본 옷(목업)으로 채움
         var candidates = request.putArray("items");
         for (var item : items) {
@@ -57,6 +62,9 @@ public class RecommendationMapper {
         }
         if (forecast != null && forecast.isObject()) {
             request.set("forecast", forecast);
+        }
+        if ("MALE".equals(sex) || "FEMALE".equals(sex)) {
+            request.put("sex", sex);
         }
         return request;
     }

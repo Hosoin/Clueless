@@ -43,6 +43,12 @@ public class RecommendationRepository {
                 .param(userId).query(Long.class).optional().isPresent();
     }
 
+    /** 프로필 성별 (MALE·FEMALE, 없으면 null). */
+    public String sex(long userId) {
+        return jdbc.sql("SELECT sex FROM public.user_info WHERE id = ? AND status = 'ACTIVE'")
+                .param(userId).query(String.class).optional().orElse(null);
+    }
+
     public List<String> preferredStyles(long userId) {
         return jdbc.sql("SELECT preferred_styles FROM public.user_info WHERE id = ? AND status = 'ACTIVE'")
                 .param(userId).query((rs, n) -> labels(rs, "preferred_styles")).optional().orElse(List.of());

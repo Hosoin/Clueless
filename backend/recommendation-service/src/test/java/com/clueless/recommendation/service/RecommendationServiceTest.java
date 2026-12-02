@@ -48,6 +48,7 @@ class RecommendationServiceTest {
     @Test
     void finalQuotaCheckAndSaveRunOnlyAfterMlAndChangeRemaining() {
         validMl();
+        when(store.sex(USER)).thenReturn("MALE");
         when(store.usage(USER, DAY)).thenReturn(3, 4);
         when(store.lockEligibleItems(USER, List.of(DRESS.id()))).thenReturn(List.of(DRESS));
         var result = service.recommend(USER, STYLE, () -> null);
@@ -55,7 +56,7 @@ class RecommendationServiceTest {
         assertThat(result.items()).singleElement().satisfies(item -> assertThat(item.id()).isEqualTo("13"));
 
         var callOrder = inOrder(ml, transactions, store);
-        callOrder.verify(ml).recommend(any());
+        callOrder.verify(ml).recommend(argThat(body -> "MALE".equals(body.path("sex").asString(null)) && STYLE.equals(body.path("style").asString(null))));
         callOrder.verify(transactions).getTransaction(any());
         callOrder.verify(store).lockUser(USER);
         callOrder.verify(store).usage(USER, DAY);
