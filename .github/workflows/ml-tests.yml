@@ -26,6 +26,6 @@ jobs:
       - run: uv sync --frozen
       - name: tests
         run: |
-          for t in test_logic test_api test_outfits test_recommend test_eval_team test_trend test_weather; do
+          for t in test_logic test_api test_outfits test_recommend test_eval_team test_trend test_weather test_tidy test_fitting; do
             uv run python -m tests.$t
           done

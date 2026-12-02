@@ -12,26 +12,30 @@ import base64
 import io
 import json
 import logging
+import os
 import secrets
 import threading
 import time
+import urllib.error
+import urllib.request
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
 import numpy as np
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, Form, Header, HTTPException, Request, UploadFile
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ml import blob
+from ml import blob, fitting, tidy
 from ml.garment import PROBE, STYLES, GarmentClassifier, style_scores
 from ml.vocab import to_front, to_internal
 from ml.recommend import Recommender, recommend
 from ml.trend import load_trend
 from ml.weather import get_weather, weather_from, weather_from_backend
-from ml.settings import API_KEY
+from ml.settings import API_KEY, BLOB_DRAFTS_URL
 
 MAX_BYTES = 10 * 1024 * 1024  # 업로드 최대 10MB
 MAX_SIDE = 2048  # 긴 변이 이보다 크면 줄여서 처리 (메모리·속도 보호)
@@ -105,6 +109,7 @@ class ColorName(BaseModel):
     prob: float | None  # 색 모델의 확률 (규칙으로 정했으면 None)
     candidates: list[dict]  # 후보 이름과 확률 (규칙 색은 prob=None)
     needs_review: bool  # true면 색을 사용자에게 고르게 한다
+    hex: str | None = None  # 화면 색 견본 "#RRGGBB": 사진에서 대표색에 가장 가까운 실제 색 (없으면 앱 팔레트 색). closet_items.color_hex에 그대로
 
 
 SLEEVES = ("민소매", "반팔", "7부", "긴팔")
@@ -148,6 +153,7 @@ class GarmentAnalysis(BaseModel):
     print: Print | None = None  # 프린트. meta_json에 보관, 표시 이름·비슷한 옷 구분용
     mask_ratio: float  # 사진에서 옷이 차지하는 비율
     retake: bool  # true면 "다시 찍어 주세요" 안내 (옷이 너무 작거나 배경 제거 실패)
+    retake_reason: Literal["worn", "small", "bg_fail"] | None = None  # worn: 사람이 입고 찍음 → "옷만 펴 놓거나 걸어서 찍어 주세요", small: 옷이 너무 작음, bg_fail: 배경 제거 실패
     needs_review: bool  # true면 카테고리를 사용자에게 고르게 한다
     crop_blob: str | None = None  # 흰 배경 정사각 크롭 WebP의 Blob 경로 "closet-drafts/<id>.webp" (1일 뒤 자동 삭제, 저장 확정 때 백엔드가 확정 컨테이너로 복사)
     crop_png_base64: str | None = None  # Blob 설정이 없을 때만(로컬 개발·테스트) 크롭 PNG를 base64로
@@ -191,7 +197,7 @@ def analyze(image: UploadFile, clf: GarmentClassifier = Depends(get_classifier))
     with _lock:
         result, crop, emb = clf.analyze(img)
     log_event(event="analyze", ms=round((time.perf_counter() - start) * 1000), category=result["category"]["name"],
-              category_prob=result["category"]["prob"], needs_review=result["needs_review"], retake=result["retake"],
+              category_prob=result["category"]["prob"], needs_review=result["needs_review"], retake=result["retake"], retake_reason=result.get("retake_reason"), worn_score=result.get("worn_score"),
               color_review=(result.get("color_name") or {}).get("needs_review"), sleeve_review=(result.get("sleeve") or {}).get("needs_review"))
     buf = io.BytesIO()
     crop_blob = crop_b64 = None
@@ -317,6 +323,159 @@ class RecommendResponse(BaseModel):
     outfits: list[RecommendedOutfit]
     weather: dict | None = None  # 추천에 쓴 날씨 요약 {temp, min, max, feels, pop, wind, rain, snow, sky, source}. 몰랐으면 null (화면 위 날씨 칸에도 쓸 수 있다)
     model_version: str
+
+
+class TidyResult(BaseModel):
+    image_webp_base64: str  # 옷장 화면용 (정사각 1024, 베이지 배경, WebP). 백엔드가 closet-images/tidy/…webp에 저장
+    avatar_png_base64: str  # 아바타용 투명 PNG (정사각 1024, 종류별 기준 위치). 백엔드가 closet-images/avatar/…png에 저장
+    passed: bool  # 같은 옷·같은 색인지 (유사도 0.75 이상 + 색 차이 25 이하). false면 백엔드는 크롭을 그대로 쓴다
+    similarity: float  # 원본 크롭과 결과의 FashionCLIP 유사도 (배경 제거 후)
+    color_shift: float  # 원본 크롭과 결과의 옷 색 차이 (Lab ΔE, 정상 10 이하)
+    description: str  # 프롬프트에 넣은 영어 옷 설명
+    prompt_version: str
+    cost_usd: float  # 이번 호출 추정 요금 (토큰 × 단가)
+
+
+@v1.post("/garments/tidy", response_model=TidyResult)
+def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str | None = Form(None), color: str | None = Form(None),
+                 sleeve: str | None = Form(None), print_name: str | None = Form(None, alias="print"),
+                 clf: GarmentClassifier = Depends(get_classifier)) -> TidyResult:
+    """크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진 + 아바타용 투명 PNG. 20초 안팎, 1장 약 $0.023.
+    백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기."""
+    crop = read_image(image).convert("RGB")
+    prompt, desc = tidy.build_prompt(category, subcategory, color, sleeve, print_name)
+    start = time.perf_counter()
+    try:
+        png, usage = tidy.generate(tidy.to_png(crop), prompt)  # 모델 잠금 밖에서 (20초 동안 분석을 막지 않게)
+    except tidy.TidyError as e:
+        log_event(event="tidy_failed", status=e.status)
+        raise HTTPException(e.status, str(e)) from e
+    with _lock:
+        garment, shown, white = tidy.postprocess(clf, png, category)
+        sim, shift = tidy.similarity(clf, crop, white), tidy.color_shift(clf, crop, white)
+    cost = tidy.cost_usd(usage)
+    log_event(event="tidy", ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), color_shift=round(shift, 1), cost_usd=cost,
+              prompt_version=tidy.PROMPT_VERSION)
+    return TidyResult(image_webp_base64=base64.b64encode(tidy.to_webp(shown)).decode(),
+                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=tidy.passed(sim, shift), color_shift=round(shift, 1),
+                      similarity=round(sim, 3), description=desc, prompt_version=tidy.PROMPT_VERSION, cost_usd=cost)
+
+
+class FittingItem(BaseModel):
+    model_config = ConfigDict(coerce_numbers_to_str=True, populate_by_name=True)
+    id: str
+    slot: Literal["top", "mid", "jacket", "outer", "bottom"] | None = None  # 추천 응답의 칸. 겹치는 순서(안 → 밖)를 정한다. 없으면 종류로
+    category: Literal["상의", "덧입기", "하의", "아우터", "원피스"]
+    subcategory: str | None = None  # 프론트 세부 종류 이름 (프롬프트 옷 설명에 씀. "와이드 팬츠"처럼 정확할수록 핏이 맞게 나온다)
+    color: str | None = None
+    sleeve: Literal["민소매", "반팔", "7부", "긴팔"] | None = None
+    print_name: Literal["무지", "스트라이프", "체크", "도트", "플라워", "프린트"] | None = Field(None, alias="print")
+    fit: Literal["슬림", "레귤러", "루즈", "오버핏"] | None = None  # 사용자가 고른 핏 (없으면 사진 그대로)
+    image_url: str = Field(..., max_length=4096)  # 옷 사진 읽기 링크 (Blob SAS, 몇 분이면 충분). 아바타용 투명 PNG가 있으면 그것, 없으면 확정 크롭
+
+
+class FittingRequest(BaseModel):
+    avatar: Literal["female", "male"] = "female"  # 기본 마네킹
+    items: list[FittingItem] = Field(..., min_length=1, max_length=5)  # 코디 옷 (추천 응답의 top·mid·jacket·outer·bottom 중 있는 것)
+
+
+class FittingColor(BaseModel):
+    id: str | None  # 검사한 옷 (null이면 결과에서 사람 모양을 못 찾음)
+    spot: str  # shin(정강이) / thigh(허벅지) / arm(팔) / chest(가슴) / figure
+    diff: float | None  # 원본 옷 색과의 차이 (기준 fitting.MAX_COLOR_DIFF 이하면 통과)
+    ok: bool
+
+
+class FittingResult(BaseModel):
+    image_webp_base64: str  # 마네킹에 입힌 사진 (세로 1024x1536, WebP). 백엔드가 closet-images/fittings/{user}/{cache_key}.webp에 저장
+    cache_key: str  # 같은 조합 키 (마네킹·옷 id·사진 경로·핏·프롬프트 버전·품질). 같은 키면 다시 만들지 말고 저장한 사진을 쓴다
+    avatar: str
+    passed: bool  # 색 검사 통과. false면 보여 주되 저장하지 않는 것을 권장 (다음에 열면 다시 만듦)
+    colors: list[FittingColor]
+    tries: int  # 생성 횟수 (색 검사 실패로 다시 만들면 2)
+    prompt_version: str
+    quality: str
+    ms: int  # 걸린 시간 (다시 만든 시간 포함)
+    cost_usd: float  # 이번 호출 추정 요금 (다시 만든 요금 포함)
+
+
+@lru_cache(maxsize=2)
+def _mannequin(avatar: str) -> Image.Image:
+    return fitting.load_mannequin(avatar)
+
+
+def _image_hosts() -> set[str]:
+    """옷 사진 링크로 받을 수 있는 호스트: FITTING_IMAGE_HOSTS(쉼표), 없으면 크롭을 올리는 Blob 저장소."""
+    hosts = {h.strip().lower() for h in os.environ.get("FITTING_IMAGE_HOSTS", "").split(",") if h.strip()}
+    if not hosts and BLOB_DRAFTS_URL:
+        hosts.add((urlsplit(BLOB_DRAFTS_URL).hostname or "").lower())
+    return hosts - {""}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # noqa: ANN002, ANN003
+        return None  # 다른 주소로 넘기는 응답은 따라가지 않고 오류로
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def fetch_image(url: str, item_id: str) -> Image.Image:
+    """백엔드가 준 옷 사진 링크 → 이미지. 우리 저장소 https 주소만 받는다 (서버가 아무 주소로나 요청을 보내게 만들 수 없게)."""
+    u = urlsplit(url)
+    if u.scheme != "https" or (u.hostname or "").lower() not in _image_hosts():
+        raise HTTPException(400, f"옷 사진 링크는 우리 저장소의 https 주소여야 합니다 (id={item_id})")
+    try:
+        with _opener.open(url, timeout=10) as r:
+            data = r.read(MAX_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        raise HTTPException(400, f"옷 사진을 받지 못했습니다 ({e.code}, 링크가 만료됐을 수 있음) (id={item_id})") from e
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise HTTPException(503, f"저장소에 연결하지 못했습니다 (id={item_id})") from e
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, f"옷 사진은 {MAX_BYTES // 1024 // 1024}MB 이하여야 합니다 (id={item_id})")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as e:
+        raise HTTPException(400, f"옷 사진을 읽을 수 없습니다 (id={item_id})") from e
+    img.thumbnail((MAX_SIDE, MAX_SIDE))
+    return img
+
+
+@v1.post("/outfits/fitting", response_model=FittingResult)
+def fit_outfit(req: FittingRequest, clf: GarmentClassifier = Depends(get_classifier)) -> FittingResult:
+    """코디(옷 1~5벌) → 마네킹에 입힌 사진. 15~20초, 1장 약 $0.03~0.05 (남성 마네킹·옷이 많을수록 조금 더).
+    백엔드가 사용자가 아바타에서 "입혀 보기"를 누를 때 부르고, 같은 cache_key면 다시 부르지 않는다.
+    오류: 400 옷 구성·사진 링크, 413 사진 크기, 422 형식, 429 생성 한도(잠시 뒤 다시), 502 생성 실패, 503 설정·마네킹·저장소."""
+    specs = req.items
+    cats = [s.category for s in specs]
+    slots = [s.slot for s in specs if s.slot]
+    if len({s.id for s in specs}) != len(specs) or len(set(slots)) != len(slots):
+        raise HTTPException(400, "같은 옷이나 같은 칸이 두 번 들어 있습니다")
+    if cats.count("하의") > 1 or cats.count("원피스") > 1 or not {"하의", "원피스"} & set(cats):
+        raise HTTPException(400, "하의 또는 원피스가 있어야 합니다 (각각 1벌까지)")
+    try:
+        mannequin = _mannequin(req.avatar)
+    except FileNotFoundError as e:
+        raise HTTPException(503, "가상 피팅용 마네킹 그림이 서버에 없습니다") from e
+    raw = [fetch_image(s.image_url, s.id) for s in specs]
+    with _lock:  # 배경 제거는 분석과 같은 모델
+        garments = [fitting.Garment(id=s.id, category=s.category, image=fitting.cutout(img, getattr(clf, "remover", None)),
+                                    subcategory=s.subcategory, color=s.color, sleeve=s.sleeve, print_name=s.print_name, fit=s.fit, slot=s.slot)
+                    for s, img in zip(specs, raw)]
+    keys = [(s.id, urlsplit(s.image_url).path, s.fit) for s in specs]  # 링크의 SAS(?뒤)는 매번 바뀌니 경로만
+    try:
+        result, info = fitting.fit(garments, mannequin, retries=fitting.RETRIES)  # 모델 잠금 밖에서 (15초 동안 분석을 막지 않게)
+    except tidy.TidyError as e:
+        log_event(event="fitting_failed", status=e.status)
+        raise HTTPException(e.status, str(e)) from e
+    log_event(event="fitting", ms=info["ms"], cost_usd=info["cost_usd"], passed=info["passed"], tries=info["tries"], items=len(specs),
+              avatar=req.avatar, prompt_version=info["prompt_version"])
+    return FittingResult(image_webp_base64=base64.b64encode(fitting.to_webp(result)).decode(),
+                         cache_key=fitting.cache_key(keys, req.avatar, info["quality"]), avatar=req.avatar, passed=info["passed"],
+                         colors=[FittingColor(**c) for c in info["colors"]], tries=info["tries"], prompt_version=info["prompt_version"],
+                         quality=info["quality"], ms=info["ms"], cost_usd=info["cost_usd"])
 
 
 @v1.post("/outfits/recommend", response_model=RecommendResponse)

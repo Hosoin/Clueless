@@ -1,0 +1,212 @@
+"""가상 피팅: 배치 그림, 프롬프트, 같은 조합 키, 색 검사, 생성 요청 형식(가짜 응답). 실제 Azure·마네킹 파일은 쓰지 않는다.
+실행: uv run python -m tests.test_fitting"""
+
+import base64
+import io
+import json
+import os
+import urllib.error
+import urllib.request
+
+for k in ("AOAI_ENDPOINT", "AOAI_KEY", "AOAI_DEPLOYMENT"):
+    os.environ[k] = ""  # 테스트는 Azure를 부르지 않게
+
+import numpy as np  # noqa: E402 (환경변수를 먼저 비운 뒤 불러온다)
+from PIL import Image, ImageDraw  # noqa: E402 (환경변수를 먼저 비운 뒤 불러온다)
+
+from ml import fitting as F  # noqa: E402 (환경변수를 먼저 비운 뒤 불러온다)
+from ml import tidy  # noqa: E402 (환경변수를 먼저 비운 뒤 불러온다)
+
+W, H = 448, 600  # 그림 마네킹 (실제 마네킹과 같은 비율)
+
+
+def mannequin() -> Image.Image:
+    im = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(im)
+    skin = (226, 196, 160)
+    d.ellipse((199, 21, 249, 90), fill=skin)  # 머리
+    d.rectangle((212, 86, 236, 112), fill=skin)  # 목
+    d.polygon([(174, 110), (274, 110), (262, 240), (272, 320), (176, 320), (186, 240)], fill=skin)  # 몸통 (허리가 가늘다)
+    d.rectangle((150, 120, 172, 350), fill=skin)  # 왼팔
+    d.rectangle((276, 120, 298, 350), fill=skin)  # 오른팔
+    d.rectangle((180, 320, 220, 580), fill=skin)  # 왼다리
+    d.rectangle((228, 320, 268, 580), fill=skin)  # 오른다리
+    return im
+
+
+def garment(w, h, color, legs=False, sleeves=False) -> Image.Image:
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    if sleeves:  # 몸판 + 몸판과 떨어진 소매 (어깨에서 이어짐)
+        d.rectangle((w // 5, 0, w - w // 5, h - 1), fill=(*color, 255))
+        d.rectangle((0, 0, w - 1, h // 8), fill=(*color, 255))
+        d.rectangle((0, 0, w // 5 - 6, h * 7 // 8), fill=(*color, 255))
+        d.rectangle((w - w // 5 + 6, 0, w - 1, h * 7 // 8), fill=(*color, 255))
+    elif legs:
+        d.rectangle((0, 0, w - 1, h // 6), fill=(*color, 255))
+        d.rectangle((0, 0, w // 2 - 4, h - 1), fill=(*color, 255))
+        d.rectangle((w // 2 + 4, 0, w - 1, h - 1), fill=(*color, 255))
+    else:
+        d.rectangle((0, 0, w - 1, h - 1), fill=(*color, 255))
+    return im
+
+
+NAVY, KHAKI, GREY = (40, 50, 90), (110, 112, 90), (60, 62, 66)
+pants = F.Garment("p", "하의", garment(200, 500, KHAKI, legs=True), subcategory="슬랙스", color="카키")
+tee = F.Garment("t", "상의", garment(300, 330, NAVY), subcategory="티셔츠", color="네이비", sleeve="긴팔")
+jacket = F.Garment("j", "아우터", garment(300, 300, GREY, sleeves=True), subcategory="재킷", color="차콜", sleeve="긴팔")
+
+# 대표색: 한 색이면 그 색, 무늬가 있으면 색 검사 안 함
+assert jacket.hex == "#3C3E42" and jacket.solid and tee.solid
+assert not F.Garment("s", "상의", garment(100, 100, NAVY), print_name="스트라이프").solid
+
+# 기준점: 마네킹 그림에서 잰다 (어깨 바로 위 목선, 가장 가는 허리 조금 아래, 발목, 팔·다리 자리)
+man = mannequin()
+A = F.measure(man)
+assert abs(A.cx - 224) <= 1 and 100 <= A.neck_y <= 110 and 240 <= A.waist_y <= 265 and abs(A.hem_y - 559) <= 2, A
+assert abs(A.spots["arm"][1] * 559 - 63) <= 3 and abs(A.spots["shin"][1] * 559 - 24) <= 3, A.spots
+try:
+    F.measure(Image.new("RGB", (100, 100), "white"))
+    raise AssertionError("빈 그림인데 기준점을 잼")
+except ValueError:
+    pass
+
+# 마네킹 파일: 남녀, 없으면 알기 쉬운 오류 (Git에 없음)
+from pathlib import Path  # noqa: E402
+
+real_dir, F.WEIGHTS_DIR = F.WEIGHTS_DIR, Path("/nonexistent")
+for g in ("female", "male"):
+    try:
+        F.load_mannequin(g)
+        raise AssertionError("마네킹이 없는데 열림")
+    except FileNotFoundError as e:
+        assert F.MANNEQUINS[g] in str(e)
+F.WEIGHTS_DIR = real_dir
+
+# 배치 그림: 하의는 허리에서 시작해 발목까지, 위 옷은 목에서, 겉옷은 안 옷보다 넓고 마지막에 그린다
+lay = np.asarray(F.layout([jacket, pants, tee], man))
+khaki_rows = np.flatnonzero((np.abs(lay.astype(int) - KHAKI).sum(2) < 10).any(1))
+alone = np.flatnonzero((np.abs(np.asarray(F.layout([pants], man)).astype(int) - KHAKI).sum(2) < 10).any(1))  # 위 옷에 안 가린 하의
+assert abs(khaki_rows[-1] - A.hem_y) <= 3 and abs(alone[0] - A.waist_y) <= 3, (alone[0], khaki_rows[-1])
+def width(img, color):
+    cols = np.flatnonzero((np.abs(np.asarray(img).astype(int) - color).sum(2) < 10).any(0))
+    return cols[-1] - cols[0]
+
+
+assert width(lay, GREY) > width(F.layout([tee], man), NAVY)  # 겉옷이 안 옷보다 넓다
+assert np.abs(lay[int(H * 0.3), W // 2].astype(int) - GREY).sum() < 10  # 가운데는 겉옷 색 (마지막에 그림)
+assert np.abs(lay[A.neck_y + 20, A.cx].astype(int) - GREY).sum() < 10  # 목에서 시작
+
+# 프롬프트: 빈 마네킹 = 1번, 배치 그림 = 2번(참고), 옷은 안 → 밖 순서로 3번부터, 대표색 hex, 색·여밈 지키기, 발은 바지 밖으로
+p = F.build_prompt([jacket, tee, pants])
+assert "- Image 3: khaki slacks (bottoms), main color #6E705A" in p, p
+assert "Image 5: charcoal long-sleeve jacket (outerwear" in p and "Images 3 to 5" in p
+assert p.index("khaki slacks, then navy long-sleeve T-shirt, then charcoal long-sleeve jacket") > 0
+assert "Never shift a garment toward the color of another garment" in p and "buttoned or zipped stays closed" in p
+assert "not for proportions" in p and "feet come out of the hems" in p
+
+# 핏: 프롬프트에 말로, 배치 그림에서는 폭으로 (오버핏 > 레귤러 > 슬림)
+loose = F.Garment("t", "상의", tee.image, subcategory="티셔츠", color="네이비", sleeve="긴팔", fit="오버핏")
+assert "(top, oversized fit, roomy with dropped shoulders)" in F.build_prompt([loose, pants])
+ws = [width(F.layout([F.Garment("t", "상의", tee.image, fit=f)], man), NAVY) for f in ("슬림", None, "오버핏")]
+assert ws[0] < ws[1] < ws[2], ws
+
+# 같은 조합 키: 순서와 상관없이 같고, 옷·사진·핏·마네킹·품질이 바뀌면 다르다. 백엔드가 같은 문자열로 계산할 수 있다
+import hashlib  # noqa: E402
+
+k = F.cache_key([("1", "a.webp", None), ("2", "b.webp", "루즈")])
+assert k == F.cache_key([("2", "b.webp", "루즈"), ("1", "a.webp", None)]) and len(k) == 32
+assert k == hashlib.sha256(f"{F.PROMPT_VERSION}|low|female|1:a.webp:,2:b.webp:루즈".encode()).hexdigest()[:32]
+assert k != F.cache_key([("1", "a.webp", None), ("2", "c.webp", "루즈")]) and k != F.cache_key([("1", "a.webp", None), ("2", "b.webp", None)])
+assert k != F.cache_key([("1", "a.webp", None), ("2", "b.webp", "루즈")], "male")
+assert k != F.cache_key([("1", "a.webp", None), ("2", "b.webp", "루즈")], quality="medium")
+
+# 겹치는 순서: 칸(slot)을 알면 칸으로 — 재킷 위 코트, 같은 상의 2벌은 top 안 mid 밖. 원피스는 레깅스 위
+coat = F.Garment("o", "아우터", garment(320, 300, (90, 60, 40), sleeves=True), subcategory="코트", slot="outer")
+jk = F.Garment("j2", "아우터", jacket.image, subcategory="재킷", slot="jacket")
+shirt = F.Garment("s", "상의", tee.image, subcategory="셔츠", slot="mid")
+inner = F.Garment("i", "상의", tee.image, subcategory="티셔츠", slot="top")
+dress = F.Garment("d", "원피스", tee.image, subcategory="원피스", slot="top")
+assert [g.id for g in sorted([coat, shirt, pants, jk, inner], key=F.layer_order)] == ["p", "i", "s", "j2", "o"]
+assert [g.id for g in sorted([dress, pants], key=F.layer_order)] == ["p", "d"]
+assert [g.id for g in sorted([jacket, tee, pants], key=F.layer_order)] == ["p", "t", "j"]  # 칸이 없으면 종류로
+lay2 = np.asarray(F.layout([coat, jk, pants, tee], man))
+assert np.abs(lay2[int(H * 0.3), W // 2].astype(int) - (90, 60, 40)).sum() < 10  # 가운데는 맨 바깥 코트 색
+
+# 색 검사: 배치 그림(색이 원본 그대로)은 통과, 재킷 색을 올리브로 바꾸면 실패
+ok = F.check_colors(Image.fromarray(lay), [pants, tee, jacket], A.spots)
+assert ok and all(c["ok"] for c in ok) and {c["spot"] for c in ok} >= {"shin", "arm"}, ok
+olive = lay.copy()
+olive[(np.abs(lay.astype(int) - GREY).sum(2) < 10)] = (75, 78, 50)
+bad = F.check_colors(Image.fromarray(olive), [pants, tee, jacket], A.spots)
+assert any(c["id"] == "j" and not c["ok"] for c in bad), bad
+assert F.check_colors(Image.new("RGB", (100, 100), "white"), [pants]) == [{"id": None, "spot": "figure", "diff": None, "ok": False}]
+
+# 생성 요청: 이미지 여러 장을 image[]로, JPEG 출력. 배포가 형식 지정을 모르면 한 번 빼고 다시
+try:
+    F.generate([b"x"], "p")
+    raise AssertionError("설정 없이 생성됨")
+except tidy.TidyError as e:
+    assert e.status == 503
+os.environ.update(AOAI_ENDPOINT="https://example.invalid/", AOAI_KEY="test", AOAI_DEPLOYMENT="gpt-image-test")
+sent = []
+jpg = io.BytesIO()
+Image.new("RGB", (8, 8), "white").save(jpg, "JPEG")
+
+
+class Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def fake_urlopen(req, timeout=0):
+    body = req.data
+    sent.append(body)
+    if len(sent) == 1:
+        raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(b'{"error": {"message": "Unknown parameter: output_format"}}'))
+    return Resp(json.dumps({"data": [{"b64_json": base64.b64encode(jpg.getvalue()).decode()}], "usage": {"output_tokens": 10}}).encode())
+
+
+real = urllib.request.urlopen
+urllib.request.urlopen = fake_urlopen
+try:
+    data, usage = F.generate([b"img-a", b"img-b", b"img-c"], "hello")
+finally:
+    urllib.request.urlopen = real
+    for k in ("AOAI_ENDPOINT", "AOAI_KEY", "AOAI_DEPLOYMENT"):
+        os.environ[k] = ""
+assert data == jpg.getvalue() and usage == {"output_tokens": 10}
+assert sent[0].count(b'name="image[]"') == 3 and b'name="output_format"' in sent[0] and b"jpeg" in sent[0]
+assert b'name="output_format"' not in sent[1] and sent[1].count(b'name="image[]"') == 3 and b'name="size"\r\n\r\n1024x1536' in sent[1]
+
+# 다시 만들기: 색 검사에 실패해 다시 만들다가 한도(429)에 걸리면 첫 결과를 돌려준다. 첫 생성 실패는 그대로 오류
+calls = []
+
+
+def gen_ok_then_429(images, prompt, quality=None, deployment=None):
+    calls.append(len(images))
+    if len(calls) > 1:
+        raise tidy.TidyError(429, "한도")
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 96), "white").save(buf, "JPEG")  # 사람 모양 없음 → 색 검사 실패
+    return buf.getvalue(), {"output_tokens": 158}
+
+
+real_gen = F.generate
+F.generate = gen_ok_then_429
+try:
+    res, info = F.fit([pants, tee, jacket], man, retries=1)
+    assert res.size == (64, 96) and info["tries"] == 1 and not info["passed"] and len(calls) == 2 and calls[0] == 5, (info, calls)
+    F.generate = lambda *a, **k: (_ for _ in ()).throw(tidy.TidyError(429, "한도"))
+    try:
+        F.fit([pants, tee], man, retries=1)
+        raise AssertionError("첫 생성 실패인데 결과가 나옴")
+    except tidy.TidyError as e:
+        assert e.status == 429
+finally:
+    F.generate = real_gen
+
+print("test_fitting OK")

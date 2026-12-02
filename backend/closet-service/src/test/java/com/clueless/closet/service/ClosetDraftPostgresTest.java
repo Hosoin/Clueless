@@ -138,23 +138,23 @@ class ClosetDraftPostgresTest {
         listFixture(db, owner, "상의", "블랙", "N", "CONFIRMED", "N", "2026-11-03", null);
         long foreign = listFixture(db, other, "상의", "블랙", "N", "CONFIRMED", "Y", "2026-11-03", null);
 
-        var all = service.list(owner, null, null, null);
+        var all = service.list(owner, null, null, null, null);
         assertThat(all.totalCount()).isEqualTo(5);
         assertThat(all.items()).extracting(ClosetItemService.ItemSummary::id)
                 .containsExactly("" + newer, "" + custom, "" + wrongCategory, "" + alias, "" + older);
         assertThat(all.items().getFirst().previewUrl()).isEqualTo("/api/closet/preview?id=" + newer);
         assertThat(all.items().getLast().previewUrl()).isNull();
-        var filtered = service.list(owner, "상의", "블랙", "N");
+        var filtered = service.list(owner, "상의", "블랙", "N", null);
         assertThat(filtered.totalCount()).isEqualTo(2);
         assertThat(filtered.items()).extracting(ClosetItemService.ItemSummary::id).containsExactly("" + alias, "" + older);
         assertThat(filtered.items().getFirst().previewUrl()).isNull();
-        assertThat(service.list(owner, null, "블랙", null).totalCount()).isEqualTo(4);
-        assertThat(service.list(owner, "상의", null, null).totalCount()).isEqualTo(4);
-        assertThat(service.list(owner, null, null, "Y").items()).extracting(ClosetItemService.ItemSummary::id)
+        assertThat(service.list(owner, null, "블랙", null, null).totalCount()).isEqualTo(4);
+        assertThat(service.list(owner, "상의", null, null, null).totalCount()).isEqualTo(4);
+        assertThat(service.list(owner, null, null, "Y", null).items()).extracting(ClosetItemService.ItemSummary::id)
                 .containsExactly("" + newer);
-        assertThat(service.list(owner, null, null, "N").totalCount()).isEqualTo(4);
-        assertThat(service.list(owner, "아우터", "블랙", "N")).isEqualTo(new ClosetItemService.ItemList(0, List.of()));
-        assertThat(service.list(other, "상의", "블랙", "N").items()).extracting(ClosetItemService.ItemSummary::id)
+        assertThat(service.list(owner, null, null, "N", null).totalCount()).isEqualTo(4);
+        assertThat(service.list(owner, "아우터", "블랙", "N", null)).isEqualTo(new ClosetItemService.ItemList(0, List.of()));
+        assertThat(service.list(other, "상의", "블랙", "N", null).items()).extracting(ClosetItemService.ItemSummary::id)
                 .containsExactly("" + foreign);
         assertThat(service.detail(owner, alias).color()).isEqualTo("검은색");
         assertThat(service.detail(owner, alias).colorHex()).isEqualTo("#aBcDeF");
@@ -330,7 +330,7 @@ class ClosetDraftPostgresTest {
         var items = new ClosetItemRepository(JdbcClient.create(db));
         assertThat(items.findImageBlob(owner, id)).contains(LEGACY_KEY);
         var service = new ClosetItemServiceImpl(items);
-        assertThat(service.list(owner, "상의", "버건디", "Y").items()).extracting(ClosetItemService.ItemSummary::id)
+        assertThat(service.list(owner, "상의", "버건디", "Y", null).items()).extracting(ClosetItemService.ItemSummary::id)
                 .containsExactly(Long.toString(id));
         assertThat(db.queryForObject("SELECT color FROM public.closet_items WHERE id = ?", String.class, id))
                 .isEqualTo("와인");
