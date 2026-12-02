@@ -54,7 +54,9 @@ export default function Onboard() {
     rememberLocationAnswer(true)
     setRegionErr(''); setLocating(true)
     try {
-      applyRegion(await fetchRegion()) // 세션 저장소의 region에 넣고 그 지역 날씨도 불러온다 (위쪽 날씨 칸)
+      // 사용자가 직접 누른 것이라 전에 받아 둔 위치를 쓰지 않고 새로 받는다 (fresh).
+      // 세션 저장소의 region에 넣고 그 지역 날씨도 불러온다 (위쪽 날씨 칸)
+      applyRegion(await fetchRegion({ fresh: true }))
     } catch (e) {
       setRegionErr(e instanceof RegionError ? e.message : '지역을 불러오지 못했어요. 다시 해 주세요')
     } finally {

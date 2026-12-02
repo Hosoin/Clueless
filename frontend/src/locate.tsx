@@ -116,14 +116,15 @@ export function applyRegion({ region, grid }: Located) {
     .then((w) => saveLast(region, w)).catch(() => { /* 날씨는 처음 값 그대로 */ })
 }
 
-/** 위치를 읽어 지역과 날씨를 맞춘다. quiet면(홈이 저절로 확인할 때) 지역이 바뀌었을 때만 알리고, 실패해도 알리지 않는다 */
+/** 위치를 읽어 지역과 날씨를 맞춘다. quiet면(홈이 저절로 확인할 때) 지역이 바뀌었을 때만 알리고, 실패해도 알리지 않는다.
+ *  quiet가 아니면 사용자가 직접 누른 것이라 10분 안에 받아 둔 위치를 쓰지 않고 새로 받는다 (옮긴 직후에도 바로 새 지역이 나오게) */
 async function readRegion(quiet: boolean) {
   if (locating) return
   locating = true
   try {
     const now = useSessionStore.getState().region
     const before = now && regionLabel(now)
-    const located = await fetchRegion()
+    const located = await fetchRegion({ fresh: !quiet })
     applyRegion(located)
     const label = regionLabel(located.region)
     if (!quiet || before !== label) toast(`${label} 날씨로 맞췄어요`)
