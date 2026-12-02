@@ -25,7 +25,7 @@ class SwaggerDocsTests {
     void documentsEveryApiWithSummaryAndHidesInternalPaths() {
         var client = RestClient.create("http://localhost:" + port);
         var docs = new JsonMapper().readTree(client.get().uri("/swagger/closet/api-docs").retrieve().body(String.class));
-        for (String path : new String[] {"/api/closet/items/{id}/confirm", "/api/closet/analyze", "/api/auth/logout"}) {
+        for (String path : new String[] {"/api/closet/items/{id}/confirm", "/api/closet/analyze", "/api/auth/logout", "/api/calendar", "/api/calendar/{date}", "/api/saved-outfits", "/api/saved-outfits/{id}"}) {
             assertThat(docs.path("paths").has(path)).as(path).isTrue();
         }
         docs.path("paths").properties().forEach(p -> p.getValue().properties().forEach(op ->

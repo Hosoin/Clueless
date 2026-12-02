@@ -2,6 +2,7 @@ package com.clueless.closet.config;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.clueless.closet.service.ClosetOidcUser;
 import io.swagger.v3.core.util.Json;
@@ -68,11 +69,11 @@ public class OpenApiDocs {
                                     {"id":"5000000000","userName":null,"nickName":"반짝이는여우9016","email":null,"preferredStyles":["미니멀"]}""")
                                     .addHeaderObject("X-CSRF-TOKEN", new Header().description("값 바꾸는 요청에 붙일 토큰").schema(new StringSchema())),
                             plain("401", "로그인 안 됨")));
-            doc(api, "/api/auth/me", PathItem.HttpMethod.PATCH, "닉네임·선호 스타일 수정", """
-                    보낸 칸만 바꾼다. `nickName` 2~12자(앞뒤 공백 제거), `preferredStyles` 0~3개
-                    (미니멀·클래식·스트리트·캐주얼·페미닌·스포티, 중복 없이). 다른 칸이나 빈 객체는 400.""", true)
+            doc(api, "/api/auth/me", PathItem.HttpMethod.PATCH, "프로필 수정 (성별 필수)", """
+                    `sex`(`MALE`·`FEMALE`)는 **항상 필수**, 나머지는 보낸 칸만 바꾼다. `nickName` 2~12자(앞뒤 공백 제거),
+                    `preferredStyles` 0~3개(미니멀·클래식·스트리트·캐주얼·페미닌·스포티, 중복 없이). 다른 칸이 있으면 400.""", true)
                     .requestBody(json("""
-                            {"nickName":"옷잘알","preferredStyles":["미니멀","캐주얼"]}"""))
+                            {"sex":"FEMALE","nickName":"옷잘알","preferredStyles":["미니멀","캐주얼"]}"""))
                     .responses(responses(plain("204", "수정됨"), plain("400", "형식·값 오류"), plain("401", "로그인 안 됨"),
                             plain("403", "CSRF 없음·틀림"), plain("413", "본문이 너무 큼"), plain("503", "DB 오류")));
             doc(api, "/api/auth/logout", PathItem.HttpMethod.POST, "로그아웃", """
@@ -102,20 +103,24 @@ public class OpenApiDocs {
             }
 
             doc(api, "/api/closet/items", PathItem.HttpMethod.GET, "내 옷장 목록 (최신순)", """
-                    본인의 확정(`CONFIRMED`)·안 지운 옷만. 조건은 AND, 전체는 파라미터 생략. CSRF 필요 없음.""", false)
+                    본인의 확정(`CONFIRMED`)·안 지운 옷만. 조건은 AND, 전체는 파라미터 생략. CSRF 필요 없음.
+                    `sort` 생략은 최근 넣은 순. 동률은 최근 넣은 순.""", false)
                     .parameters(List.of(
                             query("category", "상의·덧입기·하의·아우터·원피스", "상의"),
                             query("color", "앱 18색 이름 (HEX 아님)", "블랙"),
-                            query("recommend_yn", "Y 추천 포함 / N 추천 제외. 생략하면 둘 다", "N")))
+                            query("recommend_yn", "Y 추천 포함 / N 추천 제외. 생략하면 둘 다", "N"),
+                            query("sort", "recently_worn 최근 입은 순(미착용 끝) / least_recently_worn 오래 안 입은 순(미착용 처음) / "
+                                    + "most_recommended 추천 많은 순. 빈 값·다른 값·중복은 400", "recently_worn")))
                     .responses(responses(ok("목록 (0건도 200)", """
                                     {"total_count":1,"items":[{"id":"5000000001","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=5000000001"}]}"""),
                             plain("400", "잘못된 필터"), plain("401", "로그인 안 됨"), plain("503", "DB 오류")));
             doc(api, "/api/closet/items/{id}", PathItem.HttpMethod.GET, "옷 상세", """
-                    본인의 확정·안 지운 옷만 (아니면 404). `preview_url`은 이미지가 없으면 null.""", false)
+                    본인의 확정·안 지운 옷만 (아니면 404). `preview_url`은 이미지가 없으면 null.
+                    `wearCount`: 캘린더에 이 옷이 들어간 서로 다른 날 수 (서울 기준 오늘까지), 없으면 0.""", false)
                     .responses(responses(ok("상세", """
                                     {"id":"5000000001","name":"블랙 티셔츠","category":"상의","sub_category":"티셔츠","color":"블랙",
                                      "color_hex":"#1E2235","styles":["미니멀"],"tags":[],"memo":null,"recommend_yn":"Y",
-                                     "preview_url":"/api/closet/preview?id=5000000001"}"""),
+                                     "preview_url":"/api/closet/preview?id=5000000001","wearCount":3}"""),
                             plain("400", "잘못된 id"), plain("401", "로그인 안 됨"), plain("404", "없거나 남의 옷·DRAFT·지운 옷"), plain("503", "DB 오류")));
             String fields = """
                     칸: `name`(50자 이하), `category`(상의·덧입기·하의·아우터·원피스), `sub_category`, `color`, `styles`·`tags`(문자열 배열),
@@ -132,14 +137,12 @@ public class OpenApiDocs {
                             plain("404", "없거나 남의 옷"), plain("503", "DB 오류")));
             doc(api, "/api/closet/items/{id}/confirm", PathItem.HttpMethod.POST, "분석한 옷 확정 (옷장에 넣기)", """
                     본인의 DRAFT를 확정한다. `{}`면 분석 값 그대로, 분석에서 색을 못 골랐으면 `color` 필수.
-                    """ + fields + """
-
-                    확정하면 임시 사진을 옷장 사진으로 옮기고 AI 사진 정리를 예약한다 (끝나면 미리보기가 정리 사진으로 바뀜).""", true)
+                    """ + fields, true)
                     .requestBody(json("""
                             {"name":"블랙 긴팔 니트","category":"상의","sub_category":"니트","color":"블랙","styles":["미니멀"],"tags":[],"memo":""}"""))
                     .responses(writeResponses());
             doc(api, "/api/closet/preview", PathItem.HttpMethod.GET, "옷 사진", """
-                    본인의 확정 옷 사진 (JPEG·PNG·WebP 바이트). AI 정리가 끝났으면 정리 사진. `<img src>`로 쓴다.""", false)
+                    본인의 확정 옷 사진 (JPEG·PNG·WebP 바이트). `<img src>`로 쓴다.""", false)
                     .parameters(List.of(query("id", "옷 id", "5000000001").required(true)))
                     .responses(responses(
                             new ApiResponse().description("이미지").content(new Content()
@@ -147,6 +150,57 @@ public class OpenApiDocs {
                                     .addMediaType("image/png", new MediaType().schema(new BinarySchema()))
                                     .addMediaType("image/jpeg", new MediaType().schema(new BinarySchema()))),
                             plain("400", "잘못된 id"), plain("401", "로그인 안 됨"), plain("404", "옷·이미지 없음"), plain("503", "저장소 오류")));
+            String day = """
+                    `date`는 `YYYY-MM-DD`. 서울 기준 오늘까지는 `WORN`(입은 코디), 내일부터는 `PLANNED`(입을 코디).""";
+            doc(api, "/api/calendar", PathItem.HttpMethod.GET, "캘린더 한 달", """
+                    `month`(`YYYY-MM`) 필수. 코디가 있는 날만, 날마다 대표 사진 1장.""", false)
+                    .parameters(List.of(query("month", "YYYY-MM", "2026-12").required(true)))
+                    .responses(responses(ok("한 달", """
+                                    {"month":"2026-12","days":[{"date":"2026-12-01","status":"WORN","previewUrl":"/api/closet/preview?id=42"},
+                                     {"date":"2026-12-05","status":"PLANNED","previewUrl":null}]}"""),
+                            plain("400", "month 없음·형식 오류"), plain("401", "로그인 안 됨"), plain("503", "DB 오류")));
+            doc(api, "/api/calendar/{date}", PathItem.HttpMethod.GET, "캘린더 하루 (옷 목록)", day, false)
+                    .responses(responses(ok("그날 코디", """
+                                    {"date":"2026-12-01","status":"WORN","items":[{"id":"42","name":"블랙 니트","category":"상의",
+                                     "previewUrl":"/api/closet/preview?id=42"}]}"""),
+                            plain("400", "날짜 형식 오류"), plain("401", "로그인 안 됨"), plain("404", "그날 코디 없음"), plain("503", "DB 오류")));
+            doc(api, "/api/calendar/{date}", PathItem.HttpMethod.PUT, "캘린더 하루 넣기·바꾸기", day + """
+
+                    본문은 둘 중 **하나만**: `closetItemIds`(내 옷 id 목록, 중복 없이 1개 이상) 또는 `savedOutfitId`(저장 코디를 그날로 복사).
+                    그날 코디가 있으면 통째로 바꾼다.""", true)
+                    .requestBody(new RequestBody().required(true).content(new Content().addMediaType("application/json",
+                            new MediaType().schema(new ObjectSchema()).examples(named("옷 고르기", """
+                                    {"closetItemIds":["42","51"]}""", "저장 코디로", """
+                                    {"savedOutfitId":"15"}""")))))
+                    .responses(responses(plain("204", "저장됨"), plain("400", "형식 오류·두 칸을 같이 보냄"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 남의 옷·저장 코디"), plain("409", "쓸 수 없는 옷이 섞임 (지운 옷 등)"),
+                            plain("413", "본문 64 KiB 초과"), plain("503", "DB 오류")));
+            doc(api, "/api/calendar/{date}", PathItem.HttpMethod.DELETE, "캘린더 하루 지우기", day + " 숨김 처리 (기록 보존).", true)
+                    .responses(responses(plain("204", "지워짐"), plain("400", "날짜 형식 오류"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "그날 코디 없음"), plain("503", "DB 오류")));
+            doc(api, "/api/saved-outfits", PathItem.HttpMethod.GET, "저장 코디 목록", "내 저장 코디 전체 (옷 목록 포함).", false)
+                    .responses(responses(ok("목록", """
+                                    {"outfits":[{"savedOutfitId":"15","savedAt":"2026-12-01T21:10:00+09:00",
+                                     "items":[{"id":"42","name":"블랙 니트","category":"상의","previewUrl":"/api/closet/preview?id=42"}]}]}"""),
+                            plain("401", "로그인 안 됨"), plain("503", "DB 오류")));
+            doc(api, "/api/saved-outfits", PathItem.HttpMethod.POST, "그날 코디를 저장", """
+                    `calendarDate`(`YYYY-MM-DD`)의 캘린더 코디를 복사해 저장한다 (다른 칸은 400).""", true)
+                    .requestBody(json("""
+                            {"calendarDate":"2026-12-01"}"""))
+                    .responses(responses(new ApiResponse().description("201 저장됨").content(new Content().addMediaType("application/json",
+                                    new MediaType().schema(new ObjectSchema()).example(parse("{\"savedOutfitId\":\"16\"}")))),
+                            plain("400", "형식 오류"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
+                            plain("404", "그날 코디 없음"), plain("409", "쓸 수 없는 옷이 섞임"), plain("503", "DB 오류")));
+            doc(api, "/api/saved-outfits/{id}", PathItem.HttpMethod.PUT, "저장 코디 옷 바꾸기", """
+                    `closetItemIds`(내 옷 id 목록, 중복 없이 1개 이상)로 통째로 바꾼다 (다른 칸은 400).""", true)
+                    .requestBody(json("""
+                            {"closetItemIds":["42","77"]}"""))
+                    .responses(responses(plain("204", "바뀜"), plain("400", "형식 오류"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 남의 저장 코디·옷"), plain("409", "쓸 수 없는 옷이 섞임"),
+                            plain("503", "DB 오류")));
+            doc(api, "/api/saved-outfits/{id}", PathItem.HttpMethod.DELETE, "저장 코디 삭제", "옷장·캘린더 기록은 그대로.", true)
+                    .responses(responses(plain("204", "지워짐"), plain("400", "잘못된 id"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 남의 저장 코디"), plain("503", "DB 오류")));
             doc(api, "/api/weather", PathItem.HttpMethod.GET, "날씨 (기상청 단기예보)", """
                     로그인 없이 부른다. 위도·경도가 아니라 기상청 격자(nx 1~149, ny 1~253).""", false);
         };
@@ -191,6 +245,13 @@ public class OpenApiDocs {
             named.put(i == 0 ? "분석 결과" : "다시 찍기", new io.swagger.v3.oas.models.examples.Example().value(parse(examples[i])));
         }
         return new Content().addMediaType("application/json", mt.examples(named));
+    }
+
+    private static Map<String, io.swagger.v3.oas.models.examples.Example> named(String n1, String e1, String n2, String e2) {
+        var named = new LinkedHashMap<String, io.swagger.v3.oas.models.examples.Example>();
+        named.put(n1, new io.swagger.v3.oas.models.examples.Example().value(parse(e1)));
+        named.put(n2, new io.swagger.v3.oas.models.examples.Example().value(parse(e2)));
+        return named;
     }
 
     private static ApiResponse plain(String code, String description) {
