@@ -27,10 +27,11 @@ from urllib.parse import urlsplit
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, Form, Header, HTTPException, Request, UploadFile
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ml import blob, fitting, tidy
 from ml.garment import PROBE, STYLES, GarmentClassifier, style_scores
+from ml.mockups import fill_items, is_mockup
 from ml.vocab import to_front, to_internal
 from ml.recommend import Recommender, recommend
 from ml.trend import load_trend
@@ -308,15 +309,35 @@ class RecommendRequest(BaseModel):
     location: Location | None = None  # 사용자 위치. 주면 기상청 단기예보로 날씨를 받아 계절에 맞는 코디만 (서버에 KMA_SERVICE_KEY 필요)
     weather: WeatherIn | None = None  # 날씨를 직접 줄 때. forecast·location보다 우선
     forecast: ForecastIn | None = None  # 백엔드 /api/weather 응답 그대로. location보다 우선 (ML이 기상청을 따로 부르지 않음)
+    # 옷이 부족하면 빈 칸을 기본 목업 옷으로 채운다 (ml/mockups.py). 사용자 옷만으로 날씨에 맞는 코디가 k개 이상이면 목업을 쓰지 않는다.
+    # 켜면 응답 items에 "mock:…" id가 섞이고, 그 옷의 Blob 경로는 mockups에 있다. 옷장이 비어 있으면 목업만으로 된 코디를 낸다
+    fill_mockups: bool = False
+    # 사용자 성별 (user_info.sex, 대소문자 무관). 목업 채우기에만 쓴다: MALE이면 원피스·스커트·블라우스·레깅스 목업을 넣지 않음. 없으면 전부
+    sex: Literal["MALE", "FEMALE"] | None = None
+
+    @field_validator("sex", mode="before")
+    @classmethod
+    def _upper_sex(cls, v: object) -> object:
+        return v.upper() if isinstance(v, str) else v
+
+
+class MockupOut(BaseModel):
+    id: str  # "mock:bottom/denim_white" (items에 들어가는 id)
+    key: str  # Blob closet-images 안 경로 "mockups/v1/bottom/denim_white.webp"
+    category: str  # 앱 이름 (상의·하의·아우터·원피스)
+    subcategory: str
+    color: str  # 화이트 | 블랙
+    hex: str
 
 
 class RecommendedOutfit(BaseModel):
-    items: list[str]  # 옷 id, 그리는 순서는 roles 참고
+    items: list[str]  # 옷 id, 그리는 순서는 roles 참고. fill_mockups면 "mock:…" id(목업)가 섞일 수 있다
     template: str
     roles: dict[str, str]  # 레이어드일 때 {옷 id: 이너|겉}
-    score: float
+    score: float  # 목업이 든 코디는 목업 1벌당 0.3 감점
     score_parts: dict[str, float]  # compat(궁합) / taste(스타일 맞춤, 스타일을 안 주면 0) / color(색 조합, 0.5 = 중립) / trend(트렌드, 0.5 = 변화 없음, 트렌드 파일이 없으면 0) / weather(날씨에 맞는 정도, 날씨를 모르면 0)
     reasons: list[str]  # 실제로 적용한 규칙·점수만
+    mockups: list[MockupOut] = []  # 이 코디에 든 목업 옷 (없으면 빈 목록)
 
 
 class RecommendResponse(BaseModel):
@@ -485,6 +506,9 @@ def recommend_outfits(req: RecommendRequest, rec: Recommender = Depends(get_reco
         raise HTTPException(400, "옷 id가 중복되었습니다")
     if req.include_id and req.include_id not in ids:
         raise HTTPException(400, "include_id가 옷장 목록에 없습니다")
+    if req.fill_mockups and any(is_mockup(i) for i in ids):
+        raise HTTPException(400, "옷 id는 'mock:'으로 시작할 수 없습니다 (목업 id와 겹침)")
+    mockups = fill_items(req.sex) if req.fill_mockups else None
     emb = {it.id: np.asarray(it.embedding, dtype=np.float32) for it in req.items if it.embedding is not None}
     items = [{**to_internal(d), "front_subcategory": d.get("subcategory")} for d in (it.model_dump(exclude={"embedding", "styles", "meta"}) for it in req.items)]
     if req.weather:
@@ -504,11 +528,14 @@ def recommend_outfits(req: RecommendRequest, rec: Recommender = Depends(get_reco
             for it in req.items:
                 if it.embedding is None and it.styles:
                     styles[it.id] = {"scores": {s: float(s in it.styles) for s in STYLES}, "tags": list(it.styles)}
+            for m in mockups or []:  # 목업은 벡터를 쓰지 않고 세부 종류마다 정한 스타일 태그로
+                styles[m["id"]] = {"scores": {s: float(s in m["styles"]) for s in STYLES}, "tags": list(m["styles"])}
         outfits = recommend(items, emb, lambda os: rec.compat(os, emb), k=req.k, include_id=req.include_id, allow_layering=req.allow_layering,
-                            styles=styles, style_weights=weights, trend=load_trend(), weather=weather)
+                            styles=styles, style_weights=weights, trend=load_trend(), weather=weather, mockups=mockups)
     log_event(event="recommend", ms=round((time.perf_counter() - start) * 1000), closet=len(items), returned=len(outfits),
               top_score=outfits[0]["score"] if outfits else None, layering=req.allow_layering, style=req.style,
-              weather=weather and weather["source"], feels=weather and weather["feels"])
+              weather=weather and weather["source"], feels=weather and weather["feels"],
+              mockups=sum(len(o["mockups"]) for o in outfits) if req.fill_mockups else None)
     return RecommendResponse(outfits=outfits, model_version=rec.version, weather=weather)
 
 

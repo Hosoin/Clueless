@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from ml import api
 from ml.garment import STYLES, style_scores
-from ml.recommend import color_dist, color_scores, harmony, recommend
+from ml.recommend import color_dist, color_scores, harmony, recommend, trend_scores
 
 closet = [
     {"id": "t1", "category": "상의"},
@@ -126,3 +126,71 @@ assert len(p2) == len(mixed) and all(0 <= v <= 1 for v in p2)
 alone = [{"items": [{"id": "b1", "category": "하의"}, {"id": "zz", "category": "상의"}]}]
 assert real.compat(alone, {}).tolist() == [0.5]  # 둘 다 벡터 없음
 print("ok (벡터 없는 옷)")
+
+# --- 목업 채우기 (fill_mockups): 내 옷으로 된 코디 먼저, 날씨에 맞는 코디가 k개보다 적을 때만 빈 칸을 목업으로 ---
+from ml.mockups import FEMALE_ONLY, catalog, fill_items
+from ml.weather import weather_from
+
+M = fill_items()
+assert len(catalog()) == 48 and len(M) == 42 and all(m["mockup"] and m["key"].startswith("mockups/v1/") for m in M)  # 덧입기 6벌은 채우지 않음
+# 옷이 충분하면 목업을 쓰지 않는다
+res = recommend(closet, emb, fake_compat, k=4, mockups=M)
+assert len(res) == 4 and not any(o["mockups"] for o in res) and all("등록한 옷만으로 구성했어요." in o["reasons"] for o in res)
+# 모자라면 내 옷 코디(4개) 다음에 목업 코디
+res = recommend(closet, emb, fake_compat, k=6, mockups=M)
+assert [bool(o["mockups"]) for o in res] == [False] * 4 + [True] * 2, res
+# 상의 1벌만: 늘 내 상의가 들고, 목업이 적은 코디(하의만 목업) 먼저
+one = [{"id": "t1", "category": "상의", "subcategory": "니트", "sleeve": "긴팔", "color": "브라운"}]
+res = recommend(one, emb, fake_compat, k=5, mockups=M)
+assert len(res) == 5 and all("t1" in o["items"] and o["mockups"] for o in res), res
+assert [m["category"] for m in res[0]["mockups"]] == ["하의"] and res[0]["mockups"][0]["id"] in res[0]["items"], res[0]
+assert "옷장에 없는 칸(하의)은 기본 옷으로 채웠어요." in res[0]["reasons"] and "등록한 옷만으로 구성했어요." not in res[0]["reasons"]
+assert recommend(one, emb, fake_compat, k=5) == []  # 끄면 예전처럼 (하의가 없으면 추천 없음)
+# 다양성: 색만 다른 목업(데님 화이트·블랙)은 같은 옷으로 봐서, 위 코디들의 목업 종류가 서로 다르다
+kinds = [frozenset(m["id"].rsplit("_", 1)[0] for m in o["mockups"]) for o in res[:3]]
+assert len(set(kinds)) == 3, kinds
+# 추운 날 아우터가 없으면: 내 상의·하의는 그대로, 아우터만 목업
+cold = weather_from(temp=1, tmin=-3, tmax=4, wind=3)
+two = one + [{"id": "b1", "category": "하의", "subcategory": "슬랙스"}]
+res = recommend(two, emb, fake_compat, k=3, weather=cold, mockups=M)
+assert res and all({"t1", "b1"} <= set(o["items"]) and [m["category"] for m in o["mockups"]] == ["아우터"] for o in res), res
+assert recommend(two, emb, fake_compat, k=3, weather=cold)[0]["mockups"] == []  # 끄면 겉옷 없는 코디 그대로
+# 스타일: 목업은 세부 종류 태그로 취향 점수 → 스포티를 고르면 스포티 하의 목업이 1위
+mst = {m["id"]: {"scores": {s: float(s in m["styles"]) for s in STYLES}, "tags": m["styles"]} for m in M}
+res = recommend(one, emb, fake_compat, k=3, mockups=M, styles=mst, style_weights={"스포티": 1.0})
+assert all("스포티" in mst[m["id"]]["tags"] for m in res[0]["mockups"]), res[0]
+# 옷장이 비었으면 목업만으로
+res = recommend([], emb, fake_compat, k=3, mockups=M, styles=mst, style_weights={"페미닌": 1.0})
+assert len(res) == 3 and all(len(o["mockups"]) == len(o["items"]) for o in res), res
+# API: 켜면 mock id + Blob 경로, 끄면 그대로, 사용자 옷 id가 mock:으로 시작하면 400
+knit = {"id": 7, "category": "상의", "subcategory": "니트", "sleeve": "긴팔"}
+r = client.post("/v1/outfits/recommend", json={"items": [knit], "k": 2, "fill_mockups": True})
+o = r.json()["outfits"][0]
+assert r.status_code == 200 and "7" in o["items"] and o["mockups"][0]["key"].startswith("mockups/v1/") and o["mockups"][0]["id"] in o["items"], r.text
+assert client.post("/v1/outfits/recommend", json={"items": [knit], "k": 2}).json()["outfits"] == []
+assert client.post("/v1/outfits/recommend", json={"items": [{"id": "mock:x", "category": "상의"}], "fill_mockups": True}).status_code == 400
+r = client.post("/v1/outfits/recommend", json={"items": [], "k": 3, "fill_mockups": True, "style": "캐주얼"})
+assert r.status_code == 200 and len(r.json()["outfits"]) == 3 and all(len(o["mockups"]) == len(o["items"]) for o in r.json()["outfits"]), r.text
+# 목업 색: 밝기 대비로 (어두운 브라운 니트엔 화이트 하의, 흰 셔츠엔 블랙 하의), 색 트렌드는 목업에 안 씀
+assert recommend(one, emb, fake_compat, k=1, mockups=M)[0]["mockups"][0]["color"] == "화이트"
+white_top = [{"id": "w1", "category": "상의", "subcategory": "셔츠", "sleeve": "긴팔", "color": "화이트"}]
+assert recommend(white_top, emb, fake_compat, k=1, mockups=M)[0]["mockups"][0]["color"] == "블랙"
+res = recommend([], emb, fake_compat, k=3, mockups=M, weather=cold)  # 빈 옷장도 한 톤으로만 나오지 않는다
+assert any(len({m["color"] for m in o["mockups"]}) == 2 for o in res), res
+tr = {"color": {"화이트": 0.9, "블랙": 0.1}, "subcategory": {}}
+mw, mb = next(m for m in M if m["id"] == "mock:bottom/denim_white"), next(m for m in M if m["id"] == "mock:bottom/denim_black")
+assert trend_scores([{"items": [mw]}, {"items": [mb]}], tr)[0].tolist() == [0.5, 0.5]
+# 성별: MALE이면 여성 옷 목업을 채우지 않음 (모르면 전부). 사용자 옷은 그대로. 소문자도 받고, 다른 값은 422
+assert not {m["front_subcategory"] for m in fill_items("MALE")} & FEMALE_ONLY and len(fill_items("MALE")) == 30  # 42벌 - (블라우스·스커트·레깅스·원피스 3종) × 2색
+assert {m["front_subcategory"] for m in fill_items("FEMALE")} == {m["front_subcategory"] for m in M}
+for sex, want_female in (("MALE", False), ("male", False), (None, True)):
+    body = {"items": [], "k": 5, "fill_mockups": True, "style": "페미닌", **({"sex": sex} if sex else {})}
+    r = client.post("/v1/outfits/recommend", json=body)
+    assert r.status_code == 200, r.text
+    subs = {m["subcategory"] for o in r.json()["outfits"] for m in o["mockups"]}
+    assert len(r.json()["outfits"]) >= 3 and bool(subs & FEMALE_ONLY) == want_female, (sex, subs)
+skirt = {"id": "s1", "category": "하의", "subcategory": "스커트", "color": "블랙"}
+r = client.post("/v1/outfits/recommend", json={"items": [skirt], "k": 2, "fill_mockups": True, "sex": "MALE"})
+assert all("s1" in o["items"] for o in r.json()["outfits"]) and r.json()["outfits"]  # 내 스커트는 그대로 씀
+assert client.post("/v1/outfits/recommend", json={"items": [], "fill_mockups": True, "sex": "X"}).status_code == 422
+print("ok (목업 채우기)")
