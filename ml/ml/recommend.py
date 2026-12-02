@@ -6,6 +6,7 @@
 + 트렌드: 네이버 데이터랩에서 모은 색·옷 종류의 최근 관심 증가 (ml/trend.py, 0.5 = 변화 없음). 트렌드 파일이 없으면 0.
 + 날씨: 체감온도에 옷마다 맞는 기온 범위(WARM_RANGE)로 잰 점수. 범위를 크게 벗어난 옷이 든 코디·추운 날 겉옷 없는 코디는
   후보에서 뺀다 (맞는 코디가 하나도 없으면 빼지 않는다). 날씨를 모르면 0 (ml/weather.py).
+목업 채우기(mockups): 사용자 옷만으로 날씨에 맞는 코디가 k개보다 적으면, 빈 칸을 기본 목업 옷(ml/mockups.py)으로 채운 코디를 뒤에 붙인다.
 """
 
 from collections.abc import Callable
@@ -14,12 +15,14 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from ml.colors import to_lab
 from ml.compat_data import SLOTS
 from ml.garment import load_style_head
+from ml.mockups import info as mockup_info
 from ml.outfits import Item, Outfit, candidate_outfits
 from ml.settings import WEIGHTS_DIR
 from ml.train_compat import CompatModel
-from ml.vocab import SUB_TO_FRONT
+from ml.vocab import FRONT_COLORS, SUB_TO_FRONT
 
 COMPAT_WEIGHTS = WEIGHTS_DIR / "compat_mlp_polyvore.pt"  # K-Fashion을 섞은 버전은 "같은 사진" 지름길을 배워서 쓰지 않는다 (out/compat.json)
 # 스타일을 안 고르면 취향은 0. 색은 규칙 초안이라 가중치를 낮게 시작.
@@ -30,6 +33,8 @@ TREND_REASON_MIN = 0.65  # 색·종류 트렌드 점수가 이 이상일 때만 
 DIVERSITY = 0.3  # 이미 고른 코디와 옷이 겹치는 만큼 깎는 정도
 COMPAT_REASON_MIN = 0.6  # 궁합 확률이 이 이상일 때만 "모델이 높게 평가" 근거를 붙인다
 MAX_CANDIDATES = 20000  # shortcut: 옷장이 아주 크면 후보를 무작위로 줄인다. 실제 옷장 크기를 보고 칸별 상위 k개 방식으로 바꾼다
+MOCKUP_PENALTY = 0.3  # 목업 1벌당 감점: 목업으로 채운 코디끼리는 사용자 옷이 많이 든 코디 먼저
+MOCKUP_CONTRAST = 0.2  # 목업 색(화이트·블랙) 고르기: 같은 코디의 다른 옷과 밝기 차이가 클수록 가산 (어두운 니트엔 화이트, 흰 셔츠엔 블랙)
 
 
 class Recommender:
@@ -55,6 +60,11 @@ class Recommender:
         return out
 
 
+def _same_key(it: Item) -> str:
+    """다양성에서 같은 옷으로 볼 키. 목업은 색만 다른 것(데님 화이트·블랙)을 같은 옷으로 본다."""
+    return it["id"].rsplit("_", 1)[0] if it.get("mockup") else it["id"]
+
+
 def pick_diverse(scores: np.ndarray, outfits: list[Outfit], k: int) -> list[int]:
     """점수 높은 순으로 고르되, 이미 고른 코디와 옷이 많이 겹치면 깎는다 (같은 옷만 반복되지 않게)."""
     chosen: list[int] = []
@@ -62,12 +72,12 @@ def pick_diverse(scores: np.ndarray, outfits: list[Outfit], k: int) -> list[int]
     remaining = set(range(len(outfits)))
     while remaining and len(chosen) < k:
         def adjusted(i: int) -> float:
-            ids = {it["id"] for it in outfits[i]["items"]}
+            ids = {_same_key(it) for it in outfits[i]["items"]}
             overlap = max((len(ids & u) / len(ids) for u in used), default=0.0)
             return scores[i] - DIVERSITY * overlap
         best = max(remaining, key=adjusted)
         chosen.append(best)
-        used.append({it["id"] for it in outfits[best]["items"]})
+        used.append({_same_key(it) for it in outfits[best]["items"]})
         remaining.discard(best)
     return chosen
 
@@ -139,7 +149,7 @@ def trend_scores(outfits: list[Outfit], trend: dict | None) -> tuple[np.ndarray,
         per_item, hot = [], {}
         for it in o["items"]:
             parts = []
-            d = {c: r for c, r in color_dist(it).items() if c in tc}
+            d = {} if it.get("mockup") else {c: r for c, r in color_dist(it).items() if c in tc}  # 목업 색은 자리표시라 색 트렌드에서 뺀다
             if d:
                 total = sum(d.values())
                 parts.append(sum(tc[c] * r / total for c, r in d.items()))
@@ -209,13 +219,14 @@ def warm_fit(it: Item, feels: float) -> float | None:
     return max(0.0, 1 - gap / WARM_MARGIN)
 
 
-def weather_scores(outfits: list[Outfit], weather: dict | None) -> tuple[np.ndarray, list[list[str]], np.ndarray]:
+def weather_scores(outfits: list[Outfit], weather: dict | None, strict: bool = False) -> tuple[np.ndarray, list[list[str]], np.ndarray]:
     """코디마다 날씨 점수(0~1), 근거, 후보로 남길지(ok). 날씨가 없으면 점수 0, 근거 없음, 모두 ok (예전과 같음).
     점수 = 종류를 아는 옷들의 warm_fit 평균 (다 모르면 0.5). 추운 날 겉옷이 없으면 −0.4, 비 오는 날 밝은 하의·원피스는 −0.2,
     일교차가 크고 겉옷이 필수가 아닌 날 벗기 쉬운 겉옷이 없으면 −0.15.
     ok: 맞춤 0인 옷이 있거나 추운 날 겉옷이 없으면 False. 더운 날(HOT_FEELS 이상)은 범위를 벗어난 상의·원피스가 있어도 False
     (그래서 맞는 옷이 적으면 추천이 k개보다 적을 수 있다). 남는 코디가 없으면 더운 날 규칙 → 맞춤 0 순서로 풀고,
-    추운 날 겉옷 규칙까지 풀어야 하면 거르지 않는다. 소매를 모르는 옷은 넘겨짚지 않는다."""
+    추운 날 겉옷 규칙까지 풀어야 하면 거르지 않는다. 소매를 모르는 옷은 넘겨짚지 않는다.
+    strict: 규칙을 풀지 않는다 (목업으로 빈 칸을 채울 수 있을 때. 남는 코디가 없어도 그대로)."""
     n = len(outfits)
     if not weather:
         return np.zeros(n), [[] for _ in outfits], np.ones(n, bool)
@@ -255,12 +266,36 @@ def weather_scores(outfits: list[Outfit], weather: dict | None) -> tuple[np.ndar
         reasons.append(why)
     # 남는 코디가 있는 가장 엄격한 기준을 쓴다: 더운 날 긴팔 → 맞춤 0인 옷 → 추운 날 겉옷 없음 순서로 풀고, 겉옷 규칙은 끝까지 지킨다
     # (예전에는 하나도 안 남으면 전부 풀어서, 겨울 상의가 없는 옷장에 영하 날씨면 겉옷 없는 코디까지 나왔다)
+    if strict:
+        return out, reasons, ~(cold_off | fit_off | hot_off)
     ok = np.ones(n, bool)
     for off in (cold_off | fit_off | hot_off, cold_off | fit_off, cold_off):
         if not off.all():
             ok = ~off
             break
     return out, reasons, ok
+
+
+_LIGHTNESS = {n: float(to_lab(np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)]], np.uint8))[0, 0]) for n, h in FRONT_COLORS.items()}
+
+
+def lightness(it: Item) -> float | None:
+    """옷의 밝기(Lab L, 0~100): 색 분포의 면적 가중 평균 (앱 색 이름 기준). 색을 모르면 None."""
+    d = {c: r for c, r in color_dist(it).items() if c in _LIGHTNESS}
+    return sum(_LIGHTNESS[c] * r for c, r in d.items()) / sum(d.values()) if d else None
+
+
+def mockup_contrast(outfits: list[Outfit]) -> np.ndarray:
+    """코디마다 목업 옷과 나머지 옷들의 밝기 차이(0~1) 평균. 목업이 없거나 견줄 옷이 없으면 0.
+    목업 색은 화이트·블랙뿐이고 둘 다 무채색이라 색 궁합 점수가 같다 → 밝기 대비로 고른다 (위아래 한 톤으로 묻히지 않게)."""
+    out = np.zeros(len(outfits))
+    for i, o in enumerate(outfits):
+        light = [lightness(it) for it in o["items"]]
+        vals = [abs(light[j] - float(np.mean(others))) / 100 for j, it in enumerate(o["items"])
+                if it.get("mockup") and light[j] is not None
+                and (others := [v for k, v in enumerate(light) if k != j and v is not None])]
+        out[i] = float(np.mean(vals)) if vals else 0.0
+    return out
 
 
 def style_taste(outfits: list[Outfit], styles: dict[str, dict], weights: dict[str, float]) -> np.ndarray:
@@ -285,28 +320,60 @@ def recommend(
     style_weights: dict[str, float] | None = None,
     trend: dict | None = None,
     weather: dict | None = None,
+    mockups: list[Item] | None = None,
 ) -> list[dict]:
     """styles: 옷 id → style_scores 결과, style_weights: {스타일: 비중} (사용자가 고른 스타일이면 {스타일: 1}).
     trend: ml.trend.load_trend() 결과 (API가 넘긴다). None이면 트렌드 없이 (점수 0, 근거 없음).
-    weather: ml.weather.weather_from() 형식 (API가 넘긴다). None이면 날씨 없이 (점수 0, 거르지 않음)."""
-    outfits = candidate_outfits(items, include_id=include_id, allow_layering=allow_layering)
+    weather: ml.weather.weather_from() 형식 (API가 넘긴다). None이면 날씨 없이 (점수 0, 거르지 않음).
+    mockups: 기본 목업 옷 (ml.mockups.fill_items()). 주면 사용자 옷만으로 된 코디를 먼저 고르고, 날씨에 맞는 코디가
+    k개보다 적을 때만 빈 칸을 목업으로 채운 코디로 나머지를 채운다 (목업이 적게 든 코디 먼저, 목업 1벌당 MOCKUP_PENALTY 감점).
+    옷장이 비었으면 목업만으로 된 코디도 낸다."""
+    args = {"seed": seed, "styles": styles, "style_weights": style_weights, "trend": trend, "weather": weather, "said": set()}
+    own = candidate_outfits(items, include_id=include_id, allow_layering=allow_layering)
+    result = _rank(own, compat_fn, k, strict=bool(mockups), **args)
+    if mockups and len(result) < k:  # 옷이 부족하면 (날씨에 맞는 코디가 모자라면) 빈 칸을 목업으로
+        filled = [o for o in candidate_outfits(items + mockups, include_id=include_id, allow_layering=allow_layering)
+                  if any(it.get("mockup") for it in o["items"]) and (not items or not all(it.get("mockup") for it in o["items"]))]
+        result += _rank(filled, compat_fn, k - len(result), strict=False, **args)
+    return result
+
+
+def _rank(
+    outfits: list[Outfit],
+    compat_fn: Callable[[list[Outfit]], np.ndarray],
+    k: int,
+    strict: bool,
+    seed: int,
+    styles: dict[str, dict] | None,
+    style_weights: dict[str, float] | None,
+    trend: dict | None,
+    weather: dict | None,
+    said: set[str],
+) -> list[dict]:
+    """후보 코디 점수 → 다양성 → 상위 k개 + 근거. strict면 날씨에 안 맞는 코디를 늘 뺀다 (목업으로 채울 수 있을 때).
+    said: 이미 붙인 날씨 근거 (모든 코디에 같으니 처음 한 번만)."""
     if not outfits:
         return []
     if len(outfits) > MAX_CANDIDATES:
         rng = np.random.default_rng(seed)
         outfits = [outfits[i] for i in rng.choice(len(outfits), MAX_CANDIDATES, replace=False)]
-    weather_s, weather_why, ok = weather_scores(outfits, weather)
-    if ok.any() and not ok.all():  # 계절에 안 맞는 코디를 뺀다. 맞는 게 하나도 없으면(옷장에 그 계절 옷이 없음) 그대로 둔다
+    weather_s, weather_why, ok = weather_scores(outfits, weather, strict=strict)
+    if not ok.all() and (strict or ok.any()):  # 계절에 안 맞는 코디를 뺀다. 맞는 게 하나도 없으면(옷장에 그 계절 옷이 없음) 그대로 둔다
         keep = np.flatnonzero(ok)
         outfits, weather_s, weather_why = [outfits[i] for i in keep], weather_s[keep], [weather_why[i] for i in keep]
+        if not outfits:
+            return []
     taste = style_taste(outfits, styles, style_weights) if styles and style_weights else np.zeros(len(outfits))
     color, color_why = color_scores(outfits)
     trend_s, trend_why = trend_scores(outfits, trend)
     parts = {"compat": compat_fn(outfits), "taste": taste, "color": color, "trend": trend_s, "weather": weather_s}
     main_style = max(style_weights, key=style_weights.get) if style_weights else None
+    n_mock = np.array([sum(bool(it.get("mockup")) for it in o["items"]) for o in outfits])
     total = sum(WEIGHTS[name] * v for name, v in parts.items())
+    if n_mock.any():
+        total = total - MOCKUP_PENALTY * n_mock + MOCKUP_CONTRAST * mockup_contrast(outfits)
 
-    result, said = [], set()
+    result = []
     for i in pick_diverse(total, outfits, k):
         o = outfits[i]
         reasons = list(o["reasons"])
@@ -326,5 +393,6 @@ def recommend(
             "score": round(float(total[i]), 4),
             "score_parts": {name: round(float(v[i]), 4) for name, v in parts.items()},
             "reasons": reasons,
+            "mockups": [mockup_info(it) for it in o["items"] if it.get("mockup")],
         })
     return result

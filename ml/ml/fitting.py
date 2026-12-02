@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from ml import tidy
 from ml.colors import suggest_colors, to_lab
@@ -42,7 +42,7 @@ from ml.settings import WEIGHTS_DIR, load_env
 load_env("AOAI_")
 load_env("FITTING_")
 
-PROMPT_VERSION = "f2"
+PROMPT_VERSION = "f3"  # f3: 아우터 아래 다른 상의가 있으면 아우터를 열어 입힌다 (안의 옷이 보이게)
 SIZE = "1024x1536"  # 세로 전신
 QUALITY = os.environ.get("FITTING_QUALITY", "low")  # low ≈ medium보다 빠름 (시험으로 정함)
 DEPLOYMENT = os.environ.get("FITTING_DEPLOYMENT", "")  # 비우면 AOAI_DEPLOYMENT (gpt-image-2.5-sunburst).
@@ -68,6 +68,7 @@ LONG_SLEEVES = {"긴팔", "7부"}
 # 사용자가 고른 핏 (앱 이름은 백엔드·프론트와 정할 것) → 프롬프트 말, 배치 그림 폭 배율
 FIT_EN = {"슬림": "slim fit, close to the body", "레귤러": "regular fit", "루즈": "loose relaxed fit",
           "오버핏": "oversized fit, roomy with dropped shoulders"}
+OPEN_GAP = (0.22, 0.40)  # 열린 아우터 사이로 보이는 폭 (몸통 폭 대비, 목 → 밑단)
 FIT_EASE = {"슬림": 0.92, "레귤러": 1.0, "루즈": 1.1, "오버핏": 1.2}
 
 
@@ -225,12 +226,17 @@ def mannequin_h(A: Anchors) -> float:
 
 
 def layout(garments: list[Garment], mannequin: Image.Image) -> Image.Image:
-    """마네킹 위에 안 → 밖 순서로 옷을 겹친 배치 그림 (생성의 밑그림, 생성 실패 때 대신 보여 줄 수도 있음)."""
+    """마네킹 위에 안 → 밖 순서로 옷을 겹친 배치 그림 (생성의 밑그림, 생성 실패 때 대신 보여 줄 수도 있음).
+    아우터 아래 다른 상의가 있으면 아우터 가운데를 열어 그린다 (open_outer)."""
     base = mannequin.convert("RGBA")
     A = measure(mannequin)
     under_w = 0
+    opened = open_outer(garments)
+    open_ids = {id(o) for o in opened[0]} if opened else set()
     for g in sorted(garments, key=layer_order):
         img, (x, y) = _place(g.image, g.category, g.subcategory, A, under_w, FIT_EASE.get(g.fit or "", 1.0))
+        if id(g) in open_ids:  # 아우터는 열어서 (프롬프트 f3와 같게)
+            img = _open_front(img, A.cx - x, A.torso_w)
         shadow = Image.new("RGBA", img.size, (40, 30, 20, 0))
         shadow.putalpha(img.getchannel("A").point(lambda v: v * 0.25).filter(ImageFilter.GaussianBlur(6)))
         base.alpha_composite(shadow, (x + 2, y + 5))
@@ -253,9 +259,38 @@ Each garment must keep exactly what its product photo shows:
 - the same color and shade as its hex value above. Never shift a garment toward the color of another garment.
 - the same silhouette and length. Where a fit is given above, show that fit on the mannequin.
 - the same fabric texture (for example corduroy wales, denim wash, knit pattern, fleece pile).
-- the same closures as in image 2: buttoned or zipped stays closed, open stays open. Outerwear and layering pieces that are closed in image 2 stay zipped or buttoned up, so inner layers show only where image 2 shows them.
+{closures}
 - the same collar, pockets, seams, prints, logos and labels. Never invent details.
-Do not add shoes, accessories, bags, text, watermarks, people or extra garments."""
+{open_rule}Do not add shoes, accessories, bags, text, watermarks, people or extra garments."""
+
+
+CLOSURES = ("- the same closures as in image 2: buttoned or zipped stays closed, open stays open. Outerwear and layering pieces that are closed "
+            "in image 2 stay zipped or buttoned up, so inner layers show only where image 2 shows them.")
+CLOSURES_OPEN = "- the same closures as in image 2 for every garment except the outerwear: buttoned or zipped stays closed, open stays open."
+OPEN_RULE = ("The outerwear ({outer}) is worn open, as in image 2: fully unzipped or unbuttoned, its two front edges hanging apart "
+             "from the collar down to the hem, so the {inner} underneath is clearly visible down the center front, from the neckline over the chest to its hem. "
+             "Keep the outerwear's own zipper, buttons, collar and pockets exactly as in its product photo.\n")
+
+
+def open_outer(garments: list[Garment]) -> tuple[list[Garment], Garment] | None:
+    """맨 바깥(들)이 아우터이고 그 아래 다른 상의(상의·덧입기·원피스)가 있으면 ([아우터들], 바로 안의 옷).
+    아우터를 열어 입혀 안의 옷이 보이게 한다 (코트 안 재킷도 같이 연다). 아우터만 입으면 None (열면 맨몸이 보이므로 사진대로)."""
+    uppers = sorted([g for g in garments if g.category in ("상의", "덧입기", "아우터", "원피스")], key=layer_order)
+    outers = []
+    while uppers and uppers[-1].category == "아우터":
+        outers.insert(0, uppers.pop())
+    return (outers, uppers[-1]) if outers and uppers else None
+
+
+def _open_front(img: Image.Image, cx: float, torso_w: float) -> Image.Image:
+    """배치 그림의 아우터를 앞이 열린 모양으로: 가운데를 목 → 밑단으로 갈수록 넓어지는 띠만큼 지운다 (안의 옷이 보이게)."""
+    h = img.height
+    top, bottom = OPEN_GAP[0] * torso_w / 2, OPEN_GAP[1] * torso_w / 2
+    mask = Image.new("L", img.size, 255)
+    ImageDraw.Draw(mask).polygon([(cx - top, 0), (cx + top, 0), (cx + bottom, h), (cx - bottom, h)], fill=0)
+    out = img.copy()
+    out.putalpha(ImageChops.multiply(img.getchannel("A"), mask))
+    return out
 
 
 def build_prompt(garments: list[Garment]) -> str:
@@ -266,13 +301,16 @@ def build_prompt(garments: list[Garment]) -> str:
         names.append(name)
         fit = f", {FIT_EN[g.fit]}" if g.fit in FIT_EN else ""
         lines.append(f"- Image {i + 3}: {name} ({ROLE.get(g.category, 'garment')}{fit}), main color {g.hex}")
-    return PROMPT_F2.format(last=len(gs) + 2, garments="\n".join(lines), order=", then ".join(names))
+    opened = open_outer(gs)
+    rule = OPEN_RULE.format(outer=" and ".join(names[gs.index(o)] for o in reversed(opened[0])), inner=names[gs.index(opened[1])]) if opened else ""
+    return PROMPT_F2.format(last=len(gs) + 2, garments="\n".join(lines), order=", then ".join(names),
+                            closures=CLOSURES_OPEN if opened else CLOSURES, open_rule=rule)
 
 
 def cache_key(items: list[tuple[str, str, str | None]], avatar: str = "female", quality: str = QUALITY) -> str:
     """같은 조합 키: [(옷 id, 사진 버전, 핏)] + 마네킹 → 32자. 순서와 상관없이 같고, 옷·사진·핏·마네킹·프롬프트 버전·품질이 바뀌면 다르다.
     백엔드도 같은 값을 계산할 수 있게 단순한 문자열의 SHA-256 앞 32자:
-      "f2|low|female|" + ",".join(정렬된 "옷id:사진버전:핏")   (핏이 없으면 빈 칸, 예: "12:/closet-images/items/4/12.webp:")"""
+      "f3|low|female|" + ",".join(정렬된 "옷id:사진버전:핏")   (핏이 없으면 빈 칸, 예: "12:/closet-images/items/4/12.webp:")"""
     sig = f"{PROMPT_VERSION}|{quality}|{avatar}|" + ",".join(sorted(f"{i}:{k}:{f or ''}" for i, k, f in items))
     return hashlib.sha256(sig.encode()).hexdigest()[:32]
 
@@ -365,7 +403,7 @@ DEFAULT_SPOTS = {"arm": (0.31, 0.112), "shin": (0.75, 0.046), "thigh": (0.575, 0
 
 
 def check_colors(result: Image.Image, garments: list[Garment], spots: dict | None = None) -> list[dict]:
-    """정해진 자리(정강이·허벅지 = 하의, 팔 = 가장 바깥 긴소매 옷, 가슴 = 겉옷이 없을 때 상의)의 색이 원본 옷과 비슷한지.
+    """정해진 자리(정강이·허벅지 = 하의, 팔 = 가장 바깥 긴소매 옷, 가슴 = 겉옷이 없을 때 상의 / 아우터를 열어 입혔으면 바로 안의 옷)의 색이 원본 옷과 비슷한지.
     무늬 있는 옷·자리를 정할 수 없는 옷은 건너뛴다. 반환: [{id, spot, diff, ok}]"""
     spots = spots or DEFAULT_SPOTS
     img = np.asarray(result.convert("RGB"))
@@ -391,6 +429,8 @@ def check_colors(result: Image.Image, garments: list[Garment], spots: dict | Non
         check(uppers[-1], "arm", spots["arm"], (-1, 1))
     if len(uppers) == 1 and uppers[0].category in ("상의", "원피스"):
         check(uppers[0], "chest", spots["chest"], (0,))
+    elif opened := open_outer(garments):  # 열린 아우터 사이로 안의 옷이 보여야 한다 (닫힌 채로 나오면 여기서 실패 → 다시 생성)
+        check(opened[1], "chest", spots["chest"], (0,))
     return out
 
 

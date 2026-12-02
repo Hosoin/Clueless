@@ -1204,6 +1204,44 @@
         ],
         "title": "Location"
       },
+      "MockupOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "subcategory": {
+            "type": "string",
+            "title": "Subcategory"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "hex": {
+            "type": "string",
+            "title": "Hex"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "category",
+          "subcategory",
+          "color",
+          "hex"
+        ],
+        "title": "MockupOut"
+      },
       "Print": {
         "properties": {
           "name": {
@@ -1335,6 +1373,11 @@
                 "type": "null"
               }
             ]
+          },
+          "fill_mockups": {
+            "type": "boolean",
+            "title": "Fill Mockups",
+            "default": false
           }
         },
         "type": "object",
@@ -1413,6 +1456,14 @@
             },
             "type": "array",
             "title": "Reasons"
+          },
+          "mockups": {
+            "items": {
+              "$ref": "#/components/schemas/MockupOut"
+            },
+            "type": "array",
+            "title": "Mockups",
+            "default": []
           }
         },
         "type": "object",

@@ -50,7 +50,7 @@ POST /v1/outfits/fitting
 ```
 - `avatar`: `female`(기본) / `male`. `items`: 1~5벌, 하의나 원피스가 꼭 있어야 함. `slot`은 추천 응답의 칸(`top`·`mid`·`jacket`·`outer`·`bottom`)으로, 겹치는 순서를 정함 (재킷 위 코트처럼 같은 종류가 두 벌일 때 필요)
 - `fit`(슬림·레귤러·루즈·오버핏)은 있으면 반영, 없으면 사진 그대로. `sleeve`·`print`·`subcategory`가 정확할수록 결과가 사진과 비슷함
-- `cache_key` = SHA-256 앞 32자 of `"{prompt_version}|{quality}|{avatar}|" + ",".join(정렬된 "옷id:사진경로:핏")` (사진경로는 링크에서 `?` 앞 경로, 핏이 없으면 빈 칸). 백엔드가 같은 식으로 미리 계산해 저장된 사진을 찾을 수 있음 (`prompt_version`·`quality`는 응답에 옴, 지금 `f2`·`low`)
+- `cache_key` = SHA-256 앞 32자 of `"{prompt_version}|{quality}|{avatar}|" + ",".join(정렬된 "옷id:사진경로:핏")` (사진경로는 링크에서 `?` 앞 경로, 핏이 없으면 빈 칸). 백엔드가 같은 식으로 미리 계산해 저장된 사진을 찾을 수 있음 (`prompt_version`·`quality`는 응답에 옴, 지금 `f3`·`low`. f3부터 아우터 아래 다른 상의가 있으면 아우터를 열어 입혀 안의 옷이 보이게 함)
 
 ## 이름 기준 (앱 화면 = 공식)
 
@@ -103,6 +103,7 @@ API의 모든 이름은 **프론트 `frontend/src/data/seed.ts`와 같아요**: 
 | `items[].embedding` | `meta_json.embedding` (없으면 null) |
 | `style` | 사용자가 추천 화면에서 고른 스타일 (없으면 생략) |
 | `style_weights` | `style`이 없을 때 `user_info.preferred_styles`를 같은 비중으로 (예: `{"스트리트": 0.5, "캐주얼": 0.5}`) |
+| `fill_mockups` | 옷이 부족하면 빈 칸을 기본 목업 옷으로 채우기 (기본 `false`). 아래 "목업 채우기" 참고 |
 
 - **색 궁합:** 옷마다 면적 15% 이상인 색끼리 규칙표(무채색·같은 계열 +, 보색 충돌 −)로 점수를 내서 `score_parts.color`(0.5 = 중립)에 반영합니다. 흰색·민트 셔츠처럼 여러 색인 옷은 민트 부분의 궁합도 면적만큼 따집니다. 보조색을 다른 옷과 맞추면 "민트 포인트 색을 맞췄어요." 근거가 붙습니다. 규칙표는 초안이라 가중치를 낮게(0.3) 시작합니다.
 
@@ -116,6 +117,23 @@ API의 모든 이름은 **프론트 `frontend/src/data/seed.ts`와 같아요**: 
 - 일교차 10°C 이상 + 겉옷이 필수는 아닌 날(체감 10°C 이상): 카디건·재킷 등 겉옷이 없는 코디 감점, 있으면 "벗기 쉬운 겉옷" 근거
 - 비·눈: 밝은 색 하의·원피스 감점. 트렌드: 네이버 데이터랩 최근 28일 관심 증가(`ml.trend`가 하루 한 번 파일 생성, 없거나 14일 지나면 0)
 - 소재(린넨·플란넬 등)는 아직 안 봄 (ML이 소재를 아직 분류하지 않음)
+
+**목업 채우기 (`fill_mockups: true`, 이슈 #154)**
+- 목업: Blob `closet-images/mockups/v1/{top|bottom|outer|dress|layer}/{세부}_{white|black}.webp` (24종 × 화이트 `#FFFDF7`·블랙 `#222222`, 목록은 같은 폴더 `manifest.json` = `ml/mockups.py`). 덧입기 목업은 채우기에 쓰지 않음
+- 순서: 사용자 옷만으로 된 코디를 먼저 고르고, **날씨에 맞는 코디가 `k`개보다 적을 때만** 빈 칸을 목업으로 채운 코디를 뒤에 붙임. 옷이 충분하면 응답이 `false`일 때와 같음
+- 목업이 든 코디는 목업 1벌당 0.3 감점 (사용자 옷이 많이 든 코디 먼저). 목업 색(화이트·블랙)은 색 트렌드에 넣지 않고, 같은 코디 옷과 밝기 차이가 클수록 +0.2 × 대비 (어두운 니트엔 화이트, 흰 셔츠엔 블랙). 사용자 옷이 1벌이라도 있으면 그 옷이 꼭 들어가고, 옷장이 비면 목업만으로 된 코디
+- 목업은 벡터를 쓰지 않음 (선 그림이라 모델이 잘 못 읽음): 궁합은 사용자 옷끼리만, 스타일은 세부 종류별 태그(`manifest.json`의 `styles`)로
+- 응답: `items`에 `"mock:…"` id가 섞이고, 그 옷 정보는 `mockups`에. 사용자 옷만이면 `mockups: []`
+
+```json
+{"items": ["12", "mock:bottom/denim_black", "mock:outer/padding_white"], "template": "상의+하의+아우터",
+ "reasons": ["옷장에 없는 칸(하의·아우터)은 기본 옷으로 채웠어요.", "요즘 찾는 사람이 늘고 있는 패딩이 들어 있어요.", "체감 3°C라 따뜻한 겉옷을 넣었어요."],
+ "mockups": [{"id": "mock:bottom/denim_black", "key": "mockups/v1/bottom/denim_black.webp", "category": "하의", "subcategory": "데님", "color": "블랙", "hex": "#222222"},
+             {"id": "mock:outer/padding_white", "key": "mockups/v1/outer/padding_white.webp", "category": "아우터", "subcategory": "패딩", "color": "화이트", "hex": "#FFFDF7"}],
+ "score": 1.759, "score_parts": {"compat": 0.5, "taste": 0.883, "color": 0.75, "trend": 0.6136, "weather": 1.0}, "roles": {}}
+```
+- 백엔드가 할 일 (켜기 전에): ① 응답 검사에서 `mock:` id는 같은 코디의 `mockups`에 있으면 통과 ② `closet-images`의 `mockups/v1/…`는 로그인한 모든 사용자가 미리보기로 읽게 ③ 화면 칸에 목업을 담는 모양 정하기 (예: `"bottom": {"mock": "bottom/denim_white", "img": "…"}`) ④ 요청에 `fill_mockups: true`
+- 프론트: 목업 옷에 "기본 옷" 표시, 눌러도 옷장 상세로 가지 않게
 
 **⚠️ 사진 보관:** `crop_blob`은 `closet-drafts`(1일 뒤 자동 삭제)에 있으므로, 확정 때 `closet-images`로 복사하고 `image_blob`을 바꿔야 등록한 옷 사진이 남습니다.
 
