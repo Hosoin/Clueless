@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.*;
 
-/** 확정 때 사진 복사 + AI 정리 사진 비동기 작업 (DB 쿼리 자체는 ClosetDraftPostgresTest). */
+/** 확정 → AI 정리 사진 비동기 작업 (임시 크롭에서 바로 정리, 실패할 때만 원본을 남김). DB 쿼리 자체는 ClosetDraftPostgresTest. */
 class ClosetTidyTest {
 
     private static final long USER = 7L;
@@ -37,7 +37,9 @@ class ClosetTidyTest {
     private static final String KEPT = "items/7/42.webp";
     private static final JsonMapper JSON = new JsonMapper();
     private static final java.util.UUID TOKEN = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
-    private static final TidyJob JOB = new TidyJob(ITEM, TOKEN, USER, KEPT, "상의", "니트", "블랙", "긴팔", "무지");
+    private static final TidyJob JOB = new TidyJob(ITEM, TOKEN, 1, USER, DRAFT, "상의", "니트", "블랙", "긴팔", "무지");
+    private static final TidyJob LAST = new TidyJob(ITEM, TOKEN, ClosetTidyWorker.MAX_ATTEMPTS, USER, DRAFT, "상의", "니트", "블랙", "긴팔", "무지");
+    private static final String TIDY = "items/7/tidy/42-" + TOKEN + ".webp";
     private static final byte[] WEBP = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA");
     private static final byte[] PNG = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
@@ -47,46 +49,28 @@ class ClosetTidyTest {
     private final GarmentTidyClient ml = mock(GarmentTidyClient.class);
     private final ClosetTidyWorker worker = new ClosetTidyWorker(items, blobs, ml);
 
-    @Test
-    void confirmCopiesTheExpiringDraftCropAndQueuesTidy() throws Exception {
-        when(items.lockDraft(USER, ITEM)).thenReturn(Optional.of(new DraftValues("상의", "블랙", DRAFT)));
+    {
         when(blobs.isDraftKey(DRAFT)).thenReturn(true);
-        when(blobs.promoteDraft(USER, ITEM, DRAFT)).thenReturn(Optional.of(KEPT));
-        when(items.edit(eq(USER), eq(ITEM), eq(true), any())).thenReturn(true);
-
-        new ClosetItemServiceImpl(items, blobs).confirm(USER, ITEM, JSON.readTree("{}"));
-
-        verify(items).edit(USER, ITEM, true, Map.of(EditField.IMAGE_BLOB, KEPT, EditField.TIDY_STATUS, "PENDING"));
+        when(blobs.readPreview(USER, DRAFT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
     }
 
     @Test
-    void confirmWithoutAPhotoOrAfterTheDraftExpiredQueuesNothing() throws Exception {
+    void confirmLeavesThePhotoInDraftsAndOnlyQueuesTidy() throws Exception {
+        when(items.lockDraft(USER, ITEM)).thenReturn(Optional.of(new DraftValues("상의", "블랙", DRAFT)));
         when(items.edit(eq(USER), eq(ITEM), eq(true), any())).thenReturn(true);
-        var service = new ClosetItemServiceImpl(items, blobs);
 
+        new ClosetItemServiceImpl(items).confirm(USER, ITEM, JSON.readTree("{}"));
+
+        verify(items).edit(USER, ITEM, true, Map.of(EditField.TIDY_STATUS, "PENDING"));
+        verifyNoInteractions(blobs); // 확정할 때 사진을 옮기지 않는다
+    }
+
+    @Test
+    void confirmWithoutAPhotoQueuesNothing() throws Exception {
+        when(items.edit(eq(USER), eq(ITEM), eq(true), any())).thenReturn(true);
         when(items.lockDraft(USER, ITEM)).thenReturn(Optional.of(new DraftValues("상의", "블랙", null)));
-        service.confirm(USER, ITEM, JSON.readTree("{}"));
+        new ClosetItemServiceImpl(items).confirm(USER, ITEM, JSON.readTree("{}"));
         verify(items).edit(USER, ITEM, true, Map.of());
-
-        when(items.lockDraft(USER, ITEM)).thenReturn(Optional.of(new DraftValues("상의", "블랙", DRAFT)));
-        when(blobs.isDraftKey(DRAFT)).thenReturn(true);
-        when(blobs.promoteDraft(USER, ITEM, DRAFT)).thenReturn(Optional.empty());
-        service.confirm(USER, ITEM, JSON.readTree("{}"));
-        var edits = new java.util.EnumMap<EditField, Object>(EditField.class);
-        edits.put(EditField.IMAGE_BLOB, null);
-        verify(items).edit(USER, ITEM, true, edits);
-    }
-
-    @Test
-    void storageFailureFailsTheConfirmBeforeTheRowChanges() {
-        when(items.lockDraft(USER, ITEM)).thenReturn(Optional.of(new DraftValues("상의", "블랙", DRAFT)));
-        when(blobs.isDraftKey(DRAFT)).thenReturn(true);
-        when(blobs.promoteDraft(USER, ITEM, DRAFT)).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
-
-        assertThatExceptionOfType(ResponseStatusException.class)
-                .isThrownBy(() -> new ClosetItemServiceImpl(items, blobs).confirm(USER, ITEM, JSON.readTree("{}")))
-                .satisfies(ex -> assertThat(ex.getStatusCode().value()).isEqualTo(503));
-        verify(items, never()).edit(anyLong(), anyLong(), anyBoolean(), any());
     }
 
     @Test
@@ -99,65 +83,89 @@ class ClosetTidyTest {
     }
 
     @Test
-    void passedTidyIsStoredUnderTheOwnerAndBecomesDone() {
-        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
-        byte[] display = WEBP;
-        byte[] avatar = PNG;
-        when(ml.tidy(any(), eq("webp"), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, display, avatar, true));
-        String tidy = "items/7/tidy/42-" + TOKEN + ".webp";
-        String av = "items/7/avatar/42-" + TOKEN + ".png";
-        when(items.finishTidy(ITEM, TOKEN, true, tidy, av)).thenReturn(true);
+    void passedTidyStoresOnlyTheTidyPhotoFromTheDraftCrop() {
+        when(ml.tidy(any(), eq("webp"), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, true));
+        when(items.finishTidy(ITEM, TOKEN, true, TIDY)).thenReturn(true);
 
         worker.process(JOB);
 
         verify(ml).tidy(new byte[] {1}, "webp",
                 Map.of("category", "상의", "subcategory", "니트", "color", "블랙", "sleeve", "긴팔", "print", "무지"));
-        verify(blobs).upload(tidy, display, "image/webp");
-        verify(blobs).upload(av, avatar, "image/png");
-        verify(items).finishTidy(ITEM, TOKEN, true, tidy, av);
+        verify(blobs).upload(TIDY, WEBP, "image/webp");
+        verify(items).finishTidy(ITEM, TOKEN, true, TIDY);
+        verify(blobs, never()).promoteDraft(anyLong(), anyLong(), any()); // 성공하면 원본은 옮기지 않는다 (임시 크롭은 하루 뒤 삭제)
         verify(blobs, never()).deleteQuietly(any());
+        verify(blobs, times(1)).upload(any(), any(), any()); // 아바타용 사진은 저장하지 않는다
     }
 
     @Test
-    void lateAttemptThatLostItsClaimDropsItsOwnPhotosAndChangesNothing() {
-        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, PNG, true));
-        when(items.finishTidy(anyLong(), any(), anyBoolean(), any(), any())).thenReturn(false); // 다른 서버가 다시 가져감
+    void lateAttemptThatLostItsClaimDropsItsOwnPhoto() {
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, true));
+        when(items.finishTidy(anyLong(), any(), anyBoolean(), any())).thenReturn(false); // 다른 서버가 다시 가져감
 
         worker.process(JOB);
 
-        verify(blobs).deleteQuietly("items/7/tidy/42-" + TOKEN + ".webp");
-        verify(blobs).deleteQuietly("items/7/avatar/42-" + TOKEN + ".png");
+        verify(blobs).deleteQuietly(TIDY);
     }
 
     @Test
-    void failedQualityKeepsTheCropAndBusyMlRetriesWithoutUsingAnAttempt() {
-        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+    void failedQualityKeepsTheOriginalCropUnderTheOwner() {
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, false));
+        when(blobs.promoteDraft(USER, ITEM, DRAFT)).thenReturn(Optional.of(KEPT));
 
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, PNG, false));
         worker.process(JOB);
-        verify(items).finishTidy(ITEM, TOKEN, false, null, null);
 
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, null, false));
-        worker.process(JOB);
-        verify(items).retryTidy(ITEM, TOKEN, true);
-
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.BAD_GATEWAY, null, null, false));
-        worker.process(JOB);
-        verify(items).retryTidy(ITEM, TOKEN, false);
+        verify(items).finishTidy(ITEM, TOKEN, false, null);
+        verify(items).replaceImageBlob(ITEM, DRAFT, KEPT);
         verify(blobs, never()).upload(any(), any(), any());
     }
 
     @Test
-    void missingCropFailsAndTickSurvivesDatabaseErrors() {
-        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.empty());
+    void busyMlRetriesWithoutAnAttemptAndOtherErrorsRetryUntilTheLastAttempt() {
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false));
+        worker.process(LAST); // 429는 마지막 시도여도 다시 대기 (옷 탓이 아님)
+        verify(items).retryTidy(ITEM, TOKEN, true);
+
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.BAD_GATEWAY, null, false));
         worker.process(JOB);
-        verify(items).finishTidy(ITEM, TOKEN, false, null, null);
-        verifyNoInteractions(ml);
+        verify(items).retryTidy(ITEM, TOKEN, false);
+        verify(items, never()).finishTidy(anyLong(), any(), anyBoolean(), any());
+
+        when(blobs.promoteDraft(USER, ITEM, DRAFT)).thenReturn(Optional.of(KEPT));
+        worker.process(LAST); // 마지막 시도도 실패 → FAILED + 원본을 남김
+        verify(items).finishTidy(ITEM, TOKEN, false, null);
+        verify(items).replaceImageBlob(ITEM, DRAFT, KEPT);
+    }
+
+    @Test
+    void tickKeepsOriginalsOfExhaustedAndExpiringItemsAndSurvivesDatabaseErrors() {
+        var exhausted = new ClosetItemRepository.KeepImage(1, USER, "closet-drafts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp");
+        var expiring = new ClosetItemRepository.KeepImage(2, USER, "closet-drafts/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp");
+        var alreadyKept = new ClosetItemRepository.KeepImage(3, USER, "items/7/3.webp");
+        when(items.failExhaustedTidy(anyInt(), anyInt())).thenReturn(List.of(exhausted, alreadyKept));
+        when(items.findExpiringDrafts(ClosetTidyWorker.KEEP_AFTER_HOURS, 20)).thenReturn(List.of(expiring));
+        when(blobs.isDraftKey(exhausted.imageBlob())).thenReturn(true);
+        when(blobs.isDraftKey(expiring.imageBlob())).thenReturn(true);
+        when(blobs.promoteDraft(USER, 1, exhausted.imageBlob())).thenReturn(Optional.of("items/7/1.webp"));
+        when(blobs.promoteDraft(USER, 2, expiring.imageBlob())).thenReturn(Optional.empty()); // 이미 지워짐 → 그대로
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.empty());
+
+        worker.tick();
+
+        verify(items).replaceImageBlob(1, exhausted.imageBlob(), "items/7/1.webp");
+        verify(items, never()).replaceImageBlob(eq(2L), any(), any());
+        verify(blobs, never()).promoteDraft(anyLong(), eq(3L), any());
 
         when(items.claimTidy(anyInt(), anyInt())).thenThrow(new org.springframework.dao.QueryTimeoutException("down"));
         worker.tick(); // 다음 주기에 다시 (예외가 스케줄러로 새지 않음)
-        verify(items).failExhaustedTidy(ClosetTidyWorker.MAX_ATTEMPTS, ClosetTidyWorker.STALE_SECONDS);
+    }
+
+    @Test
+    void missingCropFailsWithNothingToKeep() {
+        when(blobs.readPreview(USER, DRAFT)).thenReturn(Optional.empty());
+        worker.process(JOB);
+        verify(items).finishTidy(ITEM, TOKEN, false, null);
+        verifyNoInteractions(ml);
     }
 
     @Test
@@ -187,7 +195,6 @@ class ClosetTidyTest {
             var result = client.tidy(new byte[] {1, 2}, "webp", fields);
             assertThat(result.status()).isEqualTo(HttpStatus.OK);
             assertThat(result.display()).isEqualTo(WEBP);
-            assertThat(result.avatar()).isEqualTo(PNG);
             assertThat(result.passed()).isTrue();
             assertThat(received.get()).startsWith("server-key|").contains("name=\"category\"", "덧입기", "카키",
                     "name=\"image\"; filename=\"image.webp\"").doesNotContain("name=\"sleeve\"");
@@ -201,20 +208,19 @@ class ClosetTidyTest {
                     {"image_webp_base64":"%s","avatar_png_base64":"%s","passed":true}
                     """.formatted(Base64.getEncoder().encodeToString("not an image".getBytes()), Base64.getEncoder().encodeToString(PNG))});
             assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.BAD_GATEWAY);
+            // 아바타용 PNG는 쓰지 않으므로 없어도 정리 완료로 받는다
             reply.set(new Object[] {200, """
-                    {"image_webp_base64":"%s","avatar_png_base64":"%s","passed":true}
-                    """.formatted(Base64.getEncoder().encodeToString(WEBP), Base64.getEncoder().encodeToString(WEBP))});
-            assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.BAD_GATEWAY);
-            // 미리보기가 415로 거절할 이미지(RIFF·WEBP 머리만 있고 VP8 청크가 없는 잘린 WebP, 머리만 있는 PNG)는 정리 완료로 받지 않는다
-            byte[] truncatedWebp = java.util.Arrays.copyOf(WEBP, 12);
-            byte[] headerOnlyPng = java.util.Arrays.copyOf(PNG, 8);
-            for (byte[][] pair : new byte[][][] {{truncatedWebp, PNG}, {WEBP, headerOnlyPng}}) {
+                    {"image_webp_base64":"%s","passed":true}
+                    """.formatted(Base64.getEncoder().encodeToString(WEBP))});
+            assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.OK);
+            // 미리보기가 415로 거절할 이미지(RIFF·WEBP 머리만 있고 VP8 청크가 없는 잘린 WebP, PNG)는 정리 완료로 받지 않는다
+            for (byte[] bad : new byte[][] {java.util.Arrays.copyOf(WEBP, 12), PNG}) {
                 reply.set(new Object[] {200, """
-                        {"image_webp_base64":"%s","avatar_png_base64":"%s","passed":true}
-                        """.formatted(Base64.getEncoder().encodeToString(pair[0]), Base64.getEncoder().encodeToString(pair[1]))});
+                        {"image_webp_base64":"%s","passed":true}
+                        """.formatted(Base64.getEncoder().encodeToString(bad))});
                 assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.BAD_GATEWAY);
-                assertThat(ClosetPreviewBlobClient.servableType(pair[0]) == null || ClosetPreviewBlobClient.servableType(pair[1]) == null).isTrue();
             }
+            assertThat(ClosetPreviewBlobClient.servableType(java.util.Arrays.copyOf(WEBP, 12))).isNull();
         } finally {
             server.stop(0);
         }

@@ -17,18 +17,15 @@ import com.clueless.closet.repository.ClosetItemRepository.EditField;
 import com.clueless.closet.repository.ClosetItemRepository.ListOrder;
 import com.clueless.closet.service.ClosetColor;
 import com.clueless.closet.service.ClosetItemService;
-import com.clueless.closet.service.ClosetPreviewBlobClient;
 
 @Service
 public class ClosetItemServiceImpl implements ClosetItemService {
 
     private static final Pattern HEX = Pattern.compile("#[0-9A-Fa-f]{6}");
     private final ClosetItemRepository items;
-    private final ClosetPreviewBlobClient blobs;
 
-    public ClosetItemServiceImpl(ClosetItemRepository items, ClosetPreviewBlobClient blobs) {
+    public ClosetItemServiceImpl(ClosetItemRepository items) {
         this.items = items;
-        this.blobs = blobs;
     }
 
     @Override
@@ -88,13 +85,10 @@ public class ClosetItemServiceImpl implements ClosetItemService {
             }
         }
         String image = draft.imageBlob();
-        if (blobs.isDraftKey(image)) {
-            // ML 임시 크롭은 1일 뒤 지워지므로 등록 의류 컨테이너로 복사한다. 복사 실패(503)면 확정도 되돌린다
-            image = blobs.promoteDraft(userId, itemId, image).orElse(null);
-            edits.put(EditField.IMAGE_BLOB, image);
-        }
         if (image != null && !image.isBlank()) {
-            edits.put(EditField.TIDY_STATUS, "PENDING"); // ClosetTidyWorker가 AI 정리 사진을 만든다
+            // 사진은 옮기지 않는다: ClosetTidyWorker가 임시 크롭(closet-drafts, 1일 보관)을 읽어 정리 사진만 items/{user}/tidy/에 저장.
+            // 정리가 끝내 안 되거나 하루가 다 되어 가면 그때만 원본 크롭을 items/{user}/로 옮긴다
+            edits.put(EditField.TIDY_STATUS, "PENDING");
         }
         write(userId, itemId, true, edits);
     }

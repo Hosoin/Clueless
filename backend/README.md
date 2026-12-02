@@ -144,13 +144,13 @@ curl -i http://localhost:8082/test
 - **격리된 개발 환경에서만** 옷장 서비스의 실행 환경에 `SPRING_PROFILES_ACTIVE=dev`, `ML_API_URL=http://172.16.0.4:8000`(경로·끝 슬래시 없이 정확히 이 주소), `ML_API_KEY`를 설정하면 지정된 ML 개발 서버에 HTTP로 요청합니다. `dev`가 유일한 활성 프로필이어야 하며 프로필 미설정, 운영 또는 다른 프로필과 함께 활성화한 경우 이 예외는 적용되지 않습니다. 이 HTTP 연결은 이미지와 API 키를 암호화하지 않습니다. 운영에서는 HTTPS를 사용하세요.
 - `AZURE_STORAGE_CONNECTION_STRING`은 Blob 조회와 분석 미리보기용 SAS 발급에 사용합니다. SAS 발급에는 계정 키 인증이 필요합니다. `BLOB_DRAFTS_CONTAINER`는 ML이 쓰는 `closet-drafts` 컨테이너와 일치해야 하고, `BLOB_CONTAINER_NAME`은 기존 등록 의류 이미지의 컨테이너 설정입니다. 분석과 ML 크롭 프리뷰에는 후자 설정이 필요하지 않습니다.
 - 새 DB에는 [`db/closet/schema.sql`](db/closet/schema.sql)을 적용합니다. 기존 DB에는 [`001` → … → `009` 마이그레이션](db/closet/migrations)을 배포 전에 수동으로 한 번씩 적용합니다. 기존 등록 행은 `CONFIRMED`/`Y`로 보존되고, `002`부터 모든 신규 INSERT는 `status`를 명시해야 합니다. Spring은 SQL을 자동 적용하지 않습니다.
-- **배포 전 확인:** 비재촬영 응답에는 ML이 업로드한 `crop_blob` 키가 필요합니다(`closet-drafts/<UUID>.webp`). 현재 `main`의 base64 PNG만 반환하는 ML로는 비재촬영 분석이 `502`로 끝납니다. confirm은 ML 임시 크롭(`closet-drafts`, 1일 뒤 삭제)을 `BLOB_CONTAINER_NAME`의 `items/{user}/{item}.webp`로 복사하고 `image_blob`을 그 경로로 바꿉니다. 복사에 실패하면 `503`이고 확정도 되돌립니다(임시 크롭이 이미 지워졌으면 사진 없이 확정). 그래서 confirm에는 `BLOB_CONTAINER_NAME`이 필요합니다.
+- **배포 전 확인:** 비재촬영 응답에는 ML이 업로드한 `crop_blob` 키가 필요합니다(`closet-drafts/<UUID>.webp`). 현재 `main`의 base64 PNG만 반환하는 ML로는 비재촬영 분석이 `502`로 끝납니다. confirm은 사진을 옮기지 않습니다. `image_blob`은 ML 임시 크롭(`closet-drafts`, 1일 뒤 삭제)을 그대로 가리키고, 아래 정리 작업자가 정리 사진만 `BLOB_CONTAINER_NAME`의 `items/{user}/tidy/`에 저장합니다. 정리가 끝내 안 되면 그때만 원본 크롭을 `items/{user}/{item}.webp`로 옮깁니다.
 
 ## AI 정리 사진 (확정 뒤 비동기)
 
-- confirm은 사진이 있으면 `tidy_status = 'PENDING'`만 남기고 바로 응답합니다. `TIDY_WORKER_ENABLED=true`인 서버의 `ClosetTidyWorker`가 30초마다 하나씩 ML `POST /v1/garments/tidy`(20초 안팎, 1장 약 $0.023)를 불러 옷장 화면용 WebP를 `items/{user}/tidy/{item}.webp`, 아바타용 투명 PNG를 `items/{user}/avatar/{item}.png`에 저장하고 `DONE`으로 바꿉니다. 서버가 여러 대여도 `FOR UPDATE SKIP LOCKED`로 같은 옷을 두 번 처리하지 않습니다.
+- confirm은 사진이 있으면 `tidy_status = 'PENDING'`만 남기고 바로 응답합니다. `TIDY_WORKER_ENABLED=true`인 서버의 `ClosetTidyWorker`가 30초마다 하나씩 임시 크롭을 ML `POST /v1/garments/tidy`(20초 안팎, 1장 약 $0.023)에 보내 옷장 화면용 WebP만 `items/{user}/tidy/{item}-{token}.webp`에 저장하고 `DONE`으로 바꿉니다. 아바타용 사진은 저장하지 않습니다(가상 피팅이 옷 사진을 직접 가공). **원본 크롭은 성공하면 옮기지 않고**(하루 뒤 자동 삭제), 품질 검사 실패·3번 실패이거나 만든 지 20시간이 지나도 정리 사진이 없으면 그때 `items/{user}/{item}.webp`로 옮겨 `image_blob`을 바꿉니다. 서버가 여러 대여도 `FOR UPDATE SKIP LOCKED`로 같은 옷을 두 번 처리하지 않습니다.
 - `GET /api/closet/preview`는 `DONE`이면 정리 사진, 아니면 원래 크롭을 돌려줍니다. ML 품질 검사 실패(`passed=false`)는 `FAILED`로 두고 크롭을 계속 씁니다. ML 처리량 한도(`429`)는 시도 횟수를 세지 않고 다시 대기, 그 밖의 실패는 3번까지 다시 시도한 뒤 `FAILED`입니다. 처리 중 서버가 꺼진 `RUNNING`은 10분 뒤 다시 가져갑니다.
-- 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`, `tidy_at`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
+- 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`(쓰지 않음), `tidy_at`, `tidy_token`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
 
 ## 저장 코디 스키마 전환 (미배포 로컬 계약)
 
