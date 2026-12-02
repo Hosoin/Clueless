@@ -15,7 +15,7 @@ import { Back } from '../components/Icons'
 import { StyleGrid } from '../components/StyleGrid'
 import { toLogin } from '../nav'
 import { loadTheme, setTheme } from '../theme'
-import { GENDER_LABEL, changeGender, loadGender, saveGender, toServerSex } from '../gender'
+import { GENDER_LABEL, changeGender, loadGender, toServerSex } from '../gender'
 import type { Gender } from '../gender'
 import { clearMe } from '../actions'
 // 숨긴 블록을 되살릴 때: euro는 '../rules', setRecentDays·setDefaultScope·setClosetComparison은 '../stores/settings'의 useSettingsStore,
@@ -23,9 +23,8 @@ import { clearMe } from '../actions'
 import { useSessionStore } from '../stores/session'
 import { closeAll, openSheet, toast } from '../ui'
 
-/** 좋아하는 스타일 창을 연다 ('좋아하는 스타일' 줄을 누를 때). 이 화면 안에서만 써서 내보내지 않는다 (코드 리뷰 29번)
- *  onGender: 창 안에서 성별까지 골라 저장했을 때 설정 화면의 '성별' 칸도 맞추려고 받는다 */
-function styleSheet(onGender: (g: Gender) => void) { openSheet(() => <StylePick onGender={onGender} />) }
+/** 좋아하는 스타일 창을 연다 ('좋아하는 스타일' 줄을 누를 때). 이 화면 안에서만 써서 내보내지 않는다 (코드 리뷰 29번) */
+function styleSheet() { openSheet(() => <StylePick />) }
 
 /**
  * 좋아하는 스타일 창의 내용. 고르는 동안은 창 안의 상태(pick)에만 두고, 저장을 눌러야 서버와 세션 저장소의 pref.styles에 넣는다.
@@ -33,44 +32,33 @@ function styleSheet(onGender: (g: Gender) => void) { openSheet(() => <StylePick 
  * - 가짜 로그인(카카오·Apple)은 updateProfile이 서버에 보내지 않고 바로 끝나서, 이 기기의 화면 값만 바뀐다.
  * - 0개로는 저장할 수 없다: 서버 스타일이 비면 다음에 앱을 열 때 첫 설정으로 보내기 때문이다 (Layout.tsx).
  * - 고른 것이 지금 값과 같으면 보낼 게 없어 저장 버튼을 막는다.
- * - 서버는 저장할 때마다 성별(sex)을 꼭 받는다. 이 기기에 고른 성별이 있으면 그 값을 함께 보낸다.
- *   없으면(다른 기기에서 처음 연 경우 등) 서버 값을 읽을 수 없고 아무 값이나 넣으면 안 되므로, 이 창 안에서 성별도 고르게 한다.
- *   그때 고른 성별은 저장에 성공한 뒤에만 이 기기에 남기고 설정 화면의 '성별' 칸(onGender)도 바꾼다.
+ * - 서버는 저장할 때마다 성별(sex)을 꼭 받는다(PATCH /api/auth/me). 이 기기에 저장된 성별(gender.ts)을 함께 보낸다.
+ *   가입할 때 성별을 반드시 고르므로 로그인한 사용자는 성별이 늘 있다고 본다. 그래서 이 창에는 스타일만 두고 성별은 묻지 않는다
+ *   (12/2: 성별이 없는 경우를 위해 창 안에 성별 고르기를 넣었다가, 스타일 창에 성별이 보이면 안 된다고 해서 뺐다. 성별은 설정 '내 정보'에서 바꾼다)
  */
-function StylePick({ onGender }: { onGender: (g: Gender) => void }) {
+function StylePick() {
   const saved = useSessionStore((s) => s.pref.styles)
   const setPreferenceStyles = useSessionStore((s) => s.setPreferenceStyles)
   const [pick, setPick] = useState(() => [...saved])
   const [saving, setSaving] = useState(false) // 저장 요청 중인지 (연타로 요청이 여러 번 가지 않게)
-  // 창을 열 때 이 기기에 성별이 있었는지. 없었으면 아래에 성별 고르기를 보여 주고, 고르는 동안 사라지지 않게 처음 값으로 정한다
-  const [hadGender] = useState(() => loadGender() !== null)
-  const [gender, setGender] = useState<Gender | null>(loadGender)
   // 고른 순서만 다르고 같은 스타일이면 바뀐 게 없다고 본다
   const same = pick.length === saved.length && pick.every((x) => saved.includes(x))
   const save = async () => {
-    if (!gender) return // 버튼이 막혀 있어 오지 않지만, 성별 없이 보내면 서버가 400으로 거절하므로 한 번 더 막는다
+    const gender = loadGender()
+    if (!gender) return // 로그인한 사용자는 성별이 늘 있다고 본다(가입 때 필수). 성별 없이 보내면 서버가 400으로 거절하므로 보내지 않는다
     setSaving(true)
     try {
       await updateProfile({ sex: toServerSex(gender), preferredStyles: pick })
     } catch (e) {
       setSaving(false); return toast(errorText(e))
     }
-    if (!hadGender) { saveGender(gender); onGender(gender) } // 이 창에서 처음 고른 성별은 서버 저장이 끝난 뒤에 이 기기에도 남긴다
     setPreferenceStyles(pick); closeAll(); toast('좋아하는 스타일을 바꿨어요')
   }
   return (
     <>
       <h3>좋아하는 스타일</h3><p>3개까지 고를 수 있어요. 홈에서 '추천'으로 코디를 받을 때 써요</p>
       <StyleGrid picked={pick} onChange={setPick} className="mt0" />
-      {/* 이 기기에 성별이 없을 때만: 서버가 성별 없이는 저장하지 않아서 여기서 함께 고른다. 설정 화면 '성별'과 같은 칩 모양 */}
-      {!hadGender && (
-        <div className="setrow mt16"><div><p>성별</p><p className="sub2">저장하려면 성별도 골라 주세요</p></div>
-          <div className="chips2" role="radiogroup" aria-label="성별">{(['female', 'male'] as const).map((g) => (
-            <button key={g} className={gender === g ? 'on' : ''} role="radio" aria-checked={gender === g} onClick={() => setGender(g)}>{GENDER_LABEL[g]}</button>
-          ))}</div></div>
-      )}
-      {/* 성별을 새로 골랐으면 스타일이 그대로여도 저장할 수 있다 (성별만 저장) */}
-      <button className="btn solid full mt16" disabled={!pick.length || !gender || (same && hadGender) || saving} onClick={save}>{saving ? '저장하는 중' : '저장'}</button>
+      <button className="btn solid full mt16" disabled={!pick.length || same || saving} onClick={save}>{saving ? '저장하는 중' : '저장'}</button>
     </>
   )
 }
@@ -152,7 +140,7 @@ export default function Settings() {
             숨긴 '추천' 블록 안의 같은 줄과 모양(setrow setlink)이 같다 */}
         {loggedIn && (
           <div className="sec"><h3>취향</h3>
-            <button className="setrow setlink" onClick={() => styleSheet(setGender)}><p>좋아하는 스타일</p><span>{styles.join('·') || '고르지 않음'}</span></button>
+            <button className="setrow setlink" onClick={styleSheet}><p>좋아하는 스타일</p><span>{styles.join('·') || '고르지 않음'}</span></button>
           </div>
         )}
         {/* 내 정보: 사용자 성별 (12/1 '아바타 성별'로 추가, 12/2 '성별'로 문구·코드 이름 바꿈). 서버 회원 정보(sex)에 저장하고 홈의 아바타 보기도 쓴다(gender.ts).
