@@ -174,11 +174,17 @@ class GarmentAnalysisIntegrationTest {
     @Test
     void retakeNeedsOnlyABooleanAndNeverTouchesBlobOrDb() throws Exception {
         var auth = session("authenticated");
-        for (String body : List.of("{\"retake\":true}", "{\"retake\":true,\"crop_blob\":3,\"category\":null}")) {
+        for (String body : List.of("{\"retake\":true}", "{\"retake\":true,\"crop_blob\":3,\"category\":null}",
+                "{\"retake\":true,\"retake_reason\":\"unknown\"}", "{\"retake\":true,\"retake_reason\":1}")) {
             REPLY.set(new Reply(200, "application/json", body));
             var response = post(auth, true, image("image", "image/png", PNG));
             assertThat(response.statusCode()).isEqualTo(200);
-            assertThat(response.body()).isEqualTo("{\"retake\":true}");
+            assertThat(response.body()).isEqualTo("{\"retake\":true,\"retake_reason\":null}");
+        }
+        for (String reason : List.of("worn", "small", "bg_fail")) {
+            REPLY.set(new Reply(200, "application/json", "{\"retake\":true,\"retake_reason\":\"" + reason + "\"}"));
+            assertThat(post(auth, true, image("image", "image/png", PNG)).body())
+                    .isEqualTo("{\"retake\":true,\"retake_reason\":\"" + reason + "\"}");
         }
         verifyNoInteractions(items, blobs);
     }
