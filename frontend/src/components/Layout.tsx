@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { fetchMe } from '../api/auth'
+import { setTodayRecsOwner } from '../todayRecs'
 import { errorText } from '../api/error'
 import { regionLabel } from '../api/region'
 import { locateNow } from '../locate'
@@ -111,6 +112,8 @@ export function Layout() {
       // 첫 가입 때 첫 설정을 저장하지 않고 나간 계정은 다음 로그인에 #/로 와 첫 설정을 다시 못 했다 (api/auth.ts 주석).
       // 첫 설정을 마치면 스타일을 서버에 저장하므로(Onboard.tsx), 스타일이 있으면 첫 설정을 마친 계정이다
       const needsOnboarding = me.preferredStyles.length === 0
+      // 오늘 받은 추천 코디를 이 기기에 계정별로 남기므로 지금 계정을 알려 준다. 다른 계정 것이면 지운다 (todayRecs.ts)
+      setTodayRecsOwner(me.id)
       useSessionStore.getState().acceptServerSession(nick, me.preferredStyles)
       // 첫 설정 전이면 어느 주소로 열렸든 첫 설정으로 보낸다 (옷장 등에서 새로고침해도 첫 설정을 마쳐야 앱을 쓴다)
       if (needsOnboarding) { if (pathname !== '/onboard') nav('/onboard', { replace: true }) }
