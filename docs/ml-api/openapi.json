@@ -1378,6 +1378,21 @@
             "type": "boolean",
             "title": "Fill Mockups",
             "default": false
+          },
+          "sex": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "MALE",
+                  "FEMALE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sex"
           }
         },
         "type": "object",

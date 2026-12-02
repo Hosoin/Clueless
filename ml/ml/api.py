@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, Form, Header, HTTPException, Request, UploadFile
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ml import blob, fitting, tidy
 from ml.garment import PROBE, STYLES, GarmentClassifier, style_scores
@@ -312,6 +312,13 @@ class RecommendRequest(BaseModel):
     # 옷이 부족하면 빈 칸을 기본 목업 옷으로 채운다 (ml/mockups.py). 사용자 옷만으로 날씨에 맞는 코디가 k개 이상이면 목업을 쓰지 않는다.
     # 켜면 응답 items에 "mock:…" id가 섞이고, 그 옷의 Blob 경로는 mockups에 있다. 옷장이 비어 있으면 목업만으로 된 코디를 낸다
     fill_mockups: bool = False
+    # 사용자 성별 (user_info.sex, 대소문자 무관). 목업 채우기에만 쓴다: MALE이면 원피스·스커트·블라우스·레깅스 목업을 넣지 않음. 없으면 전부
+    sex: Literal["MALE", "FEMALE"] | None = None
+
+    @field_validator("sex", mode="before")
+    @classmethod
+    def _upper_sex(cls, v: object) -> object:
+        return v.upper() if isinstance(v, str) else v
 
 
 class MockupOut(BaseModel):
@@ -501,7 +508,7 @@ def recommend_outfits(req: RecommendRequest, rec: Recommender = Depends(get_reco
         raise HTTPException(400, "include_id가 옷장 목록에 없습니다")
     if req.fill_mockups and any(is_mockup(i) for i in ids):
         raise HTTPException(400, "옷 id는 'mock:'으로 시작할 수 없습니다 (목업 id와 겹침)")
-    mockups = fill_items() if req.fill_mockups else None
+    mockups = fill_items(req.sex) if req.fill_mockups else None
     emb = {it.id: np.asarray(it.embedding, dtype=np.float32) for it in req.items if it.embedding is not None}
     items = [{**to_internal(d), "front_subcategory": d.get("subcategory")} for d in (it.model_dump(exclude={"embedding", "styles", "meta"}) for it in req.items)]
     if req.weather:

@@ -6,6 +6,7 @@
 - 벡터(임베딩)는 쓰지 않는다: 선 그림이라 궁합·스타일 모델이 실제 옷 사진만큼 읽지 못한다.
   궁합은 사용자 옷끼리만 재고, 스타일은 세부 종류마다 정한 태그(STYLES 열)로 낸다.
 - 덧입기(뷔스티에·조끼·카디건)는 채우지 않는다: 내부에서 아우터로 다뤄 뷔스티에가 겉옷 자리에 들어가므로.
+- 남성 사용자(sex=MALE)에겐 여성 옷(FEMALE_ONLY)을 채우지 않는다. 사용자가 직접 등록한 옷은 성별과 상관없이 그대로 쓴다.
 """
 
 from ml.vocab import to_internal
@@ -15,6 +16,7 @@ PREFIX = f"mockups/{VERSION}"
 ID_PREFIX = "mock:"
 COLORS = {"white": ("화이트", "#FFFDF7"), "black": ("블랙", "#222222")}
 FILL_CATEGORIES = {"상의", "하의", "아우터", "원피스"}
+FEMALE_ONLY = {"블라우스", "뷔스티에", "스커트", "레깅스", "원피스", "셔츠 원피스", "니트 원피스"}  # 남성 사용자에겐 채우지 않는 세부 종류
 
 # (폴더, 파일 이름, 종류, 세부 종류, 소매, 스타일 태그). shortcut: 스타일 태그는 감으로 정한 초안, 팀 의견으로 고친다
 CATALOG = [
@@ -62,11 +64,11 @@ def is_mockup(item_id: str) -> bool:
     return item_id.startswith(ID_PREFIX)
 
 
-def fill_items() -> list[dict]:
-    """추천 후보에 넣을 목업 (내부 이름, mockup=True). 색은 한 가지가 면적 전부."""
+def fill_items(sex: str | None = None) -> list[dict]:
+    """추천 후보에 넣을 목업 (내부 이름, mockup=True). 색은 한 가지가 면적 전부. sex가 MALE이면 FEMALE_ONLY는 뺀다 (모르면 전부)."""
     out = []
     for m in catalog():
-        if m["category"] not in FILL_CATEGORIES:
+        if m["category"] not in FILL_CATEGORIES or (sex == "MALE" and m["subcategory"] in FEMALE_ONLY):
             continue
         it = to_internal({"id": m["id"], "category": m["category"], "subcategory": m["subcategory"], "color": m["color"],
                           "colors": [{"name": m["color"], "ratio": 1.0}], "tags": []})

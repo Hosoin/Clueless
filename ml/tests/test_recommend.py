@@ -128,7 +128,7 @@ assert real.compat(alone, {}).tolist() == [0.5]  # 둘 다 벡터 없음
 print("ok (벡터 없는 옷)")
 
 # --- 목업 채우기 (fill_mockups): 내 옷으로 된 코디 먼저, 날씨에 맞는 코디가 k개보다 적을 때만 빈 칸을 목업으로 ---
-from ml.mockups import catalog, fill_items
+from ml.mockups import FEMALE_ONLY, catalog, fill_items
 from ml.weather import weather_from
 
 M = fill_items()
@@ -180,4 +180,17 @@ assert any(len({m["color"] for m in o["mockups"]}) == 2 for o in res), res
 tr = {"color": {"화이트": 0.9, "블랙": 0.1}, "subcategory": {}}
 mw, mb = next(m for m in M if m["id"] == "mock:bottom/denim_white"), next(m for m in M if m["id"] == "mock:bottom/denim_black")
 assert trend_scores([{"items": [mw]}, {"items": [mb]}], tr)[0].tolist() == [0.5, 0.5]
+# 성별: MALE이면 여성 옷 목업을 채우지 않음 (모르면 전부). 사용자 옷은 그대로. 소문자도 받고, 다른 값은 422
+assert not {m["front_subcategory"] for m in fill_items("MALE")} & FEMALE_ONLY and len(fill_items("MALE")) == 30  # 42벌 - (블라우스·스커트·레깅스·원피스 3종) × 2색
+assert {m["front_subcategory"] for m in fill_items("FEMALE")} == {m["front_subcategory"] for m in M}
+for sex, want_female in (("MALE", False), ("male", False), (None, True)):
+    body = {"items": [], "k": 5, "fill_mockups": True, "style": "페미닌", **({"sex": sex} if sex else {})}
+    r = client.post("/v1/outfits/recommend", json=body)
+    assert r.status_code == 200, r.text
+    subs = {m["subcategory"] for o in r.json()["outfits"] for m in o["mockups"]}
+    assert len(r.json()["outfits"]) >= 3 and bool(subs & FEMALE_ONLY) == want_female, (sex, subs)
+skirt = {"id": "s1", "category": "하의", "subcategory": "스커트", "color": "블랙"}
+r = client.post("/v1/outfits/recommend", json={"items": [skirt], "k": 2, "fill_mockups": True, "sex": "MALE"})
+assert all("s1" in o["items"] for o in r.json()["outfits"]) and r.json()["outfits"]  # 내 스커트는 그대로 씀
+assert client.post("/v1/outfits/recommend", json={"items": [], "fill_mockups": True, "sex": "X"}).status_code == 422
 print("ok (목업 채우기)")
