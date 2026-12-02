@@ -1,10 +1,15 @@
-// 아바타 성별(여자·남자). 첫 설정의 '아바타 성별' 단계와 설정의 '아바타' 칸에서 고르고, 홈의 아바타 보기가 읽는다 (12/1).
+// 사용자 성별(여자·남자). 첫 설정의 '성별' 단계와 설정의 '내 정보 › 성별'에서 고르고, 홈의 아바타 보기가 읽는다 (12/1).
+//  - 처음에는 아바타용 값이라 '아바타 성별'로 불렀다. 12/2부터 서버 회원 성별(sex)로 저장해 화면 문구는 '성별'로 바꿨고, 코드 이름(avatarGender)은 그대로 둔다
 //  - 기본값이 없다. 아직 안 골랐으면 null이고, 그때 [아바타로 보기]를 누르면 먼저 성별을 묻는다 (Home.tsx)
-//  - 고른 값은 이 기기에만 남긴다(localStorage 'clueless.avatarGender'). 서버 회원 정보에는 성별 칸이 없어서 보내지 않는다 (12/1 결정).
-//    그래서 다른 기기·브라우저(아이폰 Safari와 홈 화면 앱도 따로)에서는 다시 고른다
+//  - 서버 회원 정보에도 성별(sex)을 저장한다 (12/2, PROFILE_UPDATE_FE.md). 서버는 내 정보를 고칠 때(PATCH /api/auth/me)
+//    성별을 매번 꼭 받지만, 내 정보를 읽을 때(GET /api/auth/me)는 성별을 돌려주지 않는다.
+//    그래서 고른 값을 이 기기(localStorage 'clueless.avatarGender')에도 남겨 화면이 읽고, 서버에 보낼 때도 이 값을 쓴다.
+//    다른 기기·브라우저(아이폰 Safari와 홈 화면 앱도 따로)에서는 서버 값을 못 읽으므로 다시 고른다
 //  - 저장소를 못 쓰는 환경(사생활 보호 모드 등)에서는 이번에 켠 동안만 기억한다
 //  - 남자 아바타는 아직 그림이 없어 아바타 보기에서 '준비 중'만 보여 준다 (Home.tsx의 Avatar)
 // 다크 모드(theme.ts)처럼 계정이 아니라 기기 설정이라 S(store.ts)에 두지 않고 이 파일에 둔다
+import { updateProfile } from './api/auth'
+import type { ServerSex } from './api/auth'
 
 /** 아바타 성별 */
 export type AvatarGender = 'female' | 'male'
@@ -25,7 +30,22 @@ export function loadAvatarGender(): AvatarGender | null {
   return memo
 }
 
-/** 아바타 성별을 고르고 이 기기에 저장한다 */
+/** 앱의 성별 값을 서버 값으로 바꾼다 ('female' → 'FEMALE'). 서버는 대문자만 받는다 */
+export const toServerSex = (g: AvatarGender): ServerSex => (g === 'male' ? 'MALE' : 'FEMALE')
+
+/**
+ * 성별을 바꾼다: 서버에 먼저 저장하고(PATCH /api/auth/me의 sex만), 성공하면 이 기기에도 저장한다.
+ * 서버가 실패하면 이 기기 값도 그대로 두고 ApiError를 던진다. 부르는 화면이 알림(errorText)을 띄운다.
+ * 서버 로그인이 아니면(가짜 로그인) updateProfile이 아무것도 보내지 않으므로 이 기기에만 저장된다.
+ * 부르는 곳: 설정의 '성별'(Settings.tsx), 홈의 성별 묻는 창(Home.tsx)
+ */
+export async function changeAvatarGender(g: AvatarGender): Promise<void> {
+  await updateProfile({ sex: toServerSex(g) })
+  saveAvatarGender(g)
+}
+
+/** 아바타 성별을 이 기기에만 저장한다. 서버에도 저장하려면 changeAvatarGender를 쓴다.
+ *  첫 설정은 고를 때 이 기기에만 두고, 마지막 '시작하기'에서 닉네임·스타일과 함께 서버에 보낸다 (Onboard.tsx) */
 export function saveAvatarGender(g: AvatarGender) {
   memo = g
   try { localStorage.setItem(KEY, g) } catch { /* 저장소를 못 쓰면 이번에 켠 동안만 */ }

@@ -1,6 +1,7 @@
 // 로그인 확인·Google 로그인·로그아웃 (closet-service의 AuthController 기준, BE의 FE 연동 요약 1~4장).
 //  - GET  /api/auth/me          로그인했으면 200 + 사용자 정보 + CSRF 토큰 헤더(X-CSRF-TOKEN), 아니면 401
-//  - PATCH /api/auth/me        내 정보 부분 수정(닉네임·좋아하는 스타일). 첫 설정을 마칠 때 쓴다. CSRF 토큰 필요, 성공하면 204
+//  - PATCH /api/auth/me        내 정보 부분 수정(성별·닉네임·좋아하는 스타일). 성별(sex)은 매번 꼭 보내야 한다(12/1 BE 변경, PROFILE_UPDATE_FE.md).
+//                               첫 설정을 마칠 때, 설정에서 스타일·성별을 바꿀 때, 홈에서 성별을 처음 고를 때 쓴다. CSRF 토큰 필요, 성공하면 204(본문 없음)
 //  - POST /api/auth/logout      로그아웃. 같은 세션의 CSRF 토큰이 필요하고, 없거나 틀리면 403. 성공하면 204(본문 없음)
 //  - GET  /oauth2/authorization/google   Google 로그인 시작 (fetch가 아니라 브라우저 화면 이동으로 부른다)
 import { ApiError } from './error'
@@ -52,19 +53,28 @@ export async function fetchMe(): Promise<Me | null> {
   return { ...me, preferredStyles: Array.isArray(me.preferredStyles) ? me.preferredStyles : [] }
 }
 
-/** PATCH /api/auth/me에 보낼 값. 보낸 칸만 바뀌고 빠진 칸은 서버 값이 그대로 남는다.
- *  nickName: 앞뒤 공백을 뺀 2~12자. preferredStyles: 미니멀·캐주얼·클래식·페미닌·스트리트·스포티 중 겹치지 않는 0~3개 (seed.ts의 STYLES와 같은 이름) */
-export type ProfilePatch = { nickName?: string; preferredStyles?: string[] }
+/** 서버에 보내는 성별 값. 대문자 그대로만 받는다(소문자·빈 값·null은 400). 앱 안의 'female'·'male'은 avatarGender.ts의 toServerSex로 바꾼다 */
+export type ServerSex = 'MALE' | 'FEMALE'
+
+/** PATCH /api/auth/me에 보낼 값. 닉네임·스타일은 보낸 칸만 바뀌고 빠진 칸은 서버 값이 그대로 남는다.
+ *  - sex: 필수. 서버가 모든 PATCH에서 요구한다(빠지면 400이고 같이 보낸 닉네임·스타일도 저장되지 않음).
+ *    GET /api/auth/me는 성별을 돌려주지 않아서 서버 값을 읽어 올 수 없다. 그래서 늘 사용자가 이 기기에서 고른 값을 보내고,
+ *    고른 적이 없으면 아무 값이나 넣지 말고 먼저 고르게 한다 (명세: 기본값을 추정해 저장하지 않는다)
+ *  - nickName: 앞뒤 공백을 뺀 2~12자
+ *  - preferredStyles: 미니멀·캐주얼·클래식·페미닌·스트리트·스포티 중 겹치지 않는 0~3개 (seed.ts의 STYLES와 같은 이름) */
+export type ProfilePatch = { sex: ServerSex; nickName?: string; preferredStyles?: string[] }
 
 /** 내 정보 수정 요청을 한 번 보낸다. 상태 코드만 돌려주고 판단은 updateProfile()이 한다 (204는 본문이 없다) */
 const patchMe = async (patch: ProfilePatch) =>
   (await closetFetch('/api/auth/me', { method: 'PATCH', body: JSON.stringify(patch), timeoutMs: AUTH_TIMEOUT_MS })).status
 
 /**
- * 내 정보(닉네임·좋아하는 스타일)를 서버에 저장한다. 첫 설정의 '시작하기'에서 부른다. 실패하면 ApiError를 던진다.
+ * 내 정보(성별·닉네임·좋아하는 스타일)를 서버에 저장한다. 실패하면 ApiError를 던진다.
+ * - 부르는 곳: 첫 설정의 '시작하기'(Onboard.tsx), 설정의 좋아하는 스타일 저장(Settings.tsx), 성별 바꾸기(avatarGender.ts의 changeAvatarGender)
  * - 서버 로그인이 아니면(카카오·Apple 가짜 로그인, 로그인 없이 둘러보기) 서버에 보낼 곳이 없어 바로 끝난다.
  * - CSRF 토큰이 없거나 403이면 /me로 토큰을 새로 받아 한 번만 다시 보낸다 (logout()과 같은 방식).
  * - 401은 세션이 끝난 것이라 '다시 로그인해 주세요'로, 400은 값이 서버 규칙에 맞지 않는 것이라 따로 알린다.
+ * - 503(서버 DB 오류) 등 그 밖의 실패도 저장되지 않은 것이라 성공으로 넘기지 않는다. 화면은 errorText로 '잠시 후 다시'를 보여 준다.
  */
 export async function updateProfile(patch: ProfilePatch): Promise<void> {
   if (!serverSession) return
@@ -77,7 +87,7 @@ export async function updateProfile(patch: ProfilePatch): Promise<void> {
   }
   if (status === 204 || status === 200) return
   if (status === 401) { serverSession = false; clearCsrf(); throw expired() }
-  if (status === 400) throw new ApiError(400, 'BAD_REQUEST', '저장할 수 없는 값이 있어요. 닉네임과 스타일을 확인해 주세요')
+  if (status === 400) throw new ApiError(400, 'BAD_REQUEST', '저장할 수 없는 값이 있어요. 성별·닉네임·스타일을 확인해 주세요')
   if (status === 403) throw new ApiError(403, 'CSRF', '저장하지 못했어요. 새로고침한 뒤 다시 해 주세요')
   throw new ApiError(status, `HTTP_${status}`, '저장하지 못했어요')
 }
