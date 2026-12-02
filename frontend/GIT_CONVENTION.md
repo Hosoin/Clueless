@@ -144,7 +144,7 @@ refactor(closet): 필터 로직을 훅으로 분리
 - 리뷰어 1명 이상의 승인을 받아야 머지할 수 있습니다. 본인의 PR은 본인이 승인하지 않습니다.
 - `frontend-dev`로 올리는 작업 브랜치 PR은 팀장이 승인합니다.
 - 리뷰어는 PR 브랜치를 실행해 화면이 정상인지 확인한 뒤 승인합니다.
-- CI(lint, build)가 통과해야 머지할 수 있습니다.
+- CI(lint, build)가 통과해야 머지할 수 있습니다. CI는 `frontend-dev`, `frontend`, `main`으로 올리는 PR에서 `frontend/`가 바뀌면 자동으로 돕니다. (`.github/workflows/frontend-ci.yml`의 `check`)
 
 ## 5. 머지 방식
 
@@ -178,7 +178,7 @@ GitHub Ruleset으로 설정합니다. (Settings → Rules → Rulesets)
 | 브랜치 | 상태 | 규칙 |
 | --- | --- | --- |
 | `frontend` | 적용 중 | PR 필수, 승인 1명 이상, CI(`check`) 통과 필수, force push·삭제 금지 |
-| `frontend-dev` | 적용 예정 | `frontend`와 같은 규칙을 GitHub Ruleset에 추가해야 합니다. 설정 전까지는 직접 푸시하지 않고 항상 PR로 반영합니다 |
+| `frontend-dev` | 적용 예정 | `frontend`와 같은 규칙을 GitHub Ruleset에 추가해야 합니다. CI(`check`)는 이미 `frontend-dev` 대상 PR에서 돌지만, Ruleset에서 통과 필수로 지정하기 전까지는 실패해도 머지가 막히지 않습니다. 설정 전까지는 직접 푸시하지 않고 항상 PR로 반영하며, CI가 실패한 PR은 머지하지 않습니다 |
 | `main` | 미적용 | 백엔드, ML 팀과 공용이라 팀 간 합의 후 적용합니다 |
 
 - `frontend`는 팀장만 규칙을 우회할 수 있습니다. (Ruleset의 Bypass list)
