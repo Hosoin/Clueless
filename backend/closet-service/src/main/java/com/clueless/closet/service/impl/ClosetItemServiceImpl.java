@@ -17,15 +17,18 @@ import com.clueless.closet.repository.ClosetItemRepository.EditField;
 import com.clueless.closet.repository.ClosetItemRepository.ListOrder;
 import com.clueless.closet.service.ClosetColor;
 import com.clueless.closet.service.ClosetItemService;
+import com.clueless.closet.service.ClosetPreviewBlobClient;
 
 @Service
 public class ClosetItemServiceImpl implements ClosetItemService {
 
     private static final Pattern HEX = Pattern.compile("#[0-9A-Fa-f]{6}");
     private final ClosetItemRepository items;
+    private final ClosetPreviewBlobClient blobs;
 
-    public ClosetItemServiceImpl(ClosetItemRepository items) {
+    public ClosetItemServiceImpl(ClosetItemRepository items, ClosetPreviewBlobClient blobs) {
         this.items = items;
+        this.blobs = blobs;
     }
 
     @Override
@@ -82,6 +85,15 @@ public class ClosetItemServiceImpl implements ClosetItemService {
             if (!color.equals(draft.color())) {
                 edits.put(EditField.COLOR, color);
             }
+        }
+        String image = draft.imageBlob();
+        if (blobs.isDraftKey(image)) {
+            // ML 임시 크롭은 1일 뒤 지워지므로 등록 의류 컨테이너로 복사한다. 복사 실패(503)면 확정도 되돌린다
+            image = blobs.promoteDraft(userId, itemId, image).orElse(null);
+            edits.put(EditField.IMAGE_BLOB, image);
+        }
+        if (image != null && !image.isBlank()) {
+            edits.put(EditField.TIDY_STATUS, "PENDING"); // ClosetTidyWorker가 AI 정리 사진을 만든다
         }
         write(userId, itemId, true, edits);
     }

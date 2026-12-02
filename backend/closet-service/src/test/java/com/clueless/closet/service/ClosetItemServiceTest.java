@@ -81,7 +81,7 @@ class ClosetItemServiceTest {
     void sameSessionCsrfTokenAllowsConfirmAndPatch() throws Exception {
         var session = member();
         String csrf = csrf(session);
-        when(items.lockDraft(OWNER, ITEM)).thenReturn(Optional.of(new DraftValues("상의", "네이비")));
+        when(items.lockDraft(OWNER, ITEM)).thenReturn(Optional.of(new DraftValues("상의", "네이비", null)));
         when(items.edit(OWNER, ITEM, true, Map.of())).thenReturn(true);
         String name = "옷" + "🧥".repeat(49);
         when(items.edit(OWNER, ITEM, false, Map.of(EditField.NAME, name, EditField.MEMO, ""))).thenReturn(true);

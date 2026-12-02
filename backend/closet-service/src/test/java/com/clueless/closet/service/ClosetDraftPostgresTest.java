@@ -100,7 +100,7 @@ class ClosetDraftPostgresTest {
             assertThat(unselected.name()).isEqualTo("상의");
             long unknownId = Long.parseLong(unselected.id());
             var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
-            var edits = new ClosetItemServiceImpl(items);
+            var edits = new ClosetItemServiceImpl(items, blobs());
             assertThat(status(() -> tx.executeWithoutResult(s -> edits.confirm(owner, unknownId, json.readTree("{}")))))
                     .isEqualTo(400);
             assertThat(db.queryForMap("SELECT status, color, color_hex FROM public.closet_items WHERE id = ?", unknownId))
@@ -117,7 +117,7 @@ class ClosetDraftPostgresTest {
                 INSERT INTO public.closet_items (user_id, category, color, status)
                 VALUES (?, '상의', '네이비', 'CONFIRMED') RETURNING id
                 """, Long.class, owner);
-        assertThat(new ClosetItemServiceImpl(items).detail(owner, imageless).previewUrl()).isNull();
+        assertThat(new ClosetItemServiceImpl(items, blobs()).detail(owner, imageless).previewUrl()).isNull();
         db.update("UPDATE public.closet_items SET disp_yn = 'N' WHERE id = ?", visible);
         assertThat(items.findImageBlob(owner, visible)).isEmpty();
         assertThat(db.queryForObject("SELECT status FROM public.closet_items WHERE id = ?", String.class, visible))
@@ -128,7 +128,7 @@ class ClosetDraftPostgresTest {
     }
 
     private static void checkItemList(JdbcTemplate db, ClosetItemRepository items, long owner, long other) {
-        var service = new ClosetItemServiceImpl(items);
+        var service = new ClosetItemServiceImpl(items, blobs());
         long newer = listFixture(db, owner, "상의", "블랙", "Y", "CONFIRMED", "Y", "2026-11-02", LEGACY_KEY);
         long older = listFixture(db, owner, "상의", " 블랙 ", "N", "CONFIRMED", "Y", "2026-11-01", null);
         long alias = listFixture(db, owner, "상의", "검은색", "N", "CONFIRMED", "Y", "2026-11-01", "   ");
@@ -171,7 +171,7 @@ class ClosetDraftPostgresTest {
     }
 
     private static void checkItemWrites(JdbcTemplate db, ClosetItemRepository items, long owner, long other) throws Exception {
-        var service = new ClosetItemServiceImpl(items);
+        var service = new ClosetItemServiceImpl(items, blobs());
         var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
         var json = new JsonMapper();
         String ml = "{\"colors\":[{\"name\":\"검정\",\"rgb\":[0,0,0]}],\"embedding\":[0.25,-0.5]}";
@@ -204,7 +204,7 @@ class ClosetDraftPostgresTest {
         service.update(owner, clean, json.readTree("{\"color\":\"빨간색\"}"));
         assertThat(db.queryForMap("SELECT color, color_hex FROM public.closet_items WHERE id = ?", clean))
                 .containsEntry("color", "레드").containsEntry("color_hex", "#aBcDeF");
-        assertThat(items.findImageBlob(owner, clean)).contains(BLOB);
+        assertThat(items.findImageBlob(owner, clean)).contains(promoted(owner, clean));
         assertThat(items.findImageBlob(other, clean)).isEmpty();
 
         String name = "옷" + "🧥".repeat(49);
@@ -214,7 +214,8 @@ class ClosetDraftPostgresTest {
         var confirmed = db.queryForMap("SELECT * FROM public.closet_items WHERE id = ?", missingColor);
         assertThat(confirmed).containsEntry("status", "CONFIRMED").containsEntry("name", name).containsEntry("category", "아우터")
                 .containsEntry("subcategory", null).containsEntry("color", "데님").containsEntry("memo", "")
-                .containsEntry("color_hex", "#00bbff").containsEntry("image_blob", BLOB)
+                .containsEntry("color_hex", "#00bbff").containsEntry("image_blob", promoted(owner, missingColor))
+                .containsEntry("tidy_status", "PENDING").containsEntry("tidy_attempts", 0)
                 .containsEntry("meta_json", before.get("meta_json")).containsEntry("created_at", before.get("created_at"));
         assertThat(confirmed.get("updated_at")).isNotEqualTo(before.get("updated_at"));
         assertThat(db.queryForMap("SELECT cardinality(styles) AS styles, cardinality(tags) AS tags FROM public.closet_items WHERE id = ?",
@@ -243,7 +244,8 @@ class ClosetDraftPostgresTest {
         assertThat(detail.tags()).containsExactly("봄", "쉼,표");
         assertThat(detail.recommendYn()).isEqualTo("N");
         assertThat(detail.previewUrl()).isEqualTo("/api/closet/preview?id=" + missingColor);
-        assertThat(items.findImageBlob(owner, missingColor)).contains(BLOB);
+        assertThat(items.findImageBlob(owner, missingColor)).contains(promoted(owner, missingColor));
+        checkTidyQueue(db, items, owner, missingColor);
         var include = json.readTree("{\"recommend_yn\":\"Y\"}");
         service.update(owner, missingColor, include);
         assertThat(db.queryForObject("SELECT recommend_yn FROM public.closet_items WHERE id = ?", String.class, missingColor))
@@ -275,6 +277,54 @@ class ClosetDraftPostgresTest {
         assertThat(confirmedOnce).containsExactlyInAnyOrder(204, 404);
         assertThat(db.queryForObject("SELECT memo FROM public.closet_items WHERE id = ?", String.class, contested))
                 .isEqualTo("confirm-" + confirmedOnce.indexOf(204));
+    }
+
+    // 확정 때 ML 임시 크롭을 등록 의류 경로로 복사한 것처럼 동작하는 저장소 (실제 Blob은 ClosetPreviewIntegrationTest)
+    private static ClosetPreviewBlobClient blobs() {
+        var blobs = mock(ClosetPreviewBlobClient.class);
+        when(blobs.isDraftKey(anyString())).thenAnswer(i -> i.<String>getArgument(0).startsWith("closet-drafts/"));
+        when(blobs.promoteDraft(anyLong(), anyLong(), anyString()))
+                .thenAnswer(i -> java.util.Optional.of(promoted(i.getArgument(0), i.getArgument(1))));
+        return blobs;
+    }
+
+    private static String promoted(long userId, long itemId) {
+        return "items/" + userId + "/" + itemId + ".webp";
+    }
+
+    // 정리 대기열: 한 번에 한 서버만 가져가고, 429는 횟수를 돌려주고, 끝나면 미리보기가 정리 사진으로 바뀐다
+    private static void checkTidyQueue(JdbcTemplate db, ClosetItemRepository items, long owner, long id) throws Exception {
+        db.update("UPDATE public.closet_items SET tidy_status = 'NONE' WHERE tidy_status = 'PENDING' AND id <> ?", id);
+        assertThat(race(i -> items.claimTidy(3, 600).isPresent() ? 1 : 0)).containsExactlyInAnyOrder(1, 0);
+        var first = db.queryForMap("SELECT tidy_status, tidy_attempts, tidy_token FROM public.closet_items WHERE id = ?", id);
+        assertThat(first).containsEntry("tidy_status", "RUNNING").containsEntry("tidy_attempts", 1);
+        var firstToken = (java.util.UUID) first.get("tidy_token");
+        assertThat(items.retryTidy(id, java.util.UUID.randomUUID(), true)).isFalse(); // 다른 시도의 토큰은 못 바꿈
+        assertThat(items.retryTidy(id, firstToken, true)).isTrue();
+        var job = items.claimTidy(3, 600).orElseThrow();
+        assertThat(job.id()).isEqualTo(id);
+        assertThat(job.imageBlob()).isEqualTo(promoted(owner, id));
+        assertThat(job.token()).isNotEqualTo(firstToken);
+        assertThat(db.queryForObject("SELECT tidy_attempts FROM public.closet_items WHERE id = ?", Integer.class, id)).isEqualTo(1);
+        assertThat(items.claimTidy(3, 600)).isEmpty();
+
+        // A가 멈춘 사이 B가 다시 가져가면, 늦게 끝난 A는 성공이든 실패든 아무것도 바꾸지 못한다
+        db.update("UPDATE public.closet_items SET tidy_at = clock_timestamp() - interval '11 minutes' WHERE id = ?", id);
+        var b = items.claimTidy(3, 600).orElseThrow();
+        assertThat(items.finishTidy(id, job.token(), true, "items/" + owner + "/tidy/a.webp", "items/" + owner + "/avatar/a.png")).isFalse();
+        assertThat(items.finishTidy(id, job.token(), false, null, null)).isFalse();
+        assertThat(db.queryForMap("SELECT tidy_status, tidy_blob FROM public.closet_items WHERE id = ?", id))
+                .containsEntry("tidy_status", "RUNNING").containsEntry("tidy_blob", null);
+        String tidy = "items/" + owner + "/tidy/" + id + "-" + b.token() + ".webp";
+        assertThat(items.finishTidy(id, b.token(), true, tidy, "items/" + owner + "/avatar/" + id + "-" + b.token() + ".png")).isTrue();
+        assertThat(items.findImageBlob(owner, id)).contains(tidy);
+        assertThat(db.queryForObject("SELECT tidy_token FROM public.closet_items WHERE id = ?", Object.class, id)).isNull();
+
+        db.update("UPDATE public.closet_items SET tidy_status = 'PENDING', tidy_attempts = 3 WHERE id = ?", id);
+        assertThat(items.failExhaustedTidy(3, 600)).isEqualTo(1);
+        assertThat(items.claimTidy(3, 600)).isEmpty();
+        assertThat(items.findImageBlob(owner, id)).contains(promoted(owner, id));
+        db.update("UPDATE public.closet_items SET tidy_status = 'DONE', tidy_blob = ? WHERE id = ?", tidy, id);
     }
 
     private static int status(Runnable action) {
@@ -320,6 +370,7 @@ class ClosetDraftPostgresTest {
         db.execute(Files.readString(SQL.resolve("migrations/002_drop_closet_items_status_default.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/003_closet_item_color_hex.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/004_closet_item_recommend_yn.sql")));
+        db.execute(Files.readString(SQL.resolve("migrations/009_closet_item_tidy.sql")));
         assertStatusRequired(db, owner);
         assertThat(db.queryForMap("""
                 SELECT status, disp_yn, name, memo, meta_json->>'legacy' AS legacy, user_id, color_hex, recommend_yn
@@ -327,9 +378,10 @@ class ClosetDraftPostgresTest {
                 """, id)).containsEntry("status", "CONFIRMED").containsEntry("disp_yn", "Y").containsEntry("name", null)
                 .containsEntry("memo", "keep this").containsEntry("legacy", "true").containsEntry("user_id", owner)
                 .containsEntry("color_hex", null).containsEntry("recommend_yn", "Y");
+        assertThat(db.queryForObject("SELECT tidy_status FROM public.closet_items WHERE id = ?", String.class, id)).isEqualTo("NONE");
         var items = new ClosetItemRepository(JdbcClient.create(db));
         assertThat(items.findImageBlob(owner, id)).contains(LEGACY_KEY);
-        var service = new ClosetItemServiceImpl(items);
+        var service = new ClosetItemServiceImpl(items, blobs());
         assertThat(service.list(owner, "상의", "버건디", "Y", null).items()).extracting(ClosetItemService.ItemSummary::id)
                 .containsExactly(Long.toString(id));
         assertThat(db.queryForObject("SELECT color FROM public.closet_items WHERE id = ?", String.class, id))
@@ -347,7 +399,7 @@ class ClosetDraftPostgresTest {
 
     private static void assertConstraints(JdbcTemplate db, long id) {
         for (String update : List.of("disp_yn = 'X'", "disp_yn = NULL", "recommend_yn = 'X'", "recommend_yn = NULL",
-                "status = 'HIDDEN'", "name = repeat('🧥', 51)")) {
+                "status = 'HIDDEN'", "name = repeat('🧥', 51)", "tidy_status = 'X'")) {
             assertThatExceptionOfType(DataIntegrityViolationException.class)
                     .isThrownBy(() -> db.update("UPDATE public.closet_items SET " + update + " WHERE id = ?", id));
         }
