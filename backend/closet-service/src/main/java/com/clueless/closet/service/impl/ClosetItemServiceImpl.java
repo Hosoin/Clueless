@@ -43,6 +43,7 @@ public class ClosetItemServiceImpl implements ClosetItemService {
             case null -> ListOrder.NEWEST;
             case "recently_worn" -> ListOrder.RECENTLY_WORN;
             case "least_recently_worn" -> ListOrder.LEAST_RECENTLY_WORN;
+            case "most_worn" -> ListOrder.MOST_WORN;
             case "most_recommended" -> ListOrder.MOST_RECOMMENDED;
             default -> throw badRequest();
         };

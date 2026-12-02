@@ -187,9 +187,10 @@ class CalendarPostgresIntegrationTest {
         db.update("UPDATE public.closet_items SET recommend_yn = 'N' WHERE id IN (?, ?, ?)", tie, older, unworn);
         db.update("UPDATE public.closet_items SET color = '화이트' WHERE id = ?", tie);
 
-        calendar(owner, LEAP_DAY, "Y", shirt, tie, foreign);
+        calendar(owner, LEAP_DAY, "Y", tie, foreign);
         calendar(owner, "2024-02-28", "Y", shirt);
-        calendar(owner, "2024-02-27", "Y", older);
+        calendar(owner, "2024-02-27", "Y", shirt);
+        calendar(owner, "2024-02-26", "Y", older);
         calendar(owner, LEAP_DAY, "N", older, unworn);
         calendar(other, LEAP_DAY, "Y", older, unworn);
         saved(owner, unworn);
@@ -202,7 +203,10 @@ class CalendarPostgresIntegrationTest {
 
         assertClosetOrder(get(ITEMS), older, tie, shirt, unworn);
         assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), tie, shirt, older, unworn);
-        assertClosetOrder(get(ITEMS).param("sort", "least_recently_worn"), unworn, older, tie, shirt);
+        assertClosetOrder(get(ITEMS).param("sort", "least_recently_worn"), unworn, older, shirt, tie);
+        // The shirt leads by frequency, and the coat ties the knit by count despite a different last-worn date.
+        assertClosetOrder(get(ITEMS).param("sort", "most_worn"), shirt, older, tie, unworn);
+        assertClosetOrder(get(ITEMS).param("sort", "most_worn").param("category", "상의"), shirt, tie, unworn);
         // Shirt has two wear days but ties at three recommendation requests; both beat the newer coat with two.
         assertClosetOrder(get(ITEMS).param("sort", "most_recommended").param("user_id", Long.toString(other)),
                 tie, shirt, older, unworn);
@@ -213,6 +217,7 @@ class CalendarPostgresIntegrationTest {
                 .param("color", "블랙").param("recommend_yn", "N"), unworn);
         assertWearCount(shirt, 2);
         assertWearCount(older, 1);
+        assertWearCount(tie, 1);
         assertWearCount(unworn, 0);
         for (long unavailable : List.of(foreign, hidden, draft)) {
             mvc.perform(get(ITEMS + "/{id}", unavailable).session(member)).andExpect(status().isNotFound());
@@ -235,6 +240,7 @@ class CalendarPostgresIntegrationTest {
             assertWearCount(futureItem, 0);
             assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), todayItem, futureItem);
             assertClosetOrder(get(ITEMS).param("sort", "least_recently_worn"), futureItem, todayItem);
+            assertClosetOrder(get(ITEMS).param("sort", "most_worn"), todayItem, futureItem);
         }
     }
 
@@ -242,6 +248,7 @@ class CalendarPostgresIntegrationTest {
     void closetWearReflectsSameDayReselectionReplacementAndDeletion() throws Exception {
         long top = item(owner, 1, "셔츠", "상의");
         long bottom = item(owner, 2, "바지", "하의");
+        db.update("UPDATE public.closet_items SET created_at = TIMESTAMPTZ '2024-02-01 00:00:00Z' WHERE id = ?", bottom);
         calendar(owner, "2024-02-28", "Y", top);
         String token = csrf(member);
         String topOnly = "{\"closetItemIds\":[\"%d\"]}".formatted(top);
@@ -249,16 +256,19 @@ class CalendarPostgresIntegrationTest {
         write(LEAP_DAY, token, topOnly).andExpect(status().isNoContent());
         assertWearCount(top, 2);
         assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), top, bottom);
+        assertClosetOrder(get(ITEMS).param("sort", "most_worn"), top, bottom);
 
         write(LEAP_DAY, token, "{\"closetItemIds\":[\"%d\"]}".formatted(bottom)).andExpect(status().isNoContent());
         assertWearCount(top, 1);
         assertWearCount(bottom, 1);
         assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), bottom, top);
+        assertClosetOrder(get(ITEMS).param("sort", "most_worn"), top, bottom);
 
         remove(LEAP_DAY, token).andExpect(status().isNoContent());
         assertWearCount(top, 1);
         assertWearCount(bottom, 0);
         assertClosetOrder(get(ITEMS).param("sort", "recently_worn"), top, bottom);
+        assertClosetOrder(get(ITEMS).param("sort", "most_worn"), top, bottom);
     }
 
     private void assertClosetOrder(MockHttpServletRequestBuilder request, long... ids) throws Exception {

@@ -189,19 +189,19 @@ curl -i http://localhost:8082/test
 
 같은 오리진이나 프록시를 권장합니다. 직접 호출 시 로컬 FE `http://localhost:5173`에는 `/api/auth/me`의 `X-CSRF-TOKEN` 헤더 조회와 위 confirm/PATCH만 CORS로 허용됩니다. 그 경우에도 `credentials: 'include'`와 CSRF 헤더가 필요합니다.
 
-## 의류 목록 조회 (미배포 로컬 계약)
+## 의류 목록 조회
 
 `GET /api/closet/items?category=상의&color=블랙&recommend_yn=N` — 로그인 세션 쿠키가 필요하며 CSRF 토큰은 필요하지 않습니다. 본인의 `CONFIRMED`, `disp_yn = 'Y'` 의류만 반환합니다. `sort`를 생략하면 기존 `created_at DESC, id DESC`(최근 넣은 순)입니다.
 
 - `category`, `color`, `recommend_yn`은 각각 선택 사항이며, 전달한 조건은 AND로 결합합니다. 한글 쿼리는 URL 인코딩해서 전송합니다.
-- `sort`는 `recently_worn`(최근 입은 순, 미착용은 끝), `least_recently_worn`(오래 안 입은 순, 미착용은 처음), `most_recommended`(추천 많은 순, 0회는 끝)를 지원합니다. 동률은 최근 넣은 순을 따르며, `sort` 빈 값·미지원 값·중복은 `400`입니다. [정렬·집계 기준 및 FE 연동](docs/FE_API_HANDOFF.md#11-옷장-목록-조회-및-정렬-미배포-로컬-계약)을 참고하세요.
+- 기존 정렬 `recently_worn`(최근 입은 순, 미착용은 끝), `least_recently_worn`(오래 안 입은 순, 미착용은 처음), `most_recommended`(추천 많은 순, 0회는 끝)와 상세 `wearCount`는 전날 배포·사용자 테스트가 완료됐습니다. 이번에 추가한 `most_worn`(자주 입은 순, 미착용은 끝)만 현재 개발서버 반영 전인 로컬 계약입니다. `GET /api/closet/items?sort=most_worn`은 상세 `wearCount`와 같은 본인의 활성 캘린더 최종 구성에서 KST 오늘까지의 서로 다른 착용일 수 내림차순입니다. 모든 동률은 최근 넣은 순(`created_at DESC, id DESC`)을 따르며 응답 필드는 변경되지 않습니다. `sort` 빈 값·미지원 값·중복은 `400`입니다. [정렬·집계 기준 및 FE 연동](docs/FE_API_HANDOFF.md#11-옷장-목록-조회-및-정렬)을 참고하세요.
 - 종류/색상 필터의 **전체**는 해당 파라미터 생략입니다. `recommend_yn` 생략은 추천 포함/제외 모두, `N`은 추천에서 제외한 의류, `Y`는 추천에 포함한 의류입니다. 추천 제외는 숨김/삭제가 아닙니다.
 - 응답은 `{"total_count":1,"items":[{"id":"5000000001","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=5000000001"}]}` 형태입니다(설명용 예시, 실제 데이터/검증 결과 아님). `id`는 문자열이며 각 항목은 `id`, `name`, `preview_url`만 포함합니다. `preview_url`은 상세 조회와 같은 상대 경로 또는 JSON `null`입니다.
 - 0건도 `200`과 `{"total_count":0,"items":[]}`를 반환합니다. 색상 선택지는 FE 18색 상수를 사용하며 `color_options`는 반환하지 않습니다.
 
-## 의류 상세 조회 및 삭제 (미배포 로컬 계약)
+## 의류 상세 조회 및 삭제
 
-아래는 미배포 로컬 계약이며, 원격 DB 적용·배포 완료를 의미하지 않습니다.
+상세 조회(`wearCount` 포함)는 전날 배포·사용자 테스트가 완료됐습니다. 삭제는 아래에 기술한 미배포 로컬 계약이며 배포 완료를 의미하지 않습니다.
 
 | 요청 | 처리 |
 | --- | --- |

@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClosetItemRepository {
 
+    private static final String WEAR_COUNT = "COUNT(DISTINCT cal.outfit_date)";
     private static final String WORN_DATES = """
             FROM public.outfit_calendar cal
             JOIN public.outfit_calendar_items link ON link.calendar_id = cal.id
@@ -92,19 +93,21 @@ public class ClosetItemRepository {
 
     public record DraftValues(String category, String color, String imageBlob) { }
 
-    public enum ListOrder { NEWEST, RECENTLY_WORN, LEAST_RECENTLY_WORN, MOST_RECOMMENDED }
+    public enum ListOrder { NEWEST, RECENTLY_WORN, LEAST_RECENTLY_WORN, MOST_WORN, MOST_RECOMMENDED }
 
     public List<ListValues> findList(long userId, String category, List<String> colorLabels, String recommendYn,
             ListOrder order) {
         String history = switch (order) {
             case NEWEST -> "";
-            case RECENTLY_WORN, LEAST_RECENTLY_WORN -> """
+            case RECENTLY_WORN, LEAST_RECENTLY_WORN, MOST_WORN -> """
                     LEFT JOIN (
-                        SELECT link.closet_item_id, MAX(cal.outfit_date) AS last_worn
+                        SELECT link.closet_item_id, %s
                         %s
                         GROUP BY link.closet_item_id
                     ) worn ON worn.closet_item_id = item.id
-                    """.formatted(WORN_DATES);
+                    """.formatted(
+                            order == ListOrder.MOST_WORN ? WEAR_COUNT + " AS wear_count" : "MAX(cal.outfit_date) AS last_worn",
+                            WORN_DATES);
             case MOST_RECOMMENDED -> """
                     LEFT JOIN (
                         SELECT link.closet_item_id, COUNT(DISTINCT rec.request_id) AS recommendation_count
@@ -140,6 +143,7 @@ public class ClosetItemRepository {
             case NEWEST -> "";
             case RECENTLY_WORN -> "worn.last_worn DESC NULLS LAST, ";
             case LEAST_RECENTLY_WORN -> "worn.last_worn ASC NULLS FIRST, ";
+            case MOST_WORN -> "COALESCE(worn.wear_count, 0) DESC, ";
             case MOST_RECOMMENDED -> "COALESCE(recommendations.recommendation_count, 0) DESC, ";
         };
         return jdbc.sql(sql + " ORDER BY " + primaryOrder + "item.created_at DESC, item.id DESC").params(params)
@@ -154,12 +158,12 @@ public class ClosetItemRepository {
                 SELECT item.id, item.name, item.category, item.subcategory, item.color, item.color_hex,
                        item.styles, item.tags, item.memo, item.recommend_yn,
                        NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image,
-                       (SELECT COUNT(DISTINCT cal.outfit_date)
+                       (SELECT %s
                         %s
                             AND link.closet_item_id = item.id) AS wear_count
                 FROM public.closet_items item
                 WHERE item.user_id = :userId AND item.id = :id AND item.status = 'CONFIRMED' AND item.disp_yn = 'Y'
-                """.formatted(WORN_DATES))
+                """.formatted(WEAR_COUNT, WORN_DATES))
                 .param("userId", userId).param("id", itemId)
                 .query((rs, row) -> new DetailValues(rs.getLong("id"), rs.getString("name"), rs.getString("category"),
                         rs.getString("subcategory"), rs.getString("color"), rs.getString("color_hex"),

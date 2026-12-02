@@ -113,11 +113,11 @@ class ClosetItemServiceTest {
     @Test
     void listUsesSessionOwnerAndReturnsOnlyTheSummaryFieldsWithOrWithoutFilters() throws Exception {
         var session = member();
-        when(items.findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N", ListOrder.NEWEST))
+        when(items.findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N", ListOrder.MOST_WORN))
                 .thenReturn(List.of(new ListValues(ITEM, "셔츠", true), new ListValues(ITEM - 1, null, false)));
         mvc.perform(get(LIST_PATH).session(session).header(HttpHeaders.ORIGIN, ORIGIN)
                         .param("category", "상의").param("color", "블랙").param("recommend_yn", "N")
-                        .param("user_id", "1"))
+                        .param("sort", "most_worn").param("user_id", "1"))
                 .andExpect(status().isOk()).andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
@@ -131,7 +131,7 @@ class ClosetItemServiceTest {
                 .andExpect(content().json("""
                         {"total_count":0,"items":[]}
                         """, JsonCompareMode.STRICT));
-        verify(items).findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N", ListOrder.NEWEST);
+        verify(items).findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N", ListOrder.MOST_WORN);
         verify(items).findList(OWNER, null, List.of(), null, ListOrder.NEWEST);
         verifyNoMoreInteractions(items);
     }
@@ -152,13 +152,13 @@ class ClosetItemServiceTest {
         for (var invalid : Map.of("category", List.of("", "모자", "전체", "상의' OR '1'='1"),
                 "color", List.of("", "전체", "검정", "커스텀"),
                 "recommend_yn", List.of("", "y", "전체", "N "),
-                "sort", List.of("", "most_worn", "1", "RECENTLY_WORN", "recently_worn ")).entrySet()) {
+                "sort", List.of("", "most_wear", "1", "RECENTLY_WORN", "most_worn ")).entrySet()) {
             for (String value : invalid.getValue()) {
                 empty(mvc.perform(get(LIST_PATH).session(session).param(invalid.getKey(), value)), 400);
             }
             empty(mvc.perform(get(LIST_PATH).session(session).param(invalid.getKey(), "상의", "상의")), 400);
         }
-        empty(mvc.perform(get(LIST_PATH).session(session).param("sort", "recently_worn", "recently_worn")), 400);
+        empty(mvc.perform(get(LIST_PATH).session(session).param("sort", "most_worn", "most_worn")), 400);
         verifyNoInteractions(items);
     }
 

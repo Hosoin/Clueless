@@ -102,15 +102,17 @@ public class OpenApiDocs {
                                 plain("502", "ML 응답 이상"), plain("503", "ML·저장소 사용 불가"), plain("504", "ML 시간 초과")));
             }
 
-            doc(api, "/api/closet/items", PathItem.HttpMethod.GET, "내 옷장 목록 (최신순)", """
+            doc(api, "/api/closet/items", PathItem.HttpMethod.GET, "내 옷장 목록 및 정렬", """
                     본인의 확정(`CONFIRMED`)·안 지운 옷만. 조건은 AND, 전체는 파라미터 생략. CSRF 필요 없음.
-                    `sort` 생략은 최근 넣은 순. 동률은 최근 넣은 순.""", false)
+                    `sort` 생략은 최근 넣은 순. 모든 동률은 최근 등록순(`created_at DESC, id DESC`).
+                    `most_worn`은 상세 `wearCount`와 같은 본인의 활성 캘린더 최종 구성에서 KST 오늘까지의 서로 다른 착용일 수 내림차순(미착용 마지막).
+                    `most_worn` 사용 시 응답 필드·형식 변경 없음.""", false)
                     .parameters(List.of(
                             query("category", "상의·덧입기·하의·아우터·원피스", "상의"),
                             query("color", "앱 18색 이름 (HEX 아님)", "블랙"),
                             query("recommend_yn", "Y 추천 포함 / N 추천 제외. 생략하면 둘 다", "N"),
                             query("sort", "recently_worn 최근 입은 순(미착용 끝) / least_recently_worn 오래 안 입은 순(미착용 처음) / "
-                                    + "most_recommended 추천 많은 순. 빈 값·다른 값·중복은 400", "recently_worn")))
+                                    + "most_worn 자주 입은 순(미착용 끝) / most_recommended 추천 많은 순. 빈 값·다른 값·중복은 400", "recently_worn")))
                     .responses(responses(ok("목록 (0건도 200)", """
                                     {"total_count":1,"items":[{"id":"5000000001","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=5000000001"}]}"""),
                             plain("400", "잘못된 필터"), plain("401", "로그인 안 됨"), plain("503", "DB 오류")));
