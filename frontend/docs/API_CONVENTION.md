@@ -112,7 +112,7 @@ API 주소는 코드에 직접 적지 않고 Vite 환경 변수로 받습니다.
 | `VITE_RECOMMENDATION_API_URL` | `http://localhost:8082` | (예정, 아직 코드가 읽지 않음) `recommendation-service` 주소. 끝에 `/`를 붙이지 않습니다 |
 | `VITE_MOCK_CLOSET` | `true` | `true`면 `closet-service` 대신 가짜 데이터를 씁니다. 옷(`api/items.ts`)과 캘린더·저장한 코디(`api/calendar.ts`)가 읽습니다 (`src/api/client.ts`의 `MOCK.closet`) |
 | `VITE_MOCK_RECOMMENDATION` | 비움 | `true`면 코디 추천·선택 API 대신 가짜 추천을 씁니다. 가짜도 하루 5회 제한을 흉내 냅니다 (`api/outfits.ts`, `src/api/client.ts`의 `MOCK.recommendation`) |
-| `VITE_KAKAO_JS_KEY` | 비움 | 카카오 지도 **JavaScript 키**. 첫 설정의 '내 지역'에서 위치를 시/군/구 이름으로 바꿀 때 씁니다. 카카오 콘솔(플랫폼 → Web)에 등록한 사이트 주소에서만 동작해서 빌드 결과에 보여도 됩니다. REST API 키는 넣지 않습니다. 비우면 위치 권한은 실제로 묻고 이름만 가짜 지역 (`src/api/region.ts`) |
+| `VITE_KAKAO_JS_KEY` | 비움 | 카카오 지도 **JavaScript 키**. 첫 설정의 '내 지역'에서 위치를 시/군/구 이름으로 바꿀 때 씁니다. 카카오 콘솔(플랫폼 → Web)에 등록한 사이트 주소에서만 동작해서 빌드 결과에 보여도 됩니다. REST API 키는 넣지 않습니다. 비우면 위치 권한은 실제로 묻고 이름만 가짜 지역(서울특별시 마포구, 날씨 격자도 마포구) (`src/api/region.ts`). 로컬은 `.env.local`, 배포(Docker)는 `--build-arg VITE_KAKAO_JS_KEY=...`로 넣고 저장소에는 적지 않습니다(README '③ 패키징하기'). 등록할 사이트 주소: `http://localhost:5173`, `https://api-closet-service.p-e.kr`, `http://20.41.112.42` |
 | `VITE_MOCK_REGION` | 비움 | `true`면 키가 있어도 위치 권한만 실제로 묻고 이름은 가짜 지역을 씁니다 (`src/api/client.ts`의 `MOCK.region`) |
 | `VITE_MOCK_WEATHER` | 비움 | `true`면 날씨 API를 부르지 않고 가짜 날씨를 씁니다. 기상청 키(`KMA_SERVICE_KEY`)가 없는 로컬 백엔드용. 배포 백엔드로 실제 날씨를 보려면 비우고 `.env.local`에 `API_PROXY_TARGET=https://api-closet-service.p-e.kr`을 적습니다 (`src/api/client.ts`의 `MOCK.weather`) |
 

@@ -255,12 +255,28 @@ git pull
 
 ### ③ 패키징하기 (이미지 만들기)
 
+**처음 한 번만: 카카오 키 파일 만들기**
+
+내 지역(위치 → '서울특별시 마포구' 같은 이름)에 쓰는 카카오 지도 **JavaScript 키**를 VM에 파일로 둡니다. 키는 저장소에 올리지 않으므로, 저장소 폴더 **밖**(`~/clueless-frontend/kakao-js-key`)에 둡니다. 키 값은 카카오 콘솔 앱을 만든 팀원에게 받습니다.
+
+```bash
+echo '여기에_카카오_JavaScript_키' > ~/clueless-frontend/kakao-js-key
+cat ~/clueless-frontend/kakao-js-key
+```
+
+- `여기에_카카오_JavaScript_키` 부분만 실제 키(영문·숫자 32자)로 바꿉니다. 작은따옴표는 그대로 두고, 꺾쇠(`< >`)나 띄어쓰기를 넣지 않습니다.
+- `cat` 결과에 키 한 줄만 보이면 됩니다. 키가 바뀌면 이 파일만 다시 만들고 ③부터 다시 합니다.
+
+**패키징**
+
 ```bash
 cd ~/clueless-frontend/Clueless
-docker build --build-arg VITE_CLOSET_LOGIN_URL=https://api-closet-service.p-e.kr -t clueless-frontend:latest ./frontend
+docker build --build-arg VITE_CLOSET_LOGIN_URL=https://api-closet-service.p-e.kr --build-arg VITE_KAKAO_JS_KEY="$(cat ~/clueless-frontend/kakao-js-key)" -t clueless-frontend:latest ./frontend
 ```
 
 - `https://api-closet-service.p-e.kr`은 VM에 배포된 백엔드 주소입니다. Google 로그인 버튼이 이 주소로 갑니다. 빼먹으면 로그인 버튼이 방문자 PC의 `localhost`로 가 버립니다.
+- `VITE_KAKAO_JS_KEY`는 위에서 만든 키 파일을 읽어 넣습니다. 빼먹으면 위치를 허용해도 늘 '서울특별시 마포구'와 마포구 날씨가 나옵니다. VM의 `.env` 파일에 적는 것으로는 들어가지 않습니다(`.dockerignore`가 `.env*`를 뺌).
+- 카카오 키는 카카오 콘솔(플랫폼 → Web → 사이트 도메인)에 `https://api-closet-service.p-e.kr`, `http://20.41.112.42`가 등록되어 있어야 동작합니다.
 - 1~3분쯤 걸립니다. 글자가 계속 올라가다가 멈추면 끝난 것입니다.
 - 마지막 부분에 `ERROR`가 보이면 실패한 것입니다. 아래 [문제가 생기면](#문제가-생기면)을 보세요.
 
@@ -327,7 +343,7 @@ curl -I http://localhost
 ```bash
 cd ~/clueless-frontend/Clueless
 git pull
-docker build --build-arg VITE_CLOSET_LOGIN_URL=https://api-closet-service.p-e.kr -t clueless-frontend:latest ./frontend
+docker build --build-arg VITE_CLOSET_LOGIN_URL=https://api-closet-service.p-e.kr --build-arg VITE_KAKAO_JS_KEY="$(cat ~/clueless-frontend/kakao-js-key)" -t clueless-frontend:latest ./frontend
 docker images clueless-frontend
 docker rm -f clueless-frontend
 docker run -d --name clueless-frontend --restart unless-stopped --network clueless-closet-dev_default -p 80:80 clueless-frontend:latest
@@ -351,6 +367,9 @@ curl -I http://localhost
 | 브라우저에서 안 열림, VM의 `curl`은 200 | Azure 방화벽(NSG)에서 80이 막힘 | Azure 포털 → VM → 네트워킹에서 인바운드 80(TCP) 허용 규칙 확인 |
 | 화면은 열리는데 예전 화면 | 브라우저가 예전 파일을 기억 | Ctrl + F5 로 새로고침 |
 | Google 로그인 버튼이 `localhost`로 감 | ③에서 `--build-arg VITE_CLOSET_LOGIN_URL=...`을 빼먹음 | ③부터 다시 |
+| `cat: .../kakao-js-key: No such file or directory` | 카카오 키 파일을 아직 안 만듦 | ③의 '처음 한 번만'부터 다시 |
+| 위치를 허용해도 늘 '서울특별시 마포구'로 나옴 | ③에서 카카오 키를 안 넣었거나 키 파일이 비어 있음 | `cat ~/clueless-frontend/kakao-js-key`로 키가 있는지 확인 후 ③부터 다시 |
+| '지역 이름을 불러오지 못했어요' 알림 | 카카오 콘솔에 지금 연 주소가 등록 안 됐거나, 키 앞뒤에 꺾쇠·따옴표 등이 붙음 | 키를 만든 팀원에게 사이트 도메인 등록과 카카오맵 사용 설정을 확인받고, 키 파일 내용을 다시 확인 |
 | Google 로그인 뒤 다시 로그인 화면으로 돌아옴 | `http://20.41.112.42`에서 로그인했거나, BE 작업(Caddy·`FRONTEND_LOGIN_SUCCESS_URL`)이 아직 안 됨 | `https://api-closet-service.p-e.kr/#`에서 다시 해 보고, 그래도 안 되면 BE 담당자에게 공유 |
 | `https://api-closet-service.p-e.kr/`에서 화면 대신 오류(502 등) | Caddy가 프론트 컨테이너를 못 찾음 | ⑤의 `--network` 이름이 BE 네트워크와 같은지 확인 (`docker inspect clueless-frontend`의 `Networks`) |
 
