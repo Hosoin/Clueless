@@ -25,4 +25,14 @@ assert f["color_name"]["name"] == "버건디" and f["print"]["name"] == "프린�
 assert res["category"]["name"] == "아우터"  # 원본은 그대로
 assert to_internal({"category": "덧입기", "subcategory": "카디건"}) == {"category": "아우터", "subcategory": "가디건"}
 assert to_internal({"category": "하의", "subcategory": "카고 팬츠"})["subcategory"] == "슬랙스"
+# 색 견본: 대표색(블랙)과 이름이 다른 픽셀 색(차콜)도 가까우면 그 실제 색, 먼 색만 있으면 앱 팔레트 색
+from ml.vocab import swatch_hex
+
+assert swatch_hex("블랙", [{"name": "차콜", "rgb": [50, 52, 60], "ratio": 0.8}, {"name": "옐로", "rgb": [230, 200, 70], "ratio": 0.2}]) == "#32343C"
+assert swatch_hex("블랙", [{"name": "옐로", "rgb": [230, 200, 70], "ratio": 1}]) == "#1E2235"
+assert swatch_hex("블랙", []) == "#1E2235" and swatch_hex("없는색", []) is None
+front = to_front({"category": {"name": "상의"}, "category_candidates": [], "colors": [{"name": "x", "rgb": [30, 30, 35], "ratio": 1.0}],
+                  "color_name": {"name": "블랙", "prob": 0.9, "candidates": [], "needs_review": False}})
+assert front["color_name"]["hex"] == "#1E1E23", front["color_name"]
+
 print("ok")

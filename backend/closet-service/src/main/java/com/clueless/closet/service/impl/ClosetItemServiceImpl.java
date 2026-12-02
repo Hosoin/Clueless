@@ -14,6 +14,7 @@ import tools.jackson.databind.JsonNode;
 
 import com.clueless.closet.repository.ClosetItemRepository;
 import com.clueless.closet.repository.ClosetItemRepository.EditField;
+import com.clueless.closet.repository.ClosetItemRepository.ListOrder;
 import com.clueless.closet.service.ClosetColor;
 import com.clueless.closet.service.ClosetItemService;
 import com.clueless.closet.service.ClosetPreviewBlobClient;
@@ -31,15 +32,22 @@ public class ClosetItemServiceImpl implements ClosetItemService {
     }
 
     @Override
-    public ItemList list(long userId, String category, String color, String recommendYn) {
+    public ItemList list(long userId, String category, String color, String recommendYn, String sort) {
         var standardColor = ClosetColor.fromLabel(color);
         if ((category != null && !CATEGORIES.contains(category))
                 || (color != null && (standardColor == null || !color.equals(standardColor.label())))
                 || (recommendYn != null && !validRecommendYn(recommendYn))) {
             throw badRequest();
         }
+        var order = switch (sort) {
+            case null -> ListOrder.NEWEST;
+            case "recently_worn" -> ListOrder.RECENTLY_WORN;
+            case "least_recently_worn" -> ListOrder.LEAST_RECENTLY_WORN;
+            case "most_recommended" -> ListOrder.MOST_RECOMMENDED;
+            default -> throw badRequest();
+        };
         var summaries = items.findList(userId, category, standardColor == null ? List.of() : standardColor.storedLabels(),
-                        recommendYn).stream()
+                        recommendYn, order).stream()
                 .map(row -> new ItemSummary(Long.toString(row.id()), row.name(), previewUrl(row.id(), row.hasImage())))
                 .toList();
         return new ItemList(summaries.size(), summaries);
@@ -49,7 +57,7 @@ public class ClosetItemServiceImpl implements ClosetItemService {
     public ItemDetail detail(long userId, long itemId) {
         var row = items.findDetail(userId, itemId).orElseThrow(ClosetItemServiceImpl::notFound);
         return new ItemDetail(Long.toString(row.id()), row.name(), row.category(), row.subcategory(), row.color(), row.colorHex(),
-                row.styles(), row.tags(), row.memo(), row.recommendYn(), previewUrl(row.id(), row.hasImage()));
+                row.styles(), row.tags(), row.memo(), row.recommendYn(), previewUrl(row.id(), row.hasImage()), row.wearCount());
     }
 
     private static String previewUrl(long id, boolean hasImage) {

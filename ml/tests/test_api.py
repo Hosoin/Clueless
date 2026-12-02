@@ -76,6 +76,103 @@ assert client.get("/health").json()["status"] == "ok"
 assert client.get("/ready").status_code == 503
 assert "model_versions" in r.json()
 
+# 가상 피팅: JSON + 우리 저장소 사진 링크만, 마네킹 남녀, 칸 순서, 키는 SAS를 빼고 경로로
+import os  # noqa: E402
+import urllib.error  # noqa: E402
+
+from ml import fitting, tidy  # noqa: E402
+
+os.environ["FITTING_IMAGE_HOSTS"] = "st.example.blob.core.windows.net"
+HOST = "https://st.example.blob.core.windows.net/closet-images/items/4/"
+
+
+def rgba_png() -> bytes:
+    im = Image.new("RGBA", (60, 80), (0, 0, 0, 0))
+    im.paste((40, 50, 90, 255), (10, 10, 50, 70))
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+fetched, got = [], {}
+
+
+def fake_open(url, timeout=0):
+    fetched.append(url)
+    if "expired" in url:
+        raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(b""))
+    return Resp(rgba_png())
+
+
+def fake_fit(garments, mannequin, retries=0, **kw):
+    got["ids"] = [g.id for g in sorted(garments, key=fitting.layer_order)]
+    got["size"] = mannequin.size
+    return Image.new("RGB", (40, 60), "white"), {"ms": 15000, "cost_usd": 0.035, "colors": [{"id": "20", "spot": "shin", "diff": 1.5, "ok": True}],
+                                                 "passed": True, "tries": 1, "prompt_version": "f2", "quality": "low", "usage": {}}
+
+
+api._opener.open = fake_open
+real_fit = fitting.fit
+fitting.fit = fake_fit
+api._mannequin.cache_clear()
+real_load = fitting.load_mannequin
+fitting.load_mannequin = lambda g="female": Image.new("RGB", (100 if g == "female" else 120, 150), "white")
+
+
+def item(i, cat, slot, **kw):
+    return {"id": i, "category": cat, "slot": slot, "image_url": f"{HOST}{i}.webp?sv=2024&sig=abc", **kw}
+
+
+outfit = [item(31, "아우터", "outer"), item(20, "하의", "bottom", subcategory="슬랙스", fit="슬림"), item(12, "상의", "top", print="무지"),
+          item(7, "아우터", "jacket")]
+r = client.post("/v1/outfits/fitting", json={"avatar": "male", "items": outfit})
+assert r.status_code == 200, r.text
+b = r.json()
+assert got["ids"] == ["20", "12", "7", "31"] and got["size"] == (120, 150) and b["avatar"] == "male" and len(fetched) == 4
+assert base64.b64decode(b["image_webp_base64"])[8:12] == b"WEBP" and b["passed"] and b["colors"][0]["spot"] == "shin"
+key = fitting.cache_key([(str(o["id"]), f"/closet-images/items/4/{o['id']}.webp", o.get("fit")) for o in outfit], "male", "low")
+assert b["cache_key"] == key  # SAS(?뒤)가 바뀌어도 같은 키
+for o in outfit:
+    o["image_url"] = o["image_url"].replace("sig=abc", "sig=xyz")
+assert client.post("/v1/outfits/fitting", json={"avatar": "male", "items": outfit}).json()["cache_key"] == key
+assert client.post("/v1/outfits/fitting", json={"items": outfit}).json()["avatar"] == "female"  # 기본 여성
+
+bad = [
+    ({"items": [item(12, "상의", "top")]}, 400),  # 하의·원피스 없음
+    ({"items": [item(12, "상의", "top"), item(12, "하의", "bottom")]}, 400),  # 같은 옷 두 번
+    ({"items": [item(12, "상의", "top"), item(13, "상의", "top"), item(20, "하의", "bottom")]}, 400),  # 같은 칸 두 번
+    ({"items": [item(i, "상의", None) for i in range(5)] + [item(9, "하의", None)]}, 422),  # 6벌
+    ({"items": []}, 422),
+    ({"avatar": "kid", "items": outfit}, 422),
+    ({"items": [item(12, "상의", "top", fit="스키니"), item(20, "하의", "bottom")]}, 422),
+    ({"items": [item(12, "상의", "top", image_url="https://evil.example.com/a.png"), item(20, "하의", "bottom")]}, 400),  # 다른 주소
+    ({"items": [item(12, "상의", "top", image_url="http://st.example.blob.core.windows.net/a.png"), item(20, "하의", "bottom")]}, 400),  # http
+    ({"items": [item(12, "상의", "top", image_url=HOST + "expired.webp"), item(20, "하의", "bottom")]}, 400),  # 만료된 링크
+]
+for body, code in bad:
+    n = len(fetched)
+    rr = client.post("/v1/outfits/fitting", json=body)
+    assert rr.status_code == code, (body, rr.status_code, rr.text)
+    if code == 422 or "evil" in str(body):
+        assert len(fetched) == n  # 형식 오류·다른 주소는 사진을 받으러 가지 않음
+assert not any("evil" in u or u.startswith("http:") for u in fetched)
+
+fitting.fit = lambda *a, **k: (_ for _ in ()).throw(tidy.TidyError(429, "이미지 생성 한도"))
+assert client.post("/v1/outfits/fitting", json={"items": outfit}).status_code == 429
+fitting.load_mannequin = lambda g="female": (_ for _ in ()).throw(FileNotFoundError(g))
+api._mannequin.cache_clear()
+assert client.post("/v1/outfits/fitting", json={"avatar": "male", "items": outfit}).status_code == 503
+fitting.fit, fitting.load_mannequin = real_fit, real_load
+api._mannequin.cache_clear()
+
 # ML_API_KEY를 설정하면 /v1/*는 X-API-Key가 맞아야 함, /health는 열려 있음
 api.API_KEY = "test-key"
 img = {"image": ("a.png", png(10, 10), "image/png")}

@@ -9,6 +9,7 @@ CREATE TABLE public.user_info (
     auth_provider text NOT NULL,
     provider_user_id text NOT NULL,
     preferred_styles text[] NOT NULL DEFAULT '{}',
+    sex text CONSTRAINT user_info_sex_chk CHECK (sex IN ('MALE', 'FEMALE')),
     status text NOT NULL DEFAULT 'ACTIVE',
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -48,5 +49,51 @@ CREATE TABLE public.closet_items (
 CREATE INDEX closet_items_user_id_idx ON public.closet_items (user_id);
 CREATE INDEX closet_items_tidy_queue_idx ON public.closet_items (tidy_at NULLS FIRST, id)
     WHERE tidy_status IN ('PENDING', 'RUNNING');
+
+CREATE TABLE public.outfit_recs (
+    request_id uuid PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES public.user_info(id),
+    style text,
+    recommended_at timestamptz NOT NULL DEFAULT now(),
+    selected_yn char(1) NOT NULL DEFAULT 'N'
+        CONSTRAINT outfit_recs_selected_yn_chk CHECK (selected_yn IN ('Y', 'N'))
+);
+
+CREATE TABLE public.outfit_recs_items (
+    request_id uuid NOT NULL REFERENCES public.outfit_recs(request_id),
+    closet_item_id bigint NOT NULL REFERENCES public.closet_items(id),
+    PRIMARY KEY (request_id, closet_item_id)
+);
+
+CREATE TABLE public.saved_outfits (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES public.user_info(id),
+    saved_at timestamptz NOT NULL DEFAULT now(),
+    outfit_id BIGSERIAL NOT NULL UNIQUE
+        CONSTRAINT saved_outfits_outfit_id_positive_chk CHECK (outfit_id > 0)
+);
+
+CREATE TABLE public.saved_outfit_items (
+    saved_outfit_id bigint NOT NULL REFERENCES public.saved_outfits(outfit_id) ON DELETE CASCADE,
+    closet_item_id bigint NOT NULL REFERENCES public.closet_items(id) ON DELETE RESTRICT,
+    PRIMARY KEY (saved_outfit_id, closet_item_id)
+);
+
+CREATE TABLE public.outfit_calendar (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES public.user_info(id),
+    outfit_date date NOT NULL,
+    disp_yn char(1) NOT NULL DEFAULT 'Y',
+    CONSTRAINT outfit_calendar_disp_yn_chk CHECK (disp_yn IN ('Y', 'N'))
+);
+
+CREATE UNIQUE INDEX outfit_calendar_user_date_visible_uidx
+    ON public.outfit_calendar (user_id, outfit_date) WHERE disp_yn = 'Y';
+
+CREATE TABLE public.outfit_calendar_items (
+    calendar_id bigint NOT NULL REFERENCES public.outfit_calendar(id) ON DELETE CASCADE,
+    closet_item_id bigint NOT NULL REFERENCES public.closet_items(id) ON DELETE RESTRICT,
+    PRIMARY KEY (calendar_id, closet_item_id)
+);
 
 COMMIT;

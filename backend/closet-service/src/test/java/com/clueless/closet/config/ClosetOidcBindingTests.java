@@ -89,10 +89,10 @@ class ClosetOidcBindingTests {
     private static final String SECOND_SUBJECT = "second-google-sub";
     private static final String ME = "/api/auth/me";
     private static final String PREFERENCES = """
-            {"nickName":"  새별  ","preferredStyles":["스포티","미니멀","캐주얼"]}
+            {"nickName":"  새별  ","preferredStyles":["스포티","미니멀","캐주얼"],"sex":"MALE"}
             """;
     private static final String OTHER_PREFERENCES = """
-            {"nickName":"다른닉","preferredStyles":["페미닌"]}
+            {"nickName":"다른닉","preferredStyles":["페미닌"],"sex":"FEMALE"}
             """;
     private static final String ORIGIN = "http://localhost:5173";
     private static final String LOGOUT = "/api/auth/logout";
@@ -210,9 +210,10 @@ class ClosetOidcBindingTests {
         var cleared = new UserProfile(USER_ID, NAME, "새별", EMAIL, List.of());
         when(users.findProfileById(USER_ID)).thenReturn(Optional.of(original)).thenReturn(Optional.of(cleared));
         var styles = List.of("스포티", "미니멀", "캐주얼");
-        when(users.updateProfile(USER_ID, "새별", styles)).thenReturn(true);
-        when(users.updateProfile(USER_ID, "새별", null)).thenReturn(true);
-        when(users.updateProfile(USER_ID, null, List.of())).thenReturn(true);
+        when(users.updateProfile(USER_ID, "새별", styles, "MALE")).thenReturn(true);
+        when(users.updateProfile(USER_ID, "새별", null, "FEMALE")).thenReturn(true);
+        when(users.updateProfile(USER_ID, null, List.of(), "FEMALE")).thenReturn(true);
+        when(users.updateProfile(USER_ID, null, null, "FEMALE")).thenReturn(true);
         var session = login("valid");
         String token = readCsrfToken(session);
 
@@ -221,7 +222,8 @@ class ClosetOidcBindingTests {
                 .andExpect(status().isNoContent()).andExpect(content().string(""))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN));
-        for (String patchBody : List.of("{\"nickName\":\"새별\"}", "{\"preferredStyles\":[]}", "{\"preferredStyles\":[]}")) {
+        for (String patchBody : List.of("{\"sex\":\"FEMALE\"}", "{\"nickName\":\"새별\",\"sex\":\"FEMALE\"}",
+                "{\"preferredStyles\":[],\"sex\":\"FEMALE\"}", "{\"preferredStyles\":[],\"sex\":\"FEMALE\"}")) {
             mvc.perform(patch(ME).session(session).header(CSRF_HEADER, token)
                             .contentType(MediaType.APPLICATION_JSON).content(patchBody))
                     .andExpect(status().isNoContent()).andExpect(content().string(""));
@@ -231,9 +233,10 @@ class ClosetOidcBindingTests {
                         {"id":"5000000000","userName":"Synthetic Name","nickName":"새별","email":"claim@example.invalid",
                          "preferredStyles":[]}
                         """, JsonCompareMode.STRICT));
-        verify(users).updateProfile(USER_ID, "새별", styles);
-        verify(users).updateProfile(USER_ID, "새별", null);
-        verify(users, times(2)).updateProfile(USER_ID, null, List.of());
+        verify(users).updateProfile(USER_ID, "새별", styles, "MALE");
+        verify(users).updateProfile(USER_ID, null, null, "FEMALE");
+        verify(users).updateProfile(USER_ID, "새별", null, "FEMALE");
+        verify(users, times(2)).updateProfile(USER_ID, null, List.of(), "FEMALE");
     }
 
     @Test
@@ -259,6 +262,26 @@ class ClosetOidcBindingTests {
         verifyNoMoreInteractions(users);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"nickName\":\"다른닉\"}", "{\"preferredStyles\":[\"페미닌\"]}",
+            "{\"nickName\":\"다른닉\",\"preferredStyles\":[]}",
+            "{\"sex\":null}", "{\"nickName\":\"다른닉\",\"preferredStyles\":[],\"sex\":null}"
+    })
+    void profilePatchRejectsMissingOrNullSexWithoutWritingAnyField(String patchBody) throws Exception {
+        when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
+        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of())));
+        var session = login("valid");
+        String token = readCsrfToken(session);
+
+        mvc.perform(patch(ME).session(session).header(CSRF_HEADER, token)
+                        .contentType(MediaType.APPLICATION_JSON).content(patchBody))
+                .andExpect(status().isBadRequest()).andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+        verify(users).findOrCreate("google", SUBJECT, NAME, EMAIL);
+        verify(users).findProfileById(USER_ID);
+        verifyNoMoreInteractions(users);
+    }
+
     @Test
     void profilePatchRejectsInvalidJsonWithoutWritingAndCountsUtf16UnitsAfterTrimming() throws Exception {
         when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
@@ -278,7 +301,11 @@ class ClosetOidcBindingTests {
                 OTHER_PREFERENCES.replace("[\"페미닌\"]", "null"),
                 OTHER_PREFERENCES.replace("[\"페미닌\"]", "\"페미닌\""),
                 PREFERENCES.replace("\"캐주얼\"", "\"스포티\""), PREFERENCES.replace("\"캐주얼\"", "\"모던\""),
-                PREFERENCES.replace("\"캐주얼\"", "null"), PREFERENCES.replace("\"캐주얼\"", "\"캐주얼\",\"페미닌\""))) {
+                PREFERENCES.replace("\"캐주얼\"", "null"), PREFERENCES.replace("\"캐주얼\"", "\"캐주얼\",\"페미닌\""),
+                PREFERENCES.replace("\"MALE\"", "\"male\""), PREFERENCES.replace("\"MALE\"", "\"\""),
+                PREFERENCES.replace("\"MALE\"", "\"OTHER\""), PREFERENCES.replace("\"MALE\"", "\" MALE \""),
+                PREFERENCES.replace("\"MALE\"", "42"),
+                PREFERENCES.replace("\"sex\":", "\"sex\":\"FEMALE\",\"sex\":"))) {
             mvc.perform(patch(ME).session(session).header(CSRF_HEADER, token)
                             .contentType(MediaType.APPLICATION_JSON).content(invalid))
                     .andExpect(status().isBadRequest()).andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
@@ -290,11 +317,11 @@ class ClosetOidcBindingTests {
         verifyNoMoreInteractions(users);
 
         for (String nickName : List.of("😀", "😀".repeat(6))) {
-            when(users.updateProfile(USER_ID, nickName, List.of("페미닌"))).thenReturn(true);
+            when(users.updateProfile(USER_ID, nickName, List.of("페미닌"), "FEMALE")).thenReturn(true);
             mvc.perform(patch(ME).session(session).header(CSRF_HEADER, token)
                             .contentType(MediaType.APPLICATION_JSON).content(OTHER_PREFERENCES.replace("다른닉", "\uFEFF\u00A0" + nickName + "\u2029")))
                     .andExpect(status().isNoContent());
-            verify(users).updateProfile(USER_ID, nickName, List.of("페미닌"));
+            verify(users).updateProfile(USER_ID, nickName, List.of("페미닌"), "FEMALE");
         }
     }
 
@@ -307,7 +334,7 @@ class ClosetOidcBindingTests {
         mvc.perform(patch(ME).session(session).header(CSRF_HEADER, token)
                         .contentType(MediaType.APPLICATION_JSON).content(OTHER_PREFERENCES))
                 .andExpect(status().isUnauthorized());
-        when(users.updateProfile(USER_ID, "다른닉", List.of("페미닌")))
+        when(users.updateProfile(USER_ID, "다른닉", List.of("페미닌"), "FEMALE"))
                 .thenThrow(new DataAccessResourceFailureException("synthetic DB detail"));
         mvc.perform(patch(ME).session(session).header(CSRF_HEADER, token)
                         .contentType(MediaType.APPLICATION_JSON).content(OTHER_PREFERENCES))

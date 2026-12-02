@@ -103,6 +103,120 @@
         }
       }
     },
+    "/v1/garments/tidy": {
+      "post": {
+        "summary": "Tidy Garment",
+        "description": "크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진 + 아바타용 투명 PNG. 20초 안팎, 1장 약 $0.023.\n백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기.",
+        "operationId": "tidy_garment_v1_garments_tidy_post",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_tidy_garment_v1_garments_tidy_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/outfits/fitting": {
+      "post": {
+        "summary": "Fit Outfit",
+        "description": "코디(옷 1~5벌) → 마네킹에 입힌 사진. 15~20초, 1장 약 $0.03~0.05 (남성 마네킹·옷이 많을수록 조금 더).\n백엔드가 사용자가 아바타에서 \"입혀 보기\"를 누를 때 부르고, 같은 cache_key면 다시 부르지 않는다.\n오류: 400 옷 구성·사진 링크, 413 사진 크기, 422 형식, 429 생성 한도(잠시 뒤 다시), 502 생성 실패, 503 설정·마네킹·저장소.",
+        "operationId": "fit_outfit_v1_outfits_fitting_post",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FittingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FittingResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/outfits/recommend": {
       "post": {
         "summary": "Recommend Outfits",
@@ -175,6 +289,69 @@
           "image"
         ],
         "title": "Body_analyze_v1_garments_analyze_post"
+      },
+      "Body_tidy_garment_v1_garments_tidy_post": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Image"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "subcategory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "sleeve": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sleeve"
+          },
+          "print": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Print"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image",
+          "category"
+        ],
+        "title": "Body_tidy_garment_v1_garments_tidy_post"
       },
       "Category": {
         "properties": {
@@ -388,6 +565,17 @@
           "needs_review": {
             "type": "boolean",
             "title": "Needs Review"
+          },
+          "hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hex"
           }
         },
         "type": "object",
@@ -461,6 +649,260 @@
         },
         "type": "object",
         "title": "DailyTemperature"
+      },
+      "FittingColor": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "spot": {
+            "type": "string",
+            "title": "Spot"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "spot",
+          "diff",
+          "ok"
+        ],
+        "title": "FittingColor"
+      },
+      "FittingItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "top",
+                  "mid",
+                  "jacket",
+                  "outer",
+                  "bottom"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "상의",
+              "덧입기",
+              "하의",
+              "아우터",
+              "원피스"
+            ],
+            "title": "Category"
+          },
+          "subcategory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "sleeve": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "민소매",
+                  "반팔",
+                  "7부",
+                  "긴팔"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sleeve"
+          },
+          "print": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "무지",
+                  "스트라이프",
+                  "체크",
+                  "도트",
+                  "플라워",
+                  "프린트"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Print"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "슬림",
+                  "레귤러",
+                  "루즈",
+                  "오버핏"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "image_url": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Image Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "image_url"
+        ],
+        "title": "FittingItem"
+      },
+      "FittingRequest": {
+        "properties": {
+          "avatar": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male"
+            ],
+            "title": "Avatar",
+            "default": "female"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FittingItem"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "FittingRequest"
+      },
+      "FittingResult": {
+        "properties": {
+          "image_webp_base64": {
+            "type": "string",
+            "title": "Image Webp Base64"
+          },
+          "cache_key": {
+            "type": "string",
+            "title": "Cache Key"
+          },
+          "avatar": {
+            "type": "string",
+            "title": "Avatar"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "colors": {
+            "items": {
+              "$ref": "#/components/schemas/FittingColor"
+            },
+            "type": "array",
+            "title": "Colors"
+          },
+          "tries": {
+            "type": "integer",
+            "title": "Tries"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "quality": {
+            "type": "string",
+            "title": "Quality"
+          },
+          "ms": {
+            "type": "integer",
+            "title": "Ms"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_webp_base64",
+          "cache_key",
+          "avatar",
+          "passed",
+          "colors",
+          "tries",
+          "prompt_version",
+          "quality",
+          "ms",
+          "cost_usd"
+        ],
+        "title": "FittingResult"
       },
       "ForecastHour": {
         "properties": {
@@ -642,6 +1084,22 @@
           "retake": {
             "type": "boolean",
             "title": "Retake"
+          },
+          "retake_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "worn",
+                  "small",
+                  "bg_fail"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retake Reason"
           },
           "needs_review": {
             "type": "boolean",
@@ -1069,6 +1527,54 @@
           "candidates"
         ],
         "title": "Subcategory"
+      },
+      "TidyResult": {
+        "properties": {
+          "image_webp_base64": {
+            "type": "string",
+            "title": "Image Webp Base64"
+          },
+          "avatar_png_base64": {
+            "type": "string",
+            "title": "Avatar Png Base64"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "similarity": {
+            "type": "number",
+            "title": "Similarity"
+          },
+          "color_shift": {
+            "type": "number",
+            "title": "Color Shift"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_webp_base64",
+          "avatar_png_base64",
+          "passed",
+          "similarity",
+          "color_shift",
+          "description",
+          "prompt_version",
+          "cost_usd"
+        ],
+        "title": "TidyResult"
       },
       "ValidationError": {
         "properties": {

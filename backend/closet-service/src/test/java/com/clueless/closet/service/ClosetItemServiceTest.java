@@ -9,6 +9,7 @@ import com.clueless.closet.repository.ClosetItemRepository;
 import com.clueless.closet.repository.ClosetItemRepository.DetailValues;
 import com.clueless.closet.repository.ClosetItemRepository.DraftValues;
 import com.clueless.closet.repository.ClosetItemRepository.EditField;
+import com.clueless.closet.repository.ClosetItemRepository.ListOrder;
 import com.clueless.closet.repository.ClosetItemRepository.ListValues;
 import com.clueless.closet.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -112,7 +113,7 @@ class ClosetItemServiceTest {
     @Test
     void listUsesSessionOwnerAndReturnsOnlyTheSummaryFieldsWithOrWithoutFilters() throws Exception {
         var session = member();
-        when(items.findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N"))
+        when(items.findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N", ListOrder.NEWEST))
                 .thenReturn(List.of(new ListValues(ITEM, "셔츠", true), new ListValues(ITEM - 1, null, false)));
         mvc.perform(get(LIST_PATH).session(session).header(HttpHeaders.ORIGIN, ORIGIN)
                         .param("category", "상의").param("color", "블랙").param("recommend_yn", "N")
@@ -130,8 +131,8 @@ class ClosetItemServiceTest {
                 .andExpect(content().json("""
                         {"total_count":0,"items":[]}
                         """, JsonCompareMode.STRICT));
-        verify(items).findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N");
-        verify(items).findList(OWNER, null, List.of(), null);
+        verify(items).findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N", ListOrder.NEWEST);
+        verify(items).findList(OWNER, null, List.of(), null, ListOrder.NEWEST);
         verifyNoMoreInteractions(items);
     }
 
@@ -150,19 +151,21 @@ class ClosetItemServiceTest {
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET"));
         for (var invalid : Map.of("category", List.of("", "모자", "전체", "상의' OR '1'='1"),
                 "color", List.of("", "전체", "검정", "커스텀"),
-                "recommend_yn", List.of("", "y", "전체", "N ")).entrySet()) {
+                "recommend_yn", List.of("", "y", "전체", "N "),
+                "sort", List.of("", "most_worn", "1", "RECENTLY_WORN", "recently_worn ")).entrySet()) {
             for (String value : invalid.getValue()) {
                 empty(mvc.perform(get(LIST_PATH).session(session).param(invalid.getKey(), value)), 400);
             }
             empty(mvc.perform(get(LIST_PATH).session(session).param(invalid.getKey(), "상의", "상의")), 400);
         }
+        empty(mvc.perform(get(LIST_PATH).session(session).param("sort", "recently_worn", "recently_worn")), 400);
         verifyNoInteractions(items);
     }
 
     @Test
     void detailReturnsOnlyAllowlistedJsonWithStringIdAndRelativePreview() throws Exception {
         when(items.findDetail(OWNER, ITEM)).thenReturn(Optional.of(new DetailValues(ITEM, "셔츠", "상의", "반팔",
-                "블루", "#00bbff", new String[] {"캐주얼"}, new String[] {"쉼,표"}, "", "N", true)));
+                "블루", "#00bbff", new String[] {"캐주얼"}, new String[] {"쉼,표"}, "", "N", true, 2)));
         mvc.perform(get(PATH).session(member()).header(HttpHeaders.ORIGIN, ORIGIN))
                 .andExpect(status().isOk()).andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN))
@@ -170,7 +173,7 @@ class ClosetItemServiceTest {
                 .andExpect(content().json("""
                         {"id":"9007199254740993","name":"셔츠","category":"상의","sub_category":"반팔",
                          "color":"블루","color_hex":"#00bbff","styles":["캐주얼"],"tags":["쉼,표"],"memo":"",
-                         "recommend_yn":"N","preview_url":"/api/closet/preview?id=9007199254740993"}
+                         "recommend_yn":"N","preview_url":"/api/closet/preview?id=9007199254740993","wearCount":2}
                         """, JsonCompareMode.STRICT))
                 .andExpect(jsonPath("$.id").isString());
         verify(items).findDetail(OWNER, ITEM);
@@ -180,12 +183,12 @@ class ClosetItemServiceTest {
     @Test
     void detailIncludesNullsWhenNoImageIsReferenced() throws Exception {
         when(items.findDetail(OWNER, ITEM)).thenReturn(Optional.of(new DetailValues(ITEM, null, "상의", null,
-                "블루", null, new String[0], new String[0], null, "Y", false)));
+                "블루", null, new String[0], new String[0], null, "Y", false, 0)));
         mvc.perform(get(PATH).session(member())).andExpect(status().isOk())
                 .andExpect(content().json("""
                         {"id":"9007199254740993","name":null,"category":"상의","sub_category":null,
                          "color":"블루","color_hex":null,"styles":[],"tags":[],"memo":null,
-                         "recommend_yn":"Y","preview_url":null}
+                         "recommend_yn":"Y","preview_url":null,"wearCount":0}
                         """, JsonCompareMode.STRICT));
     }
 
@@ -292,7 +295,7 @@ class ClosetItemServiceTest {
         var failure = new DataAccessResourceFailureException("private synthetic detail");
         when(items.edit(anyLong(), anyLong(), eq(false), anyMap())).thenThrow(failure);
         when(items.findDetail(OWNER, ITEM)).thenThrow(failure);
-        when(items.findList(OWNER, null, List.of(), null)).thenThrow(failure);
+        when(items.findList(OWNER, null, List.of(), null, ListOrder.NEWEST)).thenThrow(failure);
         when(items.hide(OWNER, ITEM)).thenThrow(failure);
         empty(mvc.perform(patch(PATH).session(session).header(CSRF, token)
                 .contentType(MediaType.APPLICATION_JSON).content("{}")), 503);

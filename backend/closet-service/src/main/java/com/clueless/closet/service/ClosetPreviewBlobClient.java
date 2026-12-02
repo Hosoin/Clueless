@@ -108,8 +108,17 @@ public class ClosetPreviewBlobClient {
         }
     }
 
+    public static boolean isPreviewKey(long userId, String key) {
+        return key != null && key.length() <= 1024 && KEY.matcher(key).matches()
+                && (isItemKey(userId, key) || key.startsWith(userId + "/drafts/") || DRAFT_KEY.matcher(key).matches());
+    }
+
+    private static boolean isItemKey(long userId, String key) {
+        return key.startsWith("items/" + userId + "/") || key.startsWith(userId + "/items/");
+    }
+
     public Optional<PreviewImage> readPreview(long userId, String key) {
-        if (key.length() > 1024 || !KEY.matcher(key).matches()) {
+        if (!isPreviewKey(userId, key)) {
             return Optional.empty();
         }
         BlobContainerClient container;
@@ -119,12 +128,8 @@ public class ClosetPreviewBlobClient {
             // This ownerless key comes only from the DB lookup for the caller's confirmed item.
             container = drafts;
             key = mlKey.group(1) + ".webp";
-        } else if (key.startsWith("items/" + userId + "/") || key.startsWith(userId + "/items/")) {
-            container = items;
-        } else if (key.startsWith(userId + "/drafts/")) {
-            container = drafts;
         } else {
-            return Optional.empty();
+            container = isItemKey(userId, key) ? items : drafts;
         }
         if (container == null || mlCrop && !DRAFT_CONTAINER.equals(container.getBlobContainerName())) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);

@@ -1,0 +1,463 @@
+"""가상 피팅 (AI 이미지 편집): 코디(옷 1~5벌, 하의나 원피스 포함) → 여성·남성 마네킹에 입힌 사진 1장.
+
+흐름: 빈 마네킹(1번) + 배경 지운 옷을 칸별 기준 위치에 겹친 "배치 그림"(2번, 어디에 무엇을·겹침·여밈·색 참고용) + 옷 사진
+     → Azure OpenAI 이미지 편집으로 자연스럽게 입힌 사진 → 색 검사 (실패하면 다시 만들기)
+- 12/1 시험에서 정한 구성:
+  - 빈 마네킹 + 옷 사진만(f0): 착용감은 자연스럽지만 옷 색이 다른 옷 쪽으로 바뀌고(짙은 재킷 → 바지와 같은 카키),
+    와이드 바지가 일자로 좁아지고, 잠근 카디건이 열렸다.
+  - 배치 그림을 1번(밑그림)으로(f1): 색·핏·여밈은 지켰지만 평평한 비율을 따라 해 바지가 다리 앞에 걸린 천처럼 되고 발이 바지 밖에 그려졌다.
+  - 그래서 f2: 몸은 빈 마네킹을 기준으로, 배치 그림은 참고로만.
+- 같은 옷 조합은 결과를 다시 쓴다 (cache_key). 생성은 매번 조금씩 달라서, 다시 만들지 않는 것이 일관성을 지키는 방법
+- 마네킹: WEIGHTS_DIR/mannequin_female.png, mannequin_male.png (가중치처럼 Git에 올리지 않고 VM에 복사).
+  정면·차렷에 가까운 자세·흰 배경이면 기준점(목·허리·발목·색 검사 자리)은 그림에서 자동으로 잰다 (measure)
+- 설정: AOAI_ENDPOINT, AOAI_KEY, AOAI_DEPLOYMENT (tidy와 같음), FITTING_DEPLOYMENT (피팅만 다른 배포를 쓸 때),
+  FITTING_QUALITY (low|medium, 기본 low: medium과 거의 같고 조금 빠르고 쌈)
+
+시험 (직접 찍은 사진·팀 내부 사진만):
+  uv run python -m ml.fitting items.json [--gender male] [--quality medium]
+  items.json = [{"path": "옷.png", "category": "하의", "subcategory": "슬랙스", "color": "블랙", "sleeve": null, "print": "무지", "fit": "루즈", "slot": "bottom"}, ...]
+  → out/fitting/<키>.webp, _layout.jpg + 시간·요금·색 검사 출력
+"""
+
+import argparse
+import base64
+import hashlib
+import io
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+from ml import tidy
+from ml.colors import suggest_colors, to_lab
+from ml.settings import WEIGHTS_DIR, load_env
+
+load_env("AOAI_")
+load_env("FITTING_")
+
+PROMPT_VERSION = "f2"
+SIZE = "1024x1536"  # 세로 전신
+QUALITY = os.environ.get("FITTING_QUALITY", "low")  # low ≈ medium보다 빠름 (시험으로 정함)
+DEPLOYMENT = os.environ.get("FITTING_DEPLOYMENT", "")  # 비우면 AOAI_DEPLOYMENT (gpt-image-2.5-sunburst).
+# 12/1 시험: flare는 속도·요금이 같고(우리 Azure에서 평균 17.3초 vs sunburst 15.8초) 옷 디테일·색 보존은 sunburst가 조금 나아 sunburst로 정함
+MANNEQUINS = {"female": "mannequin_female.png", "male": "mannequin_male.png"}  # WEIGHTS_DIR 안
+RETRIES = int(os.environ.get("FITTING_RETRIES", "1"))  # 색 검사 실패 때 다시 만드는 횟수 (API)
+REF_SIDE = 640  # 옷 사진은 이 크기로 줄여 보낸다 (입력 토큰·전송 시간 줄이기, 디테일은 배치 그림과 함께 충분)
+WAIST_EASE = 1.2  # 하의 허리 = 마네킹 허리 폭 × 이 값 (가로)
+MAX_COLOR_DIFF = 7.0  # 색 검사 기준 (밝기 차이는 반만 셈. 입으면 그늘이 져서). 12/1 시험: 맞게 나온 옷 1~4, 회색 → 올리브로 바뀐 재킷 8.8
+
+ORDER = {"하의": 0, "원피스": 0, "상의": 1, "덧입기": 2, "아우터": 3}  # 안 → 밖
+SLOT_ORDER = {"bottom": 0, "top": 1, "mid": 2, "jacket": 3, "outer": 4}  # 추천 응답의 칸 (안 → 밖)
+
+
+def layer_order(g: "Garment") -> float:
+    """안쪽일수록 작다. 칸을 알면 칸으로 (원피스는 맨 안), 모르면 종류로."""
+    if g.category in ("하의", "원피스"):
+        return 0 if g.category == "하의" else 0.5  # 원피스 아래 레깅스 등
+    return SLOT_ORDER[g.slot] if g.slot in SLOT_ORDER else ORDER.get(g.category, 1)
+ROLE = {"하의": "bottoms", "원피스": "dress", "상의": "top", "덧입기": "layering piece over the top", "아우터": "outerwear, outermost layer"}
+FULL_LENGTH = {"데님", "슬랙스", "와이드 팬츠", "카고 팬츠", "트레이닝 팬츠", "레깅스"}
+LONG_SLEEVES = {"긴팔", "7부"}
+# 사용자가 고른 핏 (앱 이름은 백엔드·프론트와 정할 것) → 프롬프트 말, 배치 그림 폭 배율
+FIT_EN = {"슬림": "slim fit, close to the body", "레귤러": "regular fit", "루즈": "loose relaxed fit",
+          "오버핏": "oversized fit, roomy with dropped shoulders"}
+FIT_EASE = {"슬림": 0.92, "레귤러": 1.0, "루즈": 1.1, "오버핏": 1.2}
+
+
+
+@dataclass(frozen=True)
+class Anchors:
+    """마네킹 기준점 (픽셀). measure()가 그림에서 잰다."""
+    cx: int  # 몸 가운데
+    neck_y: int  # 위 옷 목선 (어깨가 시작되기 조금 위)
+    torso_w: float  # 몸통 보이는 폭 (가슴·엉덩이 평균)
+    waist_y: int  # 하의 허리선 (가장 가는 허리 조금 아래)
+    waist_w: float  # 하의 허리 기준 폭
+    hem_y: int  # 긴 바지 밑단 (발목)
+    max_top_w: float  # 위 옷 최대 폭
+    spots: dict  # 색 검사 자리 {이름: (머리끝에서 내려온 비율, 가운데에서 떨어진 비율)}, 사람 키 기준
+
+
+@dataclass
+class Garment:
+    id: str
+    category: str
+    image: Image.Image  # 배경을 지운 RGBA
+    subcategory: str | None = None
+    color: str | None = None
+    sleeve: str | None = None
+    print_name: str | None = None
+    fit: str | None = None  # FIT_EN의 키. 모르면 사진 그대로
+    slot: str | None = None  # 코디 칸 (SLOT_ORDER의 키). 있으면 겹치는 순서를 칸으로 정한다 (상의 2벌·아우터 2벌일 때 필요)
+    lab: np.ndarray = field(init=False)  # 대표색 (불투명 픽셀 중앙값)
+    hex: str = field(init=False)
+    solid: bool = field(init=False)  # 한 색이 대부분이면 색 검사
+
+    def __post_init__(self) -> None:
+        a = np.asarray(self.image.getchannel("A"))
+        rgb = np.asarray(self.image.convert("RGB"))
+        mask = a > 200
+        if mask.sum() < 50:
+            mask = a > 20
+        px = rgb[mask]
+        self.lab = np.median(to_lab(px), axis=0) if len(px) else np.zeros(3)
+        med = np.median(px, axis=0).astype(int) if len(px) else np.array([128, 128, 128])
+        self.hex = "#{:02X}{:02X}{:02X}".format(*med)
+        top = suggest_colors(rgb, mask, k=3) if len(px) >= 3 else []
+        self.solid = (self.print_name in (None, "무지")) and bool(top) and top[0]["ratio"] >= 0.5
+
+
+def cutout(image: Image.Image, remover=None) -> Image.Image:
+    """투명 배경이 있으면 그대로, 없으면 배경 제거 (분석과 같은 u2net). 옷 영역만 잘라 돌려준다."""
+    rgba = image.convert("RGBA")
+    if rgba.getchannel("A").getextrema()[0] == 255:
+        if remover is None:
+            from ml.background import BackgroundRemover
+
+            remover = BackgroundRemover()
+        rgba.putalpha(Image.fromarray((remover.mask(image.convert("RGB")) * 255).astype(np.uint8)))
+    box = rgba.getchannel("A").point(lambda v: 255 if v > 20 else 0).getbbox()
+    return rgba.crop(box) if box else rgba
+
+
+def load_mannequin(gender: str = "female") -> Image.Image:
+    path = WEIGHTS_DIR / MANNEQUINS[gender]
+    if not path.exists():
+        raise FileNotFoundError(f"마네킹 그림이 없습니다: {path} (Git에 없음, 팀 공유 폴더에서 weights/에 복사)")
+    return Image.open(path).convert("RGB")
+
+
+# ---------- 배치 그림 ----------
+
+def _runs(row: np.ndarray) -> list[tuple[int, int]]:
+    x = np.flatnonzero(np.diff(np.r_[0, row.astype(np.int8), 0]))
+    return list(zip(x[::2], x[1::2]))
+
+
+def _central_width(a: np.ndarray, y: int, cx: int | None = None) -> int:
+    """y행에서 cx(기본: 가운데)를 지나거나 가장 가까운 덩어리의 폭."""
+    rs = _runs(a[y])
+    if not rs:
+        return 0
+    cx = a.shape[1] // 2 if cx is None else cx
+    s, e = min(rs, key=lambda r: 0 if r[0] <= cx < r[1] else min(abs(r[0] - cx), abs(r[1] - cx)))
+    return int(e - s)
+
+
+def measure(mannequin: Image.Image) -> Anchors:
+    """흰 배경 마네킹 그림 → 기준점. 행마다 흰색이 아닌 덩어리를 본다:
+    목 = 머리 아래 가장 가는 곳, 어깨 = 목 폭의 2배·키의 12%가 넘는 첫 행, 겨드랑이 = 팔이 몸통과 떨어지는 첫 행(덩어리 3개),
+    가랑이 = 겨드랑이 아래에서 가운데가 비는 첫 행. 비율 값은 12/1 여성 마네킹을 손으로 잰 값과 맞췄다."""
+    body = np.abs(np.asarray(mannequin.convert("RGB")).astype(int) - 255).sum(2) > 40
+    rows = np.flatnonzero(body.sum(1) > 2)
+    if len(rows) < 50:
+        raise ValueError("마네킹 그림에서 사람 모양을 찾지 못했습니다")
+    top, bot = int(rows[0]), int(rows[-1])
+    hb = bot - top
+    head = np.nonzero(body[top: top + int(0.08 * hb)])[1]
+    cx = int(np.median(head))
+
+    def cw(y: float) -> int:
+        return _central_width(body, int(y), cx)
+
+    neck = min(range(top + int(0.08 * hb), top + int(0.22 * hb)), key=cw)
+    nw = max(cw(neck), 1)
+    shoulder = next((y for y in range(neck, top + int(0.35 * hb)) if cw(y) > max(2 * nw, 0.12 * hb)), top + int(0.18 * hb))
+    armpit = next((y for y in range(shoulder, top + int(0.5 * hb)) if len(_runs(body[y])) >= 3), top + int(0.25 * hb))
+    crotch = next((y for y in range(armpit + int(0.15 * hb), bot) if not body[y, cx]), top + int(0.53 * hb))
+    hip = cw(crotch - 0.03 * hb)
+    waist = min(range(armpit, crotch), key=cw)
+    waist_y = int(waist + 0.03 * hb)
+    torso_w = (cw(armpit + 0.03 * hb) + hip) / 2
+
+    def side(rel_y: float, default: float) -> float:
+        """그 높이에서 가운데 덩어리 밖(팔) 또는 가운데를 비운 두 덩어리(다리)의 중심이 가운데에서 떨어진 비율."""
+        y = int(top + rel_y * hb)
+        rs = [r for r in _runs(body[y]) if r[1] - r[0] > 3]
+        inner = [r for r in rs if r[0] <= cx < r[1]]
+        others = [r for r in rs if r not in inner]
+        if not others:
+            return default
+        near = sorted(others, key=lambda r: abs((r[0] + r[1]) / 2 - cx))[:2]
+        return float(np.mean([abs((r[0] + r[1]) / 2 - cx) for r in near]) / hb)
+
+    spots = {"arm": (0.31, side(0.31, 0.112)), "shin": (0.75, side(0.75, 0.046)), "thigh": (0.575, side(0.575, 0.042)), "chest": (0.29, 0.0)}
+    return Anchors(cx=cx, neck_y=int(shoulder - 0.012 * hb), torso_w=torso_w, waist_y=waist_y, waist_w=(cw(waist_y) + hip) / 2,
+                   hem_y=int(bot - 0.037 * hb), max_top_w=2.3 * torso_w, spots=spots)
+
+
+def _place(g: Image.Image, cat: str, sub: str | None, A: Anchors, under_w: int,
+           fit: float = 1.0) -> tuple[Image.Image, tuple[int, int]]:
+    """옷 → (크기 맞춘 옷, 왼쪽 위). 긴 바지는 허리~발목 길이로, 짧은 하의는 허리 폭으로, 위 옷은 몸통 폭으로 맞추고
+    겹칠수록 아래 옷보다 넓게 (under_w = 이미 입힌 위 옷의 최대 폭).
+    하의는 가로만 더 줄일 수 있다: 바닥에 펼친 바지는 허리 폭이 몸의 보이는 폭보다 넓고 다리도 벌어져 있어서, 길이로만 맞추면
+    슬림 청바지가 와이드로 보이고 생성 결과도 와이드가 된다 (12/1 시험). 허리를 몸 폭의 WAIST_EASE배로 맞추고 밑단 비율은 그대로."""
+    a = np.asarray(g.getchannel("A")) > 40
+    h, w = a.shape
+    if cat == "하의":
+        band = max(float(np.median([_central_width(a, int(h * f)) for f in np.linspace(0.01, 0.05, 5)])), 1.0)
+        length = A.hem_y - A.waist_y
+        s = length / h if sub in FULL_LENGTH else A.waist_w * 1.45 / band
+        s = min(max(s, A.waist_w / band), A.waist_w * 1.9 / band, length / h)
+        sx = min(s, A.waist_w * WAIST_EASE * fit / band)
+        g = g.resize((max(1, round(w * sx)), max(1, round(h * s))), Image.LANCZOS)
+        return g, (round(A.cx - g.width / 2), A.waist_y)
+    lo, hi = (0.2, 0.45) if cat == "원피스" else (0.5, 0.92)
+    torso = max(min(_central_width(a, int(h * f)) for f in np.linspace(lo, hi, 12)), 1)
+    ease = {"아우터": 1.25, "덧입기": 1.15}.get(cat, 1.1)
+    s = A.torso_w * ease * fit / torso
+    s = min(max(s, A.torso_w * 1.1 * fit / w, under_w * 1.06 / w), A.max_top_w / w)
+    top = A.neck_y - (0.01 * mannequin_h(A) if cat == "아우터" else 0)
+    g = g.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS)
+    return g, (round(A.cx - g.width / 2), round(top))
+
+
+def mannequin_h(A: Anchors) -> float:
+    """마네킹 키 (목선~발목 거리로 어림)."""
+    return (A.hem_y - A.neck_y) / 0.78
+
+
+def layout(garments: list[Garment], mannequin: Image.Image) -> Image.Image:
+    """마네킹 위에 안 → 밖 순서로 옷을 겹친 배치 그림 (생성의 밑그림, 생성 실패 때 대신 보여 줄 수도 있음)."""
+    base = mannequin.convert("RGBA")
+    A = measure(mannequin)
+    under_w = 0
+    for g in sorted(garments, key=layer_order):
+        img, (x, y) = _place(g.image, g.category, g.subcategory, A, under_w, FIT_EASE.get(g.fit or "", 1.0))
+        shadow = Image.new("RGBA", img.size, (40, 30, 20, 0))
+        shadow.putalpha(img.getchannel("A").point(lambda v: v * 0.25).filter(ImageFilter.GaussianBlur(6)))
+        base.alpha_composite(shadow, (x + 2, y + 5))
+        base.alpha_composite(img, (x, y))
+        if g.category != "하의":
+            under_w = max(under_w, img.width)
+    return base.convert("RGB")
+
+
+# ---------- 프롬프트 ----------
+
+PROMPT_F2 = """Image 1 is a plain mannequin, front view, on a white background.
+Image 2 is a rough flat collage that shows which garment goes where, how the layers overlap, which garments are closed, and their colors. Use it only as a guide for layering, closures and colors, not for proportions or shapes: its garments are flat cut-outs pasted on top of the mannequin.
+Images 3 to {last} are the garments as product photos, for exact details:
+{garments}
+Dress the mannequin from image 1 in exactly these garments, layered from inside to outside: {order}.
+Keep the mannequin exactly as in image 1: same body, pose, bald head, skin tone, size, position and framing; full body from head to feet; pure plain white background.
+The garments are worn on the body in 3D with realistic drape and soft folds: the legs are inside the trousers and the feet come out of the hems, the arms are inside the sleeves, tops are untucked over the bottoms.
+Each garment must keep exactly what its product photo shows:
+- the same color and shade as its hex value above. Never shift a garment toward the color of another garment.
+- the same silhouette and length. Where a fit is given above, show that fit on the mannequin.
+- the same fabric texture (for example corduroy wales, denim wash, knit pattern, fleece pile).
+- the same closures as in image 2: buttoned or zipped stays closed, open stays open. Outerwear and layering pieces that are closed in image 2 stay zipped or buttoned up, so inner layers show only where image 2 shows them.
+- the same collar, pockets, seams, prints, logos and labels. Never invent details.
+Do not add shoes, accessories, bags, text, watermarks, people or extra garments."""
+
+
+def build_prompt(garments: list[Garment]) -> str:
+    gs = sorted(garments, key=layer_order)
+    lines, names = [], []
+    for i, g in enumerate(gs):
+        name = tidy.describe(g.category, g.subcategory, g.color, g.sleeve, g.print_name)
+        names.append(name)
+        fit = f", {FIT_EN[g.fit]}" if g.fit in FIT_EN else ""
+        lines.append(f"- Image {i + 3}: {name} ({ROLE.get(g.category, 'garment')}{fit}), main color {g.hex}")
+    return PROMPT_F2.format(last=len(gs) + 2, garments="\n".join(lines), order=", then ".join(names))
+
+
+def cache_key(items: list[tuple[str, str, str | None]], avatar: str = "female", quality: str = QUALITY) -> str:
+    """같은 조합 키: [(옷 id, 사진 버전, 핏)] + 마네킹 → 32자. 순서와 상관없이 같고, 옷·사진·핏·마네킹·프롬프트 버전·품질이 바뀌면 다르다.
+    백엔드도 같은 값을 계산할 수 있게 단순한 문자열의 SHA-256 앞 32자:
+      "f2|low|female|" + ",".join(정렬된 "옷id:사진버전:핏")   (핏이 없으면 빈 칸, 예: "12:/closet-images/items/4/12.webp:")"""
+    sig = f"{PROMPT_VERSION}|{quality}|{avatar}|" + ",".join(sorted(f"{i}:{k}:{f or ''}" for i, k, f in items))
+    return hashlib.sha256(sig.encode()).hexdigest()[:32]
+
+
+# ---------- 생성 ----------
+
+def _png(image: Image.Image, max_side: int | None = None) -> bytes:
+    im = image.copy()
+    if max_side:
+        im.thumbnail((max_side, max_side))
+    if im.mode == "RGBA":
+        bg = Image.new("RGB", im.size, "white")
+        bg.paste(im, mask=im.getchannel("A"))
+        im = bg
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _multipart(fields: dict, images: list[bytes]) -> tuple[bytes, str]:
+    b = uuid.uuid4().hex
+    body = io.BytesIO()
+    for k, v in fields.items():
+        body.write(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    for i, data in enumerate(images):
+        body.write(f'--{b}\r\nContent-Disposition: form-data; name="image[]"; filename="img{i}.png"\r\nContent-Type: image/png\r\n\r\n'.encode())
+        body.write(data + b"\r\n")
+    body.write(f"--{b}--\r\n".encode())
+    return body.getvalue(), b
+
+
+def generate(images: list[bytes], prompt: str, quality: str = QUALITY, deployment: str | None = None) -> tuple[bytes, dict]:
+    """Azure OpenAI 이미지 편집 (여러 장 입력) → (결과 이미지 바이트, usage). 429는 그대로, 그 밖 실패는 502."""
+    if not tidy.enabled():
+        raise tidy.TidyError(503, "이미지 생성 설정(AOAI_*)이 없습니다")
+    fields = {"model": deployment or DEPLOYMENT or os.environ["AOAI_DEPLOYMENT"], "prompt": prompt, "size": SIZE, "quality": quality, "n": "1",
+              "output_format": "jpeg", "output_compression": "92"}  # PNG보다 받는 양이 훨씬 적다
+    url = os.environ["AOAI_ENDPOINT"].rstrip("/") + "/openai/v1/images/edits"
+    for _ in range(2):
+        body, b = _multipart(fields, images)
+        req = urllib.request.Request(url, data=body, method="POST",
+                                     headers={"api-key": os.environ["AOAI_KEY"], "Content-Type": f"multipart/form-data; boundary={b}"})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                res = json.loads(r.read())
+            return base64.b64decode(res["data"][0]["b64_json"]), res.get("usage", {})
+        except urllib.error.HTTPError as e:
+            msg = e.read()[:400].decode(errors="replace") if e.code == 400 else ""
+            if e.code == 400 and "output_" in msg and "output_format" in fields:  # 이 배포가 형식 지정을 모르면 PNG로
+                fields.pop("output_format")
+                fields.pop("output_compression")
+                continue
+            raise tidy.TidyError(429 if e.code == 429 else 502, f"이미지 생성 실패 ({e.code})") from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise tidy.TidyError(502, "이미지 생성 서비스에 연결하지 못했습니다") from e
+    raise tidy.TidyError(502, "이미지 생성 실패")
+
+
+# ---------- 색 검사 ----------
+
+def _figure(img: np.ndarray) -> tuple[int, int, float] | None:
+    """흰 배경 위 사람 모양 → (머리끝 y, 머리 가운데 x, 키 H)."""
+    body = np.abs(img.astype(int) - 255).sum(2) > 40
+    ys = np.flatnonzero(body.mean(1) > 0.003)
+    if len(ys) < 10:
+        return None
+    top, bottom = int(ys[0]), int(ys[-1])
+    h = bottom - top
+    head = body[top: top + max(1, int(h * 0.06))]
+    xs = np.flatnonzero(head.any(0))
+    return top, int(np.median(xs)) if len(xs) else img.shape[1] // 2, float(h)
+
+
+def _spot_lab(img: np.ndarray, fig: tuple[int, int, float], spot: tuple[float, float], side: int) -> np.ndarray:
+    top, cx, h = fig
+    y = int(top + spot[0] * h)
+    x = int(cx + side * spot[1] * h)
+    r = max(2, int(0.012 * h))
+    patch = img[max(0, y - 2 * r): y + 2 * r, max(0, x - r): x + r].reshape(-1, 3)
+    return np.median(to_lab(patch), axis=0)
+
+
+def color_diff(a: np.ndarray, b: np.ndarray) -> float:
+    """Lab 거리, 밝기는 반만 (입으면 그늘·조명으로 밝기가 달라진다)."""
+    d = a - b
+    return float(np.sqrt((0.5 * d[0]) ** 2 + d[1] ** 2 + d[2] ** 2))
+
+
+DEFAULT_SPOTS = {"arm": (0.31, 0.112), "shin": (0.75, 0.046), "thigh": (0.575, 0.042), "chest": (0.29, 0.0)}  # 여성 마네킹 실측
+
+
+def check_colors(result: Image.Image, garments: list[Garment], spots: dict | None = None) -> list[dict]:
+    """정해진 자리(정강이·허벅지 = 하의, 팔 = 가장 바깥 긴소매 옷, 가슴 = 겉옷이 없을 때 상의)의 색이 원본 옷과 비슷한지.
+    무늬 있는 옷·자리를 정할 수 없는 옷은 건너뛴다. 반환: [{id, spot, diff, ok}]"""
+    spots = spots or DEFAULT_SPOTS
+    img = np.asarray(result.convert("RGB"))
+    fig = _figure(img)
+    if fig is None:
+        return [{"id": None, "spot": "figure", "diff": None, "ok": False}]
+    out = []
+
+    def check(g: Garment, name: str, spot: tuple[float, float], sides: tuple[int, ...]) -> None:
+        if not g.solid:
+            return
+        diff = min(color_diff(_spot_lab(img, fig, spot, s), g.lab) for s in sides)
+        out.append({"id": g.id, "spot": name, "diff": round(diff, 1), "ok": diff <= MAX_COLOR_DIFF})
+
+    bottoms = [g for g in garments if g.category == "하의"]
+    uppers = sorted([g for g in garments if g.category in ("상의", "덧입기", "아우터", "원피스")], key=layer_order)
+    for g in bottoms:
+        if g.subcategory in FULL_LENGTH:
+            check(g, "shin", spots["shin"], (-1, 1))
+        else:
+            check(g, "thigh", spots["thigh"], (-1, 1))
+    if uppers and uppers[-1].sleeve in LONG_SLEEVES:
+        check(uppers[-1], "arm", spots["arm"], (-1, 1))
+    if len(uppers) == 1 and uppers[0].category in ("상의", "원피스"):
+        check(uppers[0], "chest", spots["chest"], (0,))
+    return out
+
+
+# ---------- 전체 ----------
+
+def fit(garments: list[Garment], mannequin: Image.Image | None = None, quality: str = QUALITY, retries: int = 1,
+        deployment: str | None = None) -> tuple[Image.Image, dict]:
+    """코디 → (입힌 사진 RGB, 정보 {ms, cost_usd, colors, passed, tries, prompt_version, quality}).
+    색 검사에 실패하면 retries번까지 다시 만든다 (요금·시간이 그만큼 더 든다).
+    첫 생성이 실패하면 오류(429 = 한도)를 올려 보내고, 다시 만들기가 실패하면 (한도 1분 1장이면 보통 429) 앞 결과를 돌려준다."""
+    mannequin = mannequin or load_mannequin()
+    spots = measure(mannequin).spots
+    images = [_png(mannequin), _png(layout(garments, mannequin))]
+    images += [_png(g.image, REF_SIDE) for g in sorted(garments, key=layer_order)]
+    prompt = build_prompt(garments)
+    start, cost, usage = time.perf_counter(), 0.0, {}
+    tries = 0
+    while tries <= retries:
+        try:
+            data, usage = generate(images, prompt, quality, deployment)
+        except tidy.TidyError:
+            if tries == 0:
+                raise
+            break
+        tries += 1
+        cost += tidy.cost_usd(usage)
+        result = Image.open(io.BytesIO(data)).convert("RGB")
+        colors = check_colors(result, garments, spots)
+        if all(c["ok"] for c in colors):
+            break
+    ms = round((time.perf_counter() - start) * 1000)
+    return result, {"ms": ms, "cost_usd": round(cost, 5), "colors": colors, "passed": all(c["ok"] for c in colors), "tries": tries,
+                    "prompt_version": PROMPT_VERSION, "quality": quality, "usage": usage}
+
+
+def to_webp(image: Image.Image, quality: int = 85) -> bytes:
+    buf = io.BytesIO()
+    image.convert("RGB").save(buf, format="WEBP", quality=quality)
+    return buf.getvalue()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="가상 피팅 시험: 옷 목록(JSON) → 마네킹에 입힌 사진·시간·요금·색 검사")
+    ap.add_argument("items", type=Path)
+    ap.add_argument("--quality", default=QUALITY, choices=["low", "medium", "high"])
+    ap.add_argument("--layout-only", action="store_true", help="생성 없이 배치 그림만 (요금 0)")
+    ap.add_argument("--gender", default="female", choices=list(MANNEQUINS))
+    a = ap.parse_args()
+    spec = json.loads(a.items.read_text(encoding="utf-8"))
+    from ml.background import BackgroundRemover
+
+    rm = BackgroundRemover()
+    garments = [Garment(id=str(i), category=s["category"], image=cutout(Image.open(s["path"]), rm), subcategory=s.get("subcategory"),
+                        color=s.get("color"), sleeve=s.get("sleeve"), print_name=s.get("print"), fit=s.get("fit"), slot=s.get("slot"))
+                for i, s in enumerate(spec)]
+    key = cache_key([(str(i), s["path"], s.get("fit")) for i, s in enumerate(spec)], a.gender, a.quality)
+    out = Path("out/fitting")
+    out.mkdir(parents=True, exist_ok=True)
+    man = load_mannequin(a.gender)
+    layout(garments, man).save(out / f"{key}_layout.jpg", quality=85)
+    if a.layout_only:
+        print(out / f"{key}_layout.jpg")
+        return
+    result, info = fit(garments, man, quality=a.quality)
+    (out / f"{key}.webp").write_bytes(to_webp(result))
+    print(f"{out / key}.webp | {info['ms'] / 1000:.1f}초 | ${info['cost_usd']:.4f} | 색 {'통과' if info['passed'] else '실패'} {info['colors']}")
+
+
+if __name__ == "__main__":
+    main()

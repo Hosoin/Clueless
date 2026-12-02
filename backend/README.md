@@ -4,6 +4,8 @@ Java 21 JDK와 Gradle Wrapper를 사용하는 두 개의 Spring Boot 하위 프�
 
 **팀원용 문서:** [백엔드 로컬 실행 가이드](docs/LOCAL_SETUP.md) · [로그인·내 정보·로그아웃 API 명세](docs/AUTH_API.md)
 
+개발 VM의 추천 서비스 최초 배포·단독 재배포·롤백은 [추천 서비스 배포 가이드](docs/RECOMMENDATION_DEPLOYMENT.md)를 참고하세요. 기존 옷장 서비스 배포 절차와는 별도로 동작합니다.
+
 ## 서비스와 책임
 
 | 하위 프로젝트 | 책임 범위 | 로컬 포트 |
@@ -126,6 +128,13 @@ curl -i http://localhost:8082/test
 - `GET /api/closet/preview`는 `DONE`이면 정리 사진, 아니면 원래 크롭을 돌려줍니다. ML 품질 검사 실패(`passed=false`)는 `FAILED`로 두고 크롭을 계속 씁니다. ML 처리량 한도(`429`)는 시도 횟수를 세지 않고 다시 대기, 그 밖의 실패는 3번까지 다시 시도한 뒤 `FAILED`입니다. 처리 중 서버가 꺼진 `RUNNING`은 10분 뒤 다시 가져갑니다.
 - 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`, `tidy_at`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
 
+## 저장 코디 스키마 전환 (미배포 로컬 계약)
+
+- 신규 설치는 최신 [`schema.sql`](db/closet/schema.sql)을 사용합니다. 기존 DB는 007 적용 상태를 확인한 뒤에만 [`008_saved_outfit_id.sql`](db/closet/migrations/008_saved_outfit_id.sql)을 적용합니다. 008은 **empty-only**이며 저장 코디/구성 데이터가 있으면 중단합니다. 임의 삭제로 통과시키지 마세요.
+- `saved_outfits.id`는 내부 PK, 별도 자동 생성 UNIQUE bigint `outfit_id`는 외부 `savedOutfitId` 문자열입니다. `saved_outfit_items.saved_outfit_id`는 `outfit_id`를 참조하며 `source_request_id`는 제거됩니다. 목록은 `saved_at DESC, outfit_id DESC` 순입니다.
+- 신구 앱/DB는 호환되지 않습니다. 쓰기 중단 → 백업·카탈로그·적용 롤/앱 롤·시퀀스 권한 확인 → 008과 신규 앱 전환·검증 → 클라이언트 ID 캐시 무효화·목록 재조회 → 쓰기 재개 순서로 진행합니다. 이전 앱만 단독 롤백하지 마세요.
+- 상세 중단·복구 조건은 [DB 전환 절차](docs/OUTFIT_API.md#5-db-계약-및-반영-주의)를 따릅니다. 원격 DB 적용·배포 완료를 의미하지 않습니다.
+
 ## 의류 분석
 
 `POST /api/closet/analyze` (`POST /api/closet/items/analyze`도 같은 운영 API)는 로그인 세션 쿠키와 같은 세션의 `/api/auth/me`에서 받은 `X-CSRF-TOKEN`을 요구합니다. FE는 같은 오리진 또는 같은 오리진의 프록시로 호출하세요.
@@ -134,7 +143,7 @@ curl -i http://localhost:8082/test
 
 | 분석 결과 | `200 OK` 응답 및 저장 |
 | --- | --- |
-| 재촬영 필요 | `{"retake":true}`만 반환합니다. DB 저장과 ID 발급은 없습니다. |
+| 재촬영 필요 | `{"retake":true,"retake_reason":…}`만 반환합니다. DB 저장과 ID 발급은 없습니다. `retake_reason`은 `worn`(사람이 입고 찍음 → "옷만 펴 놓거나 옷걸이에 걸어 찍어 주세요"), `small`(옷이 너무 작게 찍힘 → "옷이 화면에 꽉 차게"), `bg_fail`(배경과 옷이 구분되지 않음 → "옷과 다른 색 바닥에서") 또는 `null`(이유 모름, 기본 안내)입니다. |
 | 재촬영 불필요 | 본인의 `DRAFT`를 저장한 뒤 `id`, `previewImg`, `category`, `sub_category`, `color`, `hex`, `styles`, `name`, `retake`를 반환합니다. `id`는 bigint의 **문자열**이며 `retake`는 `false`입니다. 예측값이 없으면 `sub_category`, `color`, `hex`는 JSON `null`, `styles`는 빈 배열일 수 있습니다. |
 
 `previewImg`는 WebP Blob 하나를 읽는 HTTPS 전용 SAS URL(발급 후 5분 유효)입니다. 재사용할 영구 주소가 아니며 로깅·공유하지 마세요. 잘못된 multipart는 `400`, 초과 크기는 `413`, 지원하지 않는 형식은 `415`, ML이 읽지 못한 이미지는 `422`입니다. 연동 오류는 `502`/`503`/`504`로 응답하며 상위 응답 내용이나 접속 정보를 반환하지 않습니다.
@@ -158,9 +167,10 @@ curl -i http://localhost:8082/test
 
 ## 의류 목록 조회 (미배포 로컬 계약)
 
-`GET /api/closet/items?category=상의&color=블랙&recommend_yn=N` — 로그인 세션 쿠키가 필요하며 CSRF 토큰은 필요하지 않습니다. 본인의 `CONFIRMED`, `disp_yn = 'Y'` 의류만 `created_at DESC, id DESC` 순서(최신순)로 반환합니다.
+`GET /api/closet/items?category=상의&color=블랙&recommend_yn=N` — 로그인 세션 쿠키가 필요하며 CSRF 토큰은 필요하지 않습니다. 본인의 `CONFIRMED`, `disp_yn = 'Y'` 의류만 반환합니다. `sort`를 생략하면 기존 `created_at DESC, id DESC`(최근 넣은 순)입니다.
 
 - `category`, `color`, `recommend_yn`은 각각 선택 사항이며, 전달한 조건은 AND로 결합합니다. 한글 쿼리는 URL 인코딩해서 전송합니다.
+- `sort`는 `recently_worn`(최근 입은 순, 미착용은 끝), `least_recently_worn`(오래 안 입은 순, 미착용은 처음), `most_recommended`(추천 많은 순, 0회는 끝)를 지원합니다. 동률은 최근 넣은 순을 따르며, `sort` 빈 값·미지원 값·중복은 `400`입니다. [정렬·집계 기준 및 FE 연동](docs/FE_API_HANDOFF.md#11-옷장-목록-조회-및-정렬-미배포-로컬-계약)을 참고하세요.
 - 종류/색상 필터의 **전체**는 해당 파라미터 생략입니다. `recommend_yn` 생략은 추천 포함/제외 모두, `N`은 추천에서 제외한 의류, `Y`는 추천에 포함한 의류입니다. 추천 제외는 숨김/삭제가 아닙니다.
 - 응답은 `{"total_count":1,"items":[{"id":"5000000001","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=5000000001"}]}` 형태입니다(설명용 예시, 실제 데이터/검증 결과 아님). `id`는 문자열이며 각 항목은 `id`, `name`, `preview_url`만 포함합니다. `preview_url`은 상세 조회와 같은 상대 경로 또는 JSON `null`입니다.
 - 0건도 `200`과 `{"total_count":0,"items":[]}`를 반환합니다. 색상 선택지는 FE 18색 상수를 사용하며 `color_options`는 반환하지 않습니다.
@@ -174,7 +184,7 @@ curl -i http://localhost:8082/test
 | `GET /api/closet/items/{id}` | 로그인 세션 본인의 `CONFIRMED`, `disp_yn = 'Y'` 의류만 `200` JSON으로 반환합니다. CSRF 토큰은 필요하지 않습니다. |
 | `DELETE /api/closet/items/{id}` | 로그인 세션 쿠키와 같은 세션의 `X-CSRF-TOKEN`이 필요합니다. 본인의 `CONFIRMED`, `disp_yn = 'Y'` 의류만 `disp_yn = 'N'`으로 논리 삭제하고 `204 No Content`를 반환합니다. 물리 삭제가 아니며 재삭제는 `404`입니다. |
 
-상세 응답 필드는 `id`(문자열), `name`, `category`, `sub_category`, `color`, `color_hex`, `styles`, `tags`, `memo`, `recommend_yn`, `preview_url`입니다. 상세의 색상 코드 키는 `color_hex`이며 분석 응답·편집 요청의 `hex`와 구분합니다. 존재하지 않거나 타인 소유, 숨김, `DRAFT` 등 상태가 맞지 않는 대상은 두 요청 모두 `404`입니다.
+상세 응답 필드는 `id`(문자열), `name`, `category`, `sub_category`, `color`, `color_hex`, `styles`, `tags`, `memo`, `recommend_yn`, `preview_url`, `wearCount`입니다. `wearCount`는 본인의 활성 캘린더 최종 구성에 포함된 서로 다른 착용일 수(KST 오늘까지)이며, 착용 이력이 없으면 JSON 숫자 `0`입니다. 상세의 색상 코드 키는 `color_hex`이며 분석 응답·편집 요청의 `hex`와 구분합니다. 존재하지 않거나 타인 소유, 숨김, `DRAFT` 등 상태가 맞지 않는 대상은 두 요청 모두 `404`입니다.
 
 `preview_url`은 이미지 참조가 없으면 JSON `null`, 있으면 `/api/closet/preview?id={id}` 형태의 상대 경로입니다. 직접 SAS URL이 아닙니다. FE는 같은 세션이 전달되는 오리진/프록시에서 `<img src="...">`로 사용합니다. 상세 JSON GET 자체는 이미지를 내려받지 않으며, `img`가 별도의 이미지 GET을 발생시킵니다. 이미지 참조가 있어도 실제 Blob이 없으면 이미지 GET은 `404`일 수 있습니다. 로컬 계약에 대한 직접 cross-origin CORS 허용·배포 상태는 별도로 확인해야 합니다.
 

@@ -28,6 +28,8 @@ public class ClosetDraftService {
             "imageurl", "cropurl", "image", "cropimage", "imagebytes", "cropbytes", "signature", "sig", "apikey", "accountkey",
             "connectionstring", "authorization");
     private static final int MAX_NAME_CHARS = 50;
+    // ML 다시 찍기 이유: worn 사람이 입고 찍음, small 옷이 너무 작음, bg_fail 배경 제거 실패
+    private static final Set<String> RETAKE_REASONS = Set.of("worn", "small", "bg_fail");
     private final GarmentAnalysisClient ml;
     private final ClosetPreviewBlobClient blobs;
     private final ClosetItemRepository items;
@@ -45,7 +47,9 @@ public class ClosetDraftService {
         }
         var analysis = result.analysis();
         if (analysis.path("retake").booleanValue()) {
-            return new Retake(true);
+            // 이유가 알려진 값일 때만 넘긴다 (모르는 값·없는 값은 null → FE는 기본 안내)
+            String reason = analysis.path("retake_reason").isString() ? analysis.path("retake_reason").stringValue() : null;
+            return new Retake(true, reason != null && RETAKE_REASONS.contains(reason) ? reason : null); // Set.of는 null을 물으면 예외
         }
 
         String crop = text(analysis.path("crop_blob"));
@@ -189,7 +193,8 @@ public class ClosetDraftService {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY);
     }
 
-    public record Retake(boolean retake) { }
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record Retake(boolean retake, @JsonProperty("retake_reason") String retakeReason) { }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Draft(String id, String previewImg, String category, @JsonProperty("sub_category") String subcategory,
