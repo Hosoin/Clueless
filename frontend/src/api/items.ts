@@ -223,9 +223,10 @@ export type ClosetList = { totalCount: number; items: ClosetListItem[] }
 /** 옷장 목록 정렬 (서버 sort 값 그대로, FE_API_HANDOFF.md). 안 적으면 서버 기본인 '최근 넣은 순'(등록 시각 내림차순)이다.
  *  - least_recently_worn: 오래 안 입은 순 (마지막으로 입은 날이 오래된 옷부터, 한 번도 안 입은 옷이 맨 앞)
  *  - recently_worn: 최근 입은 순 (마지막으로 입은 날이 최근인 옷부터, 안 입은 옷은 맨 뒤)
+ *  - most_worn: 자주 입은 순 (입은 날 수가 많은 옷부터, 안 입은 옷은 맨 뒤. 같은 날 여러 번 기록해도 하루로 센다. 12/2 BE #155)
  *  - most_recommended: AI 추천 많은 순 (내가 받은 추천에 들어간 횟수가 많은 옷부터, 0회는 맨 뒤)
- *  입은 날은 캘린더 기록으로 서버가 계산한다. 순위가 같으면 최근 넣은 순이다. '자주 입은 순'은 서버에 없다 */
-export type ClosetSort = 'least_recently_worn' | 'recently_worn' | 'most_recommended'
+ *  입은 날은 캘린더 기록(오늘까지)으로 서버가 계산하고, 옷 상세의 입은 횟수와 같은 방식이다. 순위가 같으면 최근 넣은 순이다 */
+export type ClosetSort = 'least_recently_worn' | 'recently_worn' | 'most_worn' | 'most_recommended'
 
 /** 옷장 목록 필터. 모두 선택이고 AND로 합친다. '전체'는 키를 아예 적지 않는다 (빈 값은 400)
  *  - category: CATS의 값 (상의·덧입기·하의·아우터·원피스)
