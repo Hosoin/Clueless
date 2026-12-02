@@ -205,7 +205,7 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
 /* ================= 옷장 목록·상세·삭제 =================
  * 모두 로그인 세션 쿠키로 본인을 식별한다 (user_id는 보내지 않는다). 본인의 확정(CONFIRMED)·삭제 안 한 옷만 대상이고,
  * 사진 분석 직후의 DRAFT는 나오지 않는다. GET은 CSRF가 필요 없고, DELETE만 CSRF 헤더가 필요하다 (closetFetch가 붙인다).
- *  - GET    /api/closet/items?category=&color=&recommend_yn=   옷장 목록 (최신 순)
+ *  - GET    /api/closet/items?category=&color=&recommend_yn=&sort=   옷장 목록 (sort를 안 보내면 최근 넣은 순)
  *  - GET    /api/closet/items/{id}                              옷 상세
  *  - DELETE /api/closet/items/{id}                              옷 삭제 (논리 삭제, 204 본문 없음)
  *  - PATCH  /api/closet/items/{id}                              옷 수정 (바꿀 칸만 보냄, 추천 제외 켜고 끄기 포함, 204 본문 없음)
@@ -220,11 +220,19 @@ export type ClosetListItem = { id: string; name: string | null; previewUrl: stri
 /** 옷장 목록. totalCount는 필터를 적용한 뒤의 개수다 (빈 결과는 404가 아니라 totalCount 0, items 빈 배열) */
 export type ClosetList = { totalCount: number; items: ClosetListItem[] }
 
+/** 옷장 목록 정렬 (서버 sort 값 그대로, FE_API_HANDOFF.md). 안 적으면 서버 기본인 '최근 넣은 순'(등록 시각 내림차순)이다.
+ *  - least_recently_worn: 오래 안 입은 순 (마지막으로 입은 날이 오래된 옷부터, 한 번도 안 입은 옷이 맨 앞)
+ *  - recently_worn: 최근 입은 순 (마지막으로 입은 날이 최근인 옷부터, 안 입은 옷은 맨 뒤)
+ *  - most_recommended: AI 추천 많은 순 (내가 받은 추천에 들어간 횟수가 많은 옷부터, 0회는 맨 뒤)
+ *  입은 날은 캘린더 기록으로 서버가 계산한다. 순위가 같으면 최근 넣은 순이다. '자주 입은 순'은 서버에 없다 */
+export type ClosetSort = 'least_recently_worn' | 'recently_worn' | 'most_recommended'
+
 /** 옷장 목록 필터. 모두 선택이고 AND로 합친다. '전체'는 키를 아예 적지 않는다 (빈 값은 400)
  *  - category: CATS의 값 (상의·덧입기·하의·아우터·원피스)
  *  - color: 색 이름 (COLORS의 키, 예: 블랙). HEX가 아니다
- *  - recommend: 'Y' 추천 포함 / 'N' 추천 제외(옷장의 '추천 제외' 탭). 안 적으면 둘 다 */
-export type ClosetFilter = { category?: Category; color?: string; recommend?: 'Y' | 'N' }
+ *  - recommend: 'Y' 추천 포함 / 'N' 추천 제외(옷장의 '추천 제외' 탭). 안 적으면 둘 다
+ *  - sort: 정렬(ClosetSort). 안 적으면 최근 넣은 순 */
+export type ClosetFilter = { category?: Category; color?: string; recommend?: 'Y' | 'N'; sort?: ClosetSort }
 
 /** 옷 상세. 목록에는 없는 값들이다. name·sub·color·hex·memo·previewUrl은 null일 수 있고 styles·tags는 빈 배열일 수 있다
  *  - hex: 이 옷의 색 코드. 색 필터의 대표 색(COLORS)과 다를 수 있다
@@ -285,7 +293,8 @@ let mockCloset: ClosetDetail[] = [
 ]
 
 /**
- * 옷장 목록을 불러온다 (GET /api/closet/items). 최신 순(서버가 정함)이고, 필터는 모두 선택이다.
+ * 옷장 목록을 불러온다 (GET /api/closet/items). 순서는 서버가 정하고(filter.sort, 없으면 최근 넣은 순), 필터는 모두 선택이다.
+ * - 가짜 데이터 상태는 입은 기록·추천 횟수가 없어서 sort를 무시하고 늘 같은 순서로 준다
  * - 한글 값은 URLSearchParams가 인코딩한다. 값이 비어 있으면 키를 적지 않는다 (서버는 빈 값·중복 키를 400으로 거절한다)
  * - 빈 결과는 오류가 아니라 { totalCount: 0, items: [] }
  * - 실패하면 ApiError를 던진다. 서버에 닿지 못하거나 시간이 지나도 응답이 없으면 status 0.
@@ -302,6 +311,7 @@ export async function getItems(filter: ClosetFilter = {}): Promise<ClosetList> {
   if (filter.category) query.set('category', filter.category)
   if (filter.color) query.set('color', filter.color)
   if (filter.recommend) query.set('recommend_yn', filter.recommend)
+  if (filter.sort) query.set('sort', filter.sort) // 최근 넣은 순은 키를 아예 빼야 한다 (?sort= 빈 값은 400)
   const qs = query.toString()
   const res = await closetFetch(`/api/closet/items${qs ? `?${qs}` : ''}`, { timeoutMs: CLOSET_TIMEOUT_MS })
   if (!res.ok) throw closetError(res.status)

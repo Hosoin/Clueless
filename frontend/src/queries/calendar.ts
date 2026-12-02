@@ -33,7 +33,12 @@ export const useCalendarBusy = () => useIsMutating({ mutationKey: ['calendar-wri
 /** 쓰기 실패 알림. 401은 로그인 화면으로 가므로 알리지 않는다 */
 const notify = (e: unknown) => { if (!isUnauthorized(e)) toast(errorText(e)) }
 /** 바뀐 쪽 캐시를 다시 받게 한다. 기다리지 않는다: 기다리면 다시 받기가 끝날 때까지 알림·창 닫기가 늦어진다 */
-const invalidateCalendar = () => { void queryClient.invalidateQueries({ queryKey: calendarKeys.all }) }
+const invalidateCalendar = () => {
+  void queryClient.invalidateQueries({ queryKey: calendarKeys.all })
+  // 옷장 목록의 '오래 안 입은 순'·'최근 입은 순'은 서버가 캘린더 기록으로 계산하므로, 입은 기록이 바뀌면 옷장 목록도 다시 받는다.
+  // queries/items.ts의 itemKeys.lists와 같은 키다. items.ts가 이 파일을 불러오고 있어 서로 불러오지 않게 키를 그대로 적었다
+  void queryClient.invalidateQueries({ queryKey: ['items', 'list'] })
+}
 const invalidateSaved = () => { void queryClient.invalidateQueries({ queryKey: savedOutfitKeys.all }) }
 
 /** 그날 구성을 넣거나 바꾼다 (PUT). 저장한 코디 id 또는 옷 id 목록 */

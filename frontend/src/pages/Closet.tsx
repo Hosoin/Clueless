@@ -1,11 +1,12 @@
 // 옷장: 내 옷 / 추천 제외 (담당: B)
 // - Figma v4 3-1: 종류는 칩, 색은 18색 전부를 한 줄로 좌우로 넘겨 고른다. 옷은 3칸 격자
 // - 정렬은 개수 줄('총 N벌') 오른쪽의 드롭다운에서 고른다 (12/1 변경: 칩 줄이 길어 한 줄을 차지해서).
-//   '최근 넣은 순'만 쓴다. 나머지 기준은 서버에 기준 값이 없어 목록에 '준비 중'으로 흐리게 두고 고를 수 없게 했다 (11/27 팀 결정)
+//   12/2부터 서버 정렬(GET /api/closet/items의 sort)에 연결했다: 최근 넣은 순·오래 안 입은 순·최근 입은 순·AI 추천 많은 순.
+//   '자주 입은 순'은 서버에 기준이 없어 목록에 '준비 중'으로 흐리게 두고 고를 수 없게 했다
 // - 옷 목록은 서버(closet-service)에서 불러온다. TanStack Query 훅 useItems(queries/items.ts)가 캐시에 담아 준다. 앱의 가짜 데이터(stores/mock.ts)가 아니다.
-//   종류·색 거르기와 '추천 제외' 탭은 서버에 필터로 요청하고, 정렬(최근 넣은 순)은 서버가 정한 순서 그대로 보여 준다.
-//   필터마다 캐시가 따로라서, 한 번 본 필터로 돌아오면 바로 보여 주고 뒤에서 새로 받는다.
-//   종류·색·탭은 탭을 옮겨 다녀도 유지되도록 보기 저장소(stores/view.ts의 cTab, cColor, cView)에 둔다
+//   종류·색 거르기, 정렬, '추천 제외' 탭은 모두 서버에 요청하고, 서버가 정한 순서 그대로 보여 준다 (앱에서 다시 정렬하지 않음).
+//   필터·정렬마다 캐시가 따로라서, 한 번 본 조합으로 돌아오면 바로 보여 주고 뒤에서 새로 받는다.
+//   종류·색·정렬·탭은 탭을 옮겨 다녀도 유지되도록 보기 저장소(stores/view.ts의 cTab, cColor, cSort, cView)에 둔다
 // - 카드를 누르면 상세(openClosetItem)가 열리고, 거기서 삭제·추천 제외 변경을 할 수 있다. 바꾸면 옷장 캐시가 무효화되어 목록을 다시 받는다
 // - '추천 제외' 탭의 [다시 추천받기]는 상세를 열지 않고 바로 서버에 저장한다 (useSetExcluded). 저장하면 목록을 다시 받는다
 // - '선택'을 누르면 여러 벌을 골라 한꺼번에 삭제할 수 있다 (closetBulk.tsx). 고르는 동안 카드를 누르면 상세 대신 선택이 바뀌고,
@@ -14,7 +15,7 @@
 import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
-import type { ClosetFilter, ClosetListItem } from '../api/items'
+import type { ClosetFilter, ClosetListItem, ClosetSort } from '../api/items'
 import { errorText } from '../api/error'
 import { ChevUp, Plus } from '../components/Icons'
 import { openClosetItem } from '../components/lightbox'
@@ -27,11 +28,18 @@ import { useViewStore } from '../stores/view'
 import { isHiddenForGender } from '../avatarGender'
 import { toast } from '../ui'
 
-/** 정렬 기준 (보기 저장소의 cSort는 이 순서의 번호). '자주 입은 순'은 입은 횟수가 많은 옷부터 (12/1 추가) */
-const SORTS = ['최근 넣은 순', '오래 안 입은 순', '최근 입은 순', '자주 입은 순', 'AI 추천 많은 순']
-/** 지금 쓰는 정렬 번호. 0(최근 넣은 순)만 고를 수 있고, 나머지는 드롭다운에 '준비 중'으로 흐리게 보인다.
- *  서버 목록에는 입은 날·입은 횟수·AI 추천 횟수가 없어서 다른 정렬은 서버 정렬 기준이 생길 때 여기에 번호를 더한다 */
-const READY_SORTS = [0]
+/**
+ * 정렬 기준: [화면 이름, 서버에 보낼 sort 값]. 보기 저장소의 cSort는 이 순서의 번호라서 순서를 바꾸지 않는다 (바꾸면 저장된 번호가 다른 정렬을 가리킴).
+ * - undefined: 서버 기본 정렬(최근 넣은 순)이라 sort를 보내지 않는다
+ * - null: 서버에 없는 정렬이라 고를 수 없다. 드롭다운에 '준비 중'으로 흐리게 보인다 ('자주 입은 순', 입은 횟수가 많은 옷부터, 12/1 추가)
+ */
+const SORTS: readonly (readonly [label: string, sort: ClosetSort | undefined | null])[] = [
+  ['최근 넣은 순', undefined],
+  ['오래 안 입은 순', 'least_recently_worn'],
+  ['최근 입은 순', 'recently_worn'],
+  ['자주 입은 순', null],
+  ['AI 추천 많은 순', 'most_recommended'],
+]
 
 
 /** 옷 사진 칸: 사진이 없으면(null) 사진 자리 글자 (옷 id가 서버 id라 Ph 컴포넌트는 쓰지 않는다).
@@ -58,9 +66,12 @@ export default function Closet() {
   const cats: readonly Category[] = CATS.filter((c) => !isHiddenForGender(c))
   const category = (cats as readonly string[]).includes(cTab) ? (cTab as Category) : undefined
   const color = cColor ?? undefined
-  // 내 옷은 종류·색 필터, 추천 제외 탭은 recommend_yn=N만 보낸다 (추천 제외 탭에는 종류·색 칩이 없다).
-  // 필터가 곧 캐시 이름(쿼리 키)의 일부라서, 빠르게 탭을 옮겨도 늦게 온 응답이 다른 필터의 목록을 덮지 않는다
-  const filter: ClosetFilter = view === 'ex' ? { recommend: 'N' } : { category, color }
+  // 지금 정렬. 저장된 번호가 목록 밖이거나 고를 수 없는 정렬(준비 중)을 가리키면 최근 넣은 순(0)으로 본다
+  const sortIdx = SORTS[cSort] && SORTS[cSort][1] !== null ? cSort : 0
+  const sort = SORTS[sortIdx][1] ?? undefined
+  // 내 옷은 종류·색 필터와 정렬, 추천 제외 탭은 recommend_yn=N만 보낸다 (추천 제외 탭에는 종류·색 칩과 정렬 드롭다운이 없다).
+  // 필터가 곧 캐시 이름(쿼리 키)의 일부라서, 빠르게 탭·정렬을 바꿔도 늦게 온 응답이 다른 조합의 목록을 덮지 않는다
+  const filter: ClosetFilter = view === 'ex' ? { recommend: 'N' } : { category, color, sort }
   const list = useItems(filter)
   const setExcluded = useSetExcluded(), pendingExcludes = usePendingExcludes()
 
@@ -101,19 +112,19 @@ export default function Closet() {
   const sortMenu = view === 'items' && !selecting && (
     <div className="csort-dd">
       <button className={`csort-btn ${sortOpen ? 'open' : ''}`} aria-haspopup="listbox" aria-expanded={sortOpen} onClick={() => setSortOpen((o) => !o)}>
-        {SORTS[cSort] ?? SORTS[0]}<ChevUp />
+        {SORTS[sortIdx][0]}<ChevUp />
       </button>
       {sortOpen && <>
         {/* 가림막: 목록 바깥 아무 곳이나 누르면 닫힌다 (투명) */}
         <div className="csort-scrim" onClick={() => setSortOpen(false)} />
         <ul className="csort-menu" role="listbox" aria-label="정렬">
-          {SORTS.map((s, i) => {
-            const ready = READY_SORTS.includes(i)
+          {SORTS.map(([label, s], i) => {
+            const ready = s !== null // 서버에 없는 정렬(null)은 고를 수 없다
             return (
-              <li key={s}>
-                <button role="option" aria-selected={i === cSort} className={i === cSort ? 'on' : ''} disabled={!ready}
+              <li key={label}>
+                <button role="option" aria-selected={i === sortIdx} className={i === sortIdx ? 'on' : ''} disabled={!ready}
                   onClick={() => { setClosetSort(i); setSortOpen(false) }}>
-                  {s}{!ready && <span>준비 중</span>}
+                  {label}{!ready && <span>준비 중</span>}
                 </button>
               </li>
             )
