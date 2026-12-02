@@ -1,38 +1,60 @@
 // 설정 (담당: C)
 // 2026-11-30: 설정 화면을 '계정'(로그인 계정·로그아웃·회원 탈퇴)만 남기고 알림·추천·커뮤니티 블록은 주석으로 숨겼다.
 // 같은 날 '화면'(다크 모드 스위치, theme.ts)을 계정 위에 더했다.
+// 2026-12-02: '취향'에 좋아하는 스타일 바꾸기를 되살렸다. 첫 설정과 같은 목록(StyleGrid)에서 3개까지 고르고, 저장하면 서버(PATCH /api/auth/me)에 넣는다.
+// 홈의 [스타일 추천]이 '추천'이면 서버가 저장된 스타일로 코디를 고르므로(OUTFIT_API.md), 여기서 바꾼 값이 다음 추천부터 반영된다.
 // 다시 쓰려면 '숨김' 표시가 있는 주석을 풀고, 아래 import의 주석 처리한 항목도 되살린다 (noUnusedLocals 때문에 안 쓰는 import·상태는 같이 주석 처리함)
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { logout } from '../api/auth'
+import { logout, updateProfile } from '../api/auth'
 import { errorText } from '../api/error'
 import { Back } from '../components/Icons'
-// import { StyleGrid } from '../components/StyleGrid' // 숨김: 좋아하는 스타일 창에서 쓴다
+import { StyleGrid } from '../components/StyleGrid'
 import { toLogin } from '../nav'
 import { loadTheme, setTheme } from '../theme'
 import { GENDER_LABEL, loadAvatarGender, saveAvatarGender } from '../avatarGender'
 import { clearMe } from '../actions'
 // 숨긴 블록을 되살릴 때: euro는 '../rules', setRecentDays·setDefaultScope·setClosetComparison은 '../stores/settings'의 useSettingsStore,
-// setPreferenceMode·setPreferenceStyles는 '../stores/session'의 useSessionStore에서 가져온다
+// setPreferenceMode는 '../stores/session'의 useSessionStore에서 가져온다
 import { useSessionStore } from '../stores/session'
-import { /* closeAll, openSheet, */ toast } from '../ui'
+import { closeAll, openSheet, toast } from '../ui'
 
-// 숨김(알림·추천·커뮤니티 블록이 쓰던 것): 되살릴 때 아래 주석을 푼다. 안의 주석은 원래 설명이다
-// /** 좋아하는 스타일 창을 연다 (추천 방식을 '취향대로'로 바꿀 때, '좋아하는 스타일'을 누를 때). after: 저장한 뒤 할 일.
-//  *  이 화면 안에서만 써서 내보내지 않는다 (코드 리뷰 29번) */
-// function styleSheet(after: () => void) { openSheet(() => <StylePick after={after} />) }
-// /** 좋아하는 스타일 창의 내용. 고르는 동안은 창 안의 상태(pick)에만 두고, 저장을 눌러야 S.pref.styles에 넣는다 */
-// function StylePick({ after }: { after: () => void }) {
-//   const [pick, setPick] = useState([...S.pref.styles])
-//   return (
-//     <>
-//       <h3>좋아하는 스타일</h3><p>3개까지 고를 수 있어요</p>
-//       <StyleGrid picked={pick} onChange={setPick} className="mt0" />
-//       <button className="btn solid full mt16" disabled={!pick.length} onClick={() => { setPreferenceStyles(pick); closeAll(); after() }}>저장</button>
-//     </>
-//   )
-// }
-//
+/** 좋아하는 스타일 창을 연다 ('좋아하는 스타일' 줄을 누를 때). 이 화면 안에서만 써서 내보내지 않는다 (코드 리뷰 29번) */
+function styleSheet() { openSheet(() => <StylePick />) }
+
+/**
+ * 좋아하는 스타일 창의 내용. 고르는 동안은 창 안의 상태(pick)에만 두고, 저장을 눌러야 서버와 세션 저장소의 pref.styles에 넣는다.
+ * - 서버에 먼저 저장하고 성공해야 화면 값을 바꾼다. 실패하면 창을 열어 둔 채 이유를 알린다 (다시 누르면 다시 저장).
+ * - 가짜 로그인(카카오·Apple)은 updateProfile이 서버에 보내지 않고 바로 끝나서, 이 기기의 화면 값만 바뀐다.
+ * - 0개로는 저장할 수 없다: 서버 스타일이 비면 다음에 앱을 열 때 첫 설정으로 보내기 때문이다 (Layout.tsx).
+ * - 고른 것이 지금 값과 같으면 보낼 게 없어 저장 버튼을 막는다.
+ */
+function StylePick() {
+  const saved = useSessionStore((s) => s.pref.styles)
+  const setPreferenceStyles = useSessionStore((s) => s.setPreferenceStyles)
+  const [pick, setPick] = useState(() => [...saved])
+  const [saving, setSaving] = useState(false) // 저장 요청 중인지 (연타로 요청이 여러 번 가지 않게)
+  // 고른 순서만 다르고 같은 스타일이면 바뀐 게 없다고 본다
+  const same = pick.length === saved.length && pick.every((x) => saved.includes(x))
+  const save = async () => {
+    setSaving(true)
+    try {
+      await updateProfile({ preferredStyles: pick })
+    } catch (e) {
+      setSaving(false); return toast(errorText(e))
+    }
+    setPreferenceStyles(pick); closeAll(); toast('좋아하는 스타일을 바꿨어요')
+  }
+  return (
+    <>
+      <h3>좋아하는 스타일</h3><p>3개까지 고를 수 있어요. 홈에서 '추천'으로 코디를 받을 때 써요</p>
+      <StyleGrid picked={pick} onChange={setPick} className="mt0" />
+      <button className="btn solid full mt16" disabled={!pick.length || same || saving} onClick={save}>{saving ? '저장하는 중' : '저장'}</button>
+    </>
+  )
+}
+
+// 숨김(알림·커뮤니티 블록이 쓰던 것): 되살릴 때 아래 주석을 푼다. 안의 주석은 원래 설명이다
 // /** 켜고 끄는 스위치. 누르면 set(!on)을 부르고 '○○ 켰어요/껐어요' 알림을 띄운다 */
 // function Switch({ label, on, set }: { label: string; on: boolean; set: (v: boolean) => void }) {
 //   return <button className="sw2" role="switch" aria-checked={on} aria-label={label} onClick={() => { set(!on); toast(`${label} ${!on ? '켰어요' : '껐어요'}`) }} />
@@ -41,6 +63,7 @@ import { /* closeAll, openSheet, */ toast } from '../ui'
 /** 설정 화면 */
 export default function Settings() {
   const loggedIn = useSessionStore((s) => s.loggedIn)
+  const styles = useSessionStore((s) => s.pref.styles) // '좋아하는 스타일' 줄 오른쪽에 보여 줄 지금 값
   const nav = useNavigate()
   const [loggingOut, setLoggingOut] = useState(false) // 로그아웃 요청 중인지 (버튼 연타 막기)
   // 다크 모드 스위치가 켜져 있는지. 실제 값은 theme.ts가 기기에 저장하고, 이 화면은 스위치 모양만 맞춘다
@@ -76,8 +99,7 @@ export default function Settings() {
               <button key={k} className={S.pref.mode === k ? 'on' : ''} style={{ whiteSpace: 'nowrap' }} onClick={() => { if (k === 'taste' && !S.pref.styles.length) styleSheet(() => setMode('taste')); else setMode(k) }}>{l}</button>
             ))}</div></div>
           (추천 방식 줄 끝)
-          (좋아하는 스타일: 추천 방식을 숨긴 뒤(11/27)로는 첫 설정에서 늘 고르므로, 방식과 상관없이 늘 바꿀 수 있게 보여 준다)
-          <button className="setrow setlink" onClick={() => styleSheet(() => toast('좋아하는 스타일을 바꿨어요'))}><p>좋아하는 스타일</p><span>{S.pref.styles.join('·') || '고르지 않음'}</span></button>
+          (좋아하는 스타일 줄은 12/2부터 아래 '취향' 구역으로 옮겨 보여 준다. 이 블록을 되살려도 다시 넣지 않는다)
         </div>
         <div className="sec"><h3>커뮤니티</h3>
           <div className="setrow"><div><p>내 글 공개 범위</p><p className="sub2">새로 올리는 글에 적용돼요</p></div>
@@ -91,6 +113,13 @@ export default function Settings() {
           <div className="setrow"><div><p>다크 모드</p><p className="sub2">화면을 어두운 색으로 바꿔요</p></div>
             <button className="sw2" role="switch" aria-checked={dark} aria-label="다크 모드" onClick={toggleDark} /></div>
         </div>
+        {/* 취향: 좋아하는 스타일 (12/2). 계정마다 서버에 저장하는 값이라 로그인했을 때만 보여 준다.
+            숨긴 '추천' 블록 안의 같은 줄과 모양(setrow setlink)이 같다 */}
+        {loggedIn && (
+          <div className="sec"><h3>취향</h3>
+            <button className="setrow setlink" onClick={styleSheet}><p>좋아하는 스타일</p><span>{styles.join('·') || '고르지 않음'}</span></button>
+          </div>
+        )}
         {/* 아바타: 홈의 아바타 보기에 쓸 성별 (12/1). 이 기기에만 저장한다(avatarGender.ts). 안 골랐으면 둘 다 꺼진 채로 보인다 */}
         <div className="sec"><h3>아바타</h3>
           <div className="setrow"><p>아바타 성별</p>
