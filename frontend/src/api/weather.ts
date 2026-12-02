@@ -8,7 +8,7 @@ import { ApiError } from './error'
 import { MOCK, closetFetch, mock } from './client'
 import type { Grid } from './region'
 
-/** 날씨. now: 지금 기온, low·high: 오늘 최저·최고 기온(°C, 정수), sky: 하늘 상태(맑음·구름많음·흐림·비·눈 등 화면에 보여 줄 말. 위쪽 날씨 칸은 맑음과 비를 그림으로 바꿔 보여 준다, Layout.tsx의 SkyLabel) */
+/** 날씨. now: 지금 기온, low·high: 오늘 최저·최고 기온(°C, 정수), sky: 하늘 상태(맑음·구름많음·흐림·비·눈 등 화면에 보여 줄 말. 위쪽 날씨 칸은 모두 그림으로 바꿔 보여 준다, Layout.tsx의 SkyLabel) */
 export type Weather = { now: number; low: number; high: number; sky: string }
 
 /** 날씨 API 응답 중 이 파일이 읽는 부분. 서버 필드 이름 그대로 둔다 (backend forecastSevice의 ForecastResponse) */
