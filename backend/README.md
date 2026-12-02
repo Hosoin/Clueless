@@ -99,6 +99,7 @@ curl -i http://localhost:8082/test
 
 `/test`는 인증 없이 사용할 수 있는 기동 확인용 API입니다. 옷장 서비스의 루트 경로(`/`)는 미인증 시 `401`을 반환할 수 있으므로 기동 확인에는 `/test`를 사용하세요.
 
+<<<<<<< Updated upstream
 ## API 문서 (Swagger)
 
 `SWAGGER_ENABLED=true`일 때만 열립니다 (기본 꺼짐, 운영에서는 켜지 않음).
@@ -122,6 +123,80 @@ curl -i http://localhost:8082/test
   ```
   편집 뒤 `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`로 확인하고 Caddy만 reload합니다.
 - 컨테이너에 값이 전달돼야 켜집니다. 추천 서비스는 `compose.recommendation.yaml`이 `SWAGGER_ENABLED`를 넘깁니다(기본 false). 옷장 서비스도 VM의 옷장 compose `environment`(또는 `env_file`)에 `SWAGGER_ENABLED`가 있어야 합니다.
+=======
+## 추천 서비스 이미지 배포
+
+추천 서비스는 `backend/`에서 별도 이미지로 빌드하고, 기존 Compose 프로젝트의 서비스만 교체합니다. 이 절차는 `git pull`을 실행하지 않으며 옷장·DB·Caddy 컨테이너를 재생성하지 않습니다. 추천 이미지의 호스트 포트는 `127.0.0.1:8082`에만 바인딩합니다.
+
+### 배포 전 준비
+
+- VM의 `backend/`에 현재 배포에서 사용 중인 `compose.closet.yaml`과 `compose.closet-https.yaml`이 있어야 합니다. `deploy-recommendation.sh`는 이 두 파일과 `compose.recommendation.yaml`을 함께 사용합니다. 기존 Compose 파일을 먼저 백업·복구하고 현재 실행 중인 설정과 대조하세요. 이 스크립트는 파일을 생성하거나 복구하지 않습니다.
+- VM의 `backend/.env`에는 Compose가 요구하는 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`가 설정되어 있어야 합니다. `.env`는 Git에 추가하지 마세요. `certs/ca.crt` 경로의 CA 파일도 VM에 있어야 합니다. 값은 로그나 명령 출력에 포함하지 마세요.
+- 첫 공개 라우팅 변경은 별도 작업입니다. Caddy 설정 원본을 먼저 복구하고, 기존 로그인·옷장·날씨·프론트엔드 경로를 보존하면서 `/api/outfits/*`만 `recommendation-service:8082`로 전달하도록 설정합니다. 추천 경로는 기존 일반 `/api/*` 처리보다 우선해야 합니다. Caddy 설정을 검증한 다음 Caddy만 reload하고, 기존 공개 경로도 확인하세요. Caddy 설정 파일은 이 저장소에서 관리하지 않으므로 검증 전에는 Caddy를 reload하지 마세요.
+- 현재 추천 애플리케이션에는 `CLOSET_API_BASE_URL`을 사용하는 연동 코드가 없습니다. 실제 구현 전에는 이 값을 필수 설정으로 전달하지 않습니다.
+
+### 이미지 빌드와 VM 전달
+
+개발 환경에서 작업 트리 버전에 맞는 이미지를 빌드합니다. 작업 트리가 깨끗하면 짧은 Git SHA 태그를 사용하고, 변경사항이 있으면 `-dirty`가 붙은 태그를 사용합니다. dirty 이미지는 병합 전 임시 검증용으로만 사용하고, 배포 가능한 이미지는 커밋된 깨끗한 소스에서 빌드하세요.
+
+```sh
+cd backend
+sh ./build-recommendation-image.sh
+```
+
+스크립트가 출력한 이미지 태그를 사용해 Docker 이미지 아카이브를 만든 뒤, 승인된 전송 경로로 VM에 복사하고 로드합니다. 예를 들어 SSH 접근이 설정된 환경에서는:
+
+```sh
+docker save -o recommendation-image.tar clueless-recommendation:<image-tag>
+scp recommendation-image.tar <vm-user>@<vm-host>:/tmp/recommendation-image.tar
+ssh <vm-user>@<vm-host> 'docker load -i /tmp/recommendation-image.tar'
+```
+
+전송 후 아카이브는 필요 시 안전하게 정리하세요. 레지스트리를 사용하는 경우에는 승인된 프라이빗 레지스트리에 push한 후 VM에서 pull하는 방식으로 대체할 수 있습니다. 레지스트리 인증정보나 이미지 아카이브를 저장소에 커밋하지 마세요.
+
+### 최초 기동 및 재배포
+
+VM에서 복구된 Compose 파일과 `.env`가 있는 `backend/` 디렉터리에서 배포합니다. 인수는 VM에 로드된 이미지의 정확한 태그여야 합니다.
+
+```sh
+cd <backend-directory>
+sh ./deploy-recommendation.sh clueless-recommendation:<image-tag>
+```
+
+스크립트는 이미지 존재와 Compose 구성을 확인하고, 기존 추천 컨테이너가 있으면 현재 이미지 ID를 rollback 태그로 보존한 뒤 추천 서비스만 강제 교체합니다. 대상 이미지가 없거나 기본 Compose 파일이 없으면 컨테이너를 교체하지 않고 중단합니다. Compose 설정 또는 기동 오류는 출력에서 확인하세요.
+
+배포 후 VM에서 확인합니다.
+
+```sh
+docker compose -p clueless-closet-dev \
+  -f compose.closet.yaml \
+  -f compose.closet-https.yaml \
+  -f compose.recommendation.yaml \
+  -f compose.recommendation-image.yaml \
+  ps recommendation-service
+
+docker compose -p clueless-closet-dev \
+  -f compose.closet.yaml \
+  -f compose.closet-https.yaml \
+  -f compose.recommendation.yaml \
+  -f compose.recommendation-image.yaml \
+  logs --tail=100 recommendation-service
+
+curl -i http://127.0.0.1:8082/test
+```
+
+`/test`는 HTTP 기동만 확인하며 DB 연결이나 추천 API 동작을 보증하지 않습니다. Caddy 라우팅을 설정한 뒤에는 공개 도메인의 `/api/outfits/*` 경로와 기존 로그인·옷장·날씨 경로도 별도로 확인하세요. 호스트의 `8082` 바인딩이 계속 `127.0.0.1`인지 확인하고 인터넷에 직접 공개하지 마세요.
+
+### 롤백
+
+배포 스크립트가 출력한 `clueless-recommendation:rollback-<image-id>` 태그를 지정해 같은 스크립트를 다시 실행합니다. 롤백은 이미지를 다시 빌드하지 않습니다.
+
+```sh
+sh ./deploy-recommendation.sh clueless-recommendation:rollback-<image-id>
+```
+
+스크립트는 직전 실행 이미지도 별도 rollback 태그로 보존합니다. 공개 Caddy 라우팅을 변경했다면 추천 서비스 롤백 후 해당 경로를 다시 점검하세요. Caddy 설정 변경과 reload는 이 배포 스크립트가 수행하지 않습니다.
+>>>>>>> Stashed changes
 
 ## 옷장 서비스 Google 로그인
 
