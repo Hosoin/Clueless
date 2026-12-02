@@ -73,7 +73,7 @@
 | 친구 요청 | `FriendReq`, `friendIn`·`friendOut` | 받은 요청(수락·거절), 보낸 요청(취소) |
 | 친구에게 보여 줄 옷 | `shared` | 내 옷 중 친구가 볼 수 있는 옷(서버 `closet_items.share_yn`). 친구가 돼도 자동으로 공개하지 않고, 새 옷도 비공개로 시작 |
 | 오늘 코디 올리기 (OOTD) | `CommunityOotd.tsx`, `createPost` | 착용 사진 한 장(필수)과 한 줄로 친구들에게 올리는 글. 입은 옷은 넣지 않음(서버 `ootd_posts`: 사진·본문) |
-| 코디 부탁 | `Ask`, `asks`, `createAsk` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글. `mine`이면 내 부탁 |
+| 코디 부탁 | `Ask`, `asks`, `createAsk` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글. 후보는 친구에게 보여 줄 옷(`shared`)에서만 고름. `mine`이면 내 부탁 |
 | 조합 제안 | `Proposal`, `proposeAsk`, `chooseProposal` | 친구가 후보 중 종류마다 하나씩 고른 옷. 덧입기·아우터는 안 골라도 됨(`OPTIONAL_CATS`). 내 부탁에서 [이걸로 입기]로 정함(`chosen`) |
 | 첫 설정 | `Onboard`, `ob` (`useSessionStore`) | 추천 방식(유행·취향), 스타일, 내 지역, 닉네임 고르기 |
 | 내 지역 | `region`, `grid` (`useSessionStore`), `fetchRegion`, `regionLabel`, `toGrid` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음. 날씨·코디 추천 요청에는 같은 위치를 바꾼 기상청 격자(`Grid`, nx·ny)를 쓰고, 격자는 세션 저장소와 이 기기(localStorage `clueless.grid`, `locate.tsx`의 `loadGrid`)에 둠. 정하는 흐름은 `locate.tsx` |
