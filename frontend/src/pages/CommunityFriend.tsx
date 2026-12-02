@@ -1,0 +1,50 @@
+// 친구 프로필: 친구가 보여 주는 옷(옷장 탭)과 올린 코디(OOTD 탭), 이 친구에게 코디 골라 달라고 하기 (담당: C)
+// - 주소: /community/friends/:user 또는 MY에서 연 /my/friends/:user (user는 친구 아이디, 12/2). 친구가 아니면(끊었거나 잘못된 주소) 같은 쪽 친구 화면으로 돌려보낸다
+// - 친구 옷은 아직 API가 없어 예시 옷 사진(exampleItem)으로 그린다. 친구가 고른 옷(Friend.shared)만 보인다
+import { useState } from 'react'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
+import { useShallow } from 'zustand/react/shallow'
+import { Back } from '../components/Icons'
+import { Face } from '../components/Face'
+import { PostCard } from '../components/PostCard'
+import { exampleItem } from '../data/seed'
+import { useMockStore } from '../stores/mock'
+
+/** 친구 프로필 화면 */
+export default function CommunityFriend() {
+  const nav = useNavigate()
+  const { user = '' } = useParams()
+  // MY에서 열었으면 글 보기에서 돌아올 주소·친구 화면 주소도 MY 쪽으로 (하단 탭이 MY에 머물게)
+  const base = useLocation().pathname.startsWith('/my') ? '/my' : '/community'
+  const { friends, posts, liked } = useMockStore(useShallow((s) => ({ friends: s.friends, posts: s.posts, liked: s.liked })))
+  // 옷장 / OOTD 탭. 이 화면에서만 쓰고 다른 친구로 가면 다시 옷장부터 보여 주면 돼서 useState에 둔다
+  const [tab, setTab] = useState<'closet' | 'ootd'>('closet')
+  const f = friends.find((x) => x.user === user)
+  if (!f) return <Navigate to={`${base}/friends`} replace />
+  const theirs = posts.filter((p) => p.user === f.user).sort((a, b) => a.min - b.min)
+  const from = `${base}/friends/${encodeURIComponent(f.user)}`
+  return (
+    <section className="screen on" id="s-friend">
+      <button className="backrow" onClick={() => nav(-1)}><Back />뒤로</button>
+      <div className="cm-prof">
+        <Face name={f.nick} className="cm-av xl" />
+        <p className="nm">{f.nick}</p>
+        <p className="sub">#{f.code} · 옷 {f.shared.length}벌 공개 · OOTD {f.ootd}</p>
+        <button className="btn solid" onClick={() => nav(`/community/ask?to=${encodeURIComponent(f.user)}`)}>코디 골라 달라고 하기</button>
+      </div>
+      <div className="tabs cm-tabs">
+        <button className={tab === 'closet' ? 'on' : ''} onClick={() => setTab('closet')}>옷장 {f.shared.length}</button>
+        <button className={tab === 'ootd' ? 'on' : ''} onClick={() => setTab('ootd')}>OOTD</button>
+      </div>
+      <div className="pad">
+        {tab === 'closet' ? (
+          f.shared.length ? (
+            <div className="cm-grid">{f.shared.map((id) => { const it = exampleItem(id); return it && <div key={id} className="cm-tile"><img src={it.img} alt={it.name} /><span className="nm">{it.name}</span></div> })}</div>
+          ) : <p className="empty">아직 보여 준 옷이 없어요</p>
+        ) : theirs.length ? (
+          <div className="feed">{theirs.map((p) => <PostCard key={p.id} p={p} name={f.nick} liked={liked.has(p.id)} from={from} />)}</div>
+        ) : <p className="empty">아직 올린 코디가 없어요</p>}
+      </div>
+    </section>
+  )
+}

@@ -1,5 +1,5 @@
 // 가짜 데이터 (프로토타입과 같음). 나중에 진짜 API로 바꿀 때 이 파일 대신 서버에서 받아 온다.
-import type { Item, Outfit, Saved, Hist, Post, Trend } from './types'
+import type { Ask, Friend, FriendReq, Item, Outfit, Saved, Hist, Post, Trend } from './types'
 import { dateKeyDaysAgo } from './dates'
 
 const clothes = import.meta.glob('../assets/clothes/*.jpg', { eager: true, import: 'default' }) as Record<string, string>
@@ -103,42 +103,82 @@ export const seedHistory = (): Hist[] => {
   return [...visible, ...[...legacy].map(([date, ids]) => ({ date, ids, visible: false }))]
 }
 
-export const ME = { nick: '옷장탐험가', handle: 'closet.explorer', bio: '1년 넘게 안 입은 옷 다시 입는 중', followers: 128 }
+export const ME = { nick: '옷장탐험가', handle: 'closet.explorer', bio: '1년 넘게 안 입은 옷 다시 입는 중' }
 
 // wear: [옷 이름, 색, 내 옷장 옷 id(없으면 null), 'same'(같은 옷) | 'like'(비슷한 옷)]
 export const seedPosts = (): Post[] => [
-  { id: 1, user: 'mina.closet', img: cpic('p1'), pos: '50% 35%', min: 120, ago: '2시간 전', ch: true, likes: 284, cmts: 31,
+  { id: 1, user: 'mina.closet', img: cpic('p1'), pos: '50% 35%', min: 120, ago: '2시간 전', likes: 284, cmts: 31,
     t: '3년 묵힌 와이드 데님, 요즘 다시 입어요', body: '3년 묵힌 와이드 데님에 블랙 크롭 니트. 요즘 와이드핏이 다시 올라와서 꺼내 봤어요.',
     wear: [['와이드 데님', '#3F78B5', 6, 'same'], ['블랙 크롭 니트', '#1E1E22', 3, 'like'], ['블랙 벨트', '#2B2B2B', null]] },
-  { id: 2, user: 'soyeon', img: cpic('p2'), pos: '50% 40%', min: 300, ago: '5시간 전', ch: true, likes: 201, cmts: 17,
+  { id: 2, user: 'soyeon', img: cpic('p2'), pos: '50% 40%', min: 300, ago: '5시간 전', likes: 201, cmts: 17,
     t: '작년 겨울 이후 처음 꺼낸 카멜 코트', body: '옷장 구석에 있던 카멜 코트. 검정 부츠만 맞추니 금방 끝났어요.',
     wear: [['카멜 트렌치 코트', '#C49A6C', 10, 'like'], ['블랙 롱부츠', '#1E1E22', null]] },
-  { id: 3, user: 'yoon_daily', img: cpic('p3'), pos: '50% 25%', min: 1440, ago: '어제', ch: false, likes: 96, cmts: 8,
+  { id: 3, user: 'yoon_daily', img: cpic('p3'), pos: '50% 25%', min: 1440, ago: '어제', likes: 96, cmts: 8,
     t: '크로셰 원피스 하나로 끝', body: '더운 날엔 크로셰 원피스 하나면 충분해요. 가방만 바꿔 들었어요.',
     wear: [['아이보리 크로셰 원피스', '#F1E9D6', 12, 'same']] },
-  { id: 4, user: 'jiwoo.fit', img: cpic('p4'), pos: '50% 30%', min: 1500, ago: '어제', ch: false, likes: 143, cmts: 12,
+  { id: 4, user: 'jiwoo.fit', img: cpic('p4'), pos: '50% 30%', min: 1500, ago: '어제', likes: 143, cmts: 12,
     t: '버건디 셔츠 출근룩', body: '진한 버건디 셔츠에 브라운 롱스커트를 맞춰 봤어요. 색만 맞추면 출근룩도 금방이에요.',
     wear: [['버건디 셔츠', '#7A2436', 5, 'like'], ['브라운 롱스커트', '#6E4B32', null]] },
-  { id: 5, user: 'hyun.wear', img: cpic('p5'), pos: '50% 30%', min: 2880, ago: '2일 전', ch: true, likes: 77, cmts: 5,
+  { id: 5, user: 'hyun.wear', img: cpic('p5'), pos: '50% 30%', min: 2880, ago: '2일 전', likes: 77, cmts: 5,
     t: '블랙 니트에 플리츠 스커트', body: '1년 넘게 안 입은 플리츠 스커트를 꺼냈어요. 위아래 블랙이라 부담 없어요.',
     wear: [['블랙 니트', '#1E2235', 3, 'same'], ['블랙 플리츠 스커트', '#1E2235', 7, 'same'], ['블랙 롱부츠', '#1E1E22', null]] },
-  { id: 101, mine: true, user: ME.handle, img: cpic('m1'), pos: '50% 30%', min: 4320, ago: '3일 전', ch: false, likes: 42, cmts: 3, scope: '전체 공개',
+  { id: 101, mine: true, user: ME.handle, img: cpic('m1'), pos: '50% 30%', min: 4320, ago: '3일 전', likes: 42, cmts: 3,
     t: '블랙 니트 하나로 깔끔하게', body: '블랙 오버핏 니트에 와이드 데님. 출근할 때 제일 자주 입는 조합이에요.',
     wear: [['블랙 오버핏 니트', '#1E2235', 3, 'same'], ['인디고 와이드 데님', '#33467A', 6, 'same']] },
-  { id: 102, mine: true, user: ME.handle, img: cpic('m2'), pos: '50% 50%', min: 7200, ago: '5일 전', ch: true, likes: 65, cmts: 6, scope: '팔로워만',
+  { id: 102, mine: true, user: ME.handle, img: cpic('m2'), pos: '50% 50%', min: 7200, ago: '5일 전', likes: 65, cmts: 6,
     t: '1년 넘게 안 입은 레더 재킷 꺼냈어요', body: '옷장 안쪽에 걸어만 두던 레더 재킷. 챌린지 덕분에 다시 꺼냈어요.',
     wear: [['블랙 레더 재킷', '#1E2235', 11, 'same']] },
 ]
 
-// 댓글 [작성자, 내용, 시간, 좋아요, 답글들]
+// 댓글 [작성자 아이디, 내용, 시간, 좋아요, 답글들]. 커뮤니티는 친구끼리라 작성자는 모두 처음 친구(seedFriends)다 (12/2)
 export const CMTS: [string, string, string, number, [string, string, string, number][]?][] = [
-  ['soyeon', '저도 와이드 데님 꺼내 봐야겠어요', '1시간 전', 12],
-  ['jiwoo.fit', '니트 핏이 예뻐요. 어디 거예요?', '40분 전', 3, [['mina.closet', '몇 년 전에 산 거라 기억이 안 나요', '30분 전', 2]]],
+  ['hyun.wear', '나도 와이드 데님 꺼내 봐야겠다', '1시간 전', 12],
+  ['jiwoo.fit', '니트 핏 예쁘다. 어디 거야?', '40분 전', 3, [['mina.closet', '몇 년 전에 산 거라 기억이 안 나', '30분 전', 2]]],
 ]
-export const MY_CMTS: typeof CMTS = [['mina.closet', '이 조합 따라 입어 봐야겠어요', '2일 전', 4]]
+export const MY_CMTS: typeof CMTS = [['mina.closet', '이 조합 따라 입어 봐야겠다', '2일 전', 4]]
 
 export const STYLES: [string, string][] = [['미니멀', '무채색과 깔끔한 선'], ['캐주얼', '편하게 입는 데님·니트'], ['클래식', '셔츠·코트·슬랙스'], ['페미닌', '스커트·원피스'], ['스트리트', '오버핏·카고'], ['스포티', '트레이닝·운동화']]
 export const MODES = {
   taste: ['내 취향대로', '좋아하는 스타일에 맞춰 내 옷으로 코디를 골라요. 단정하게 입어야 하는 날에도 무난해요.'],
   trend: ['요즘 유행대로', '요즘 뜨는 스타일에 맞춰 내 옷으로 코디를 골라요. 잊고 있던 옷이 요즘 코디가 되기도 해요.'],
 } as const
+
+/* ---------- 커뮤니티: 친구·친구 요청·코디 부탁 예시 (12/2) ----------
+   친구의 user는 위 seedPosts의 글쓴이 아이디와 같게 맞춰서, 친구가 되면 그 사람의 글이 '오늘의 친구들'에 보인다.
+   친구의 옷(shared, 부탁 후보)은 예시 옷 사진(photo(id))을 같이 쓴다. 진짜 API가 생기면 친구 옷장에서 받아 온다 */
+
+/** 예시 옷 하나 (id로 찾기). 친구 옷장·친구 부탁의 후보 옷은 아직 API가 없어 예시 옷 사진을 같이 쓴다.
+ *  내 옷장(useMockStore의 items)에서 그 옷을 지워도 친구 옷은 그대로 보여야 해서 따로 찾는다. 처음 부를 때 한 번만 만든다 */
+let examples: Map<number, Item> | null = null
+export const exampleItem = (id: number) => (examples ??= new Map(seedItems().map((it) => [it.id, it]))).get(id)
+
+/** 내 친구 코드 (친구 화면 위쪽에 '닉네임#코드'로 보여 준다) */
+export const MY_CODE = '3307'
+
+export const seedFriends = (): Friend[] => [
+  { user: 'jiwoo.fit', nick: '지우', code: '4821', shared: [1, 5, 9, 7, 10, 11, 4, 6], ootd: 21 },
+  { user: 'mina.closet', nick: '민아', code: '2215', shared: [10, 3, 16, 6, 15, 11, 2, 8, 12, 9, 14, 4], ootd: 34 },
+  { user: 'hyun.wear', nick: '현', code: '6630', shared: [], ootd: 8 },
+]
+export const seedFriendIn = (): FriendReq[] => [
+  { user: 'soyeon', nick: '소연', code: '5530', why: '함께 아는 친구 2명' },
+  { user: 'yoon_daily', nick: '윤', code: '1094', why: '어제 요청' },
+]
+export const seedFriendOut = (): FriendReq[] => [{ user: 'doyun', nick: '도윤', code: '7712', why: '' }]
+/** 처음부터 친구에게 보여 주는 내 옷 id */
+export const SEED_SHARED = [1, 3, 5, 6, 9, 10]
+
+/** 예시 부탁. 입을 날(date)은 오늘에서 며칠 뒤로 정해, 앱을 언제 열어도 앞날로 보이게 한다 */
+export const seedAsks = (): Ask[] => [
+  { id: 1, user: 'jiwoo.fit', to: [ME.handle], q: '친구 결혼식 하객룩 골라줘', sit: '하객', date: dateKeyDaysAgo(-4), note: '너무 튀지 않게! 신발은 검정 로퍼 신을 거야', ago: '2시간 전',
+    cands: [1, 5, 9, 7, 10, 11], props: [{ user: 'mina.closet', ids: [5, 7, 10], say: '네이비 셔츠에 플리츠, 코트까지 하면 단정해', ago: '1시간 전' }], chosen: null },
+  { id: 2, user: 'mina.closet', to: [ME.handle], q: '면접 보는데 뭐가 나을까', sit: '면접', date: dateKeyDaysAgo(-7), note: '', ago: '어제',
+    cands: [15, 2, 9, 16, 10], props: [], chosen: null },
+  // 내가 이미 조합을 보냈고 친구가 그 조합으로 정한 부탁 (커뮤니티 첫 화면의 '✓ 코디로 결정' 예시)
+  { id: 4, user: 'hyun.wear', to: [ME.handle], q: '주말 나들이 뭐 입지', sit: '여행', date: dateKeyDaysAgo(-3), note: '', ago: '어제',
+    cands: [4, 13, 8, 6, 11, 10], props: [{ user: ME.handle, ids: [4, 8, 11], say: '화이트 티에 카고, 레더 재킷이면 편하고 멋있어', ago: '어제', mine: true }], chosen: 0 },
+  { id: 3, user: ME.handle, mine: true, to: ['jiwoo.fit', 'mina.closet', 'hyun.wear'], q: '연말 모임, 뭐 입지?', sit: '모임', date: dateKeyDaysAgo(-3), note: '', ago: '어제',
+    cands: [3, 15, 14, 7, 16, 10, 11],
+    props: [{ user: 'hyun.wear', ids: [15, 14, 16, 11], say: '뷔스티에 레이어드에 레더 재킷. 연말 느낌 확실해', ago: '어제 저녁' },
+            { user: 'mina.closet', ids: [3, 7, 10], say: '블랙 니트에 플리츠면 무난하게 예뻐', ago: '어제 저녁' }], chosen: null },
+]

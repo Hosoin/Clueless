@@ -550,6 +550,253 @@ nav button:nth-child(3)::after{display:none}
 /* 위쪽 날씨 칸의 '위치 켜기'(지역을 모를 때, Layout.tsx): 날씨 글자와 같은 크기에 밑줄을 넣어 눌러 볼 수 있다는 걸 알린다.
    글자는 작아도 누르는 자리는 위아래로 넓힌다 (폰에서 누르기 쉽게) */
 .top .wloc{border:none;background:none;margin:-10px 0;padding:10px 0;font:inherit;font-size:10px;letter-spacing:.18em;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer;white-space:nowrap}
+
+/* ---------- 커뮤니티: 친구끼리 코디 골라 주기 (12/2, 커뮤니티 목업 v2) ----------
+   박스·태그를 줄이고 여백과 글자 굵기로 구분한다. 색은 변수만 써서 다크 모드(dark.css)도 저절로 맞는다.
+   쓰는 곳: Community.tsx(홈), CommunityFriends·Friend·Share·Ootd·AskWrite·Ask.tsx */
+#s-com .cm-head,.cm-head{display:flex;justify-content:space-between;align-items:flex-end}
+.cm-head-acts{display:flex;gap:2px}
+.cm-head-acts .cm-iconbtn{margin-right:0}
+.cm-head-acts .cm-iconbtn:last-child{margin-right:-8px}
+/* 옷걸이 그림은 칸 위쪽에 치우쳐 그려져(가운데가 사람 그림보다 2px 위) 옆의 친구 버튼과 높이를 맞춘다 */
+.cm-head-acts .cm-iconbtn:first-child svg{transform:translateY(2px)}
+.cm-iconbtn,.cm-stepbar .bk{position:relative;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border:none;background:none;padding:0;margin-right:-8px;color:var(--ink)}
+.cm-iconbtn svg,.cm-stepbar .bk svg,.cm-row svg,.cm-search svg,.cm-fab svg,.cm-tile .ck svg,.cm-radio svg,.cm-pill svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.cm-iconbtn svg{width:23px;height:23px;stroke-width:1.4}
+.cm-iconbtn .dot{position:absolute;top:8px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--ivory)}
+/* 프로필 동그라미: 크기만 다르고 모양은 같다. 내 것(me)은 먹색 */
+.cm-av{width:36px;height:36px;border-radius:50%;background:var(--ph);color:var(--muted);font-size:13px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden}
+.cm-av img{width:100%;height:100%;object-fit:cover}
+.cm-av.sm{width:24px;height:24px;font-size:10px}
+.cm-av.lg{width:52px;height:52px;font-size:17px}
+.cm-av.xl{width:76px;height:76px;font-size:24px}
+.cm-av.me{background:var(--ink);color:var(--ivory)}
+/* 친구 줄: 가로로 넘긴다 */
+.cm-friends{display:flex;gap:16px;overflow-x:auto;padding:20px 22px 4px;scrollbar-width:none}
+.cm-friends::-webkit-scrollbar{display:none}
+.cm-friends button{display:flex;flex-direction:column;align-items:center;gap:7px;flex-shrink:0;width:52px;border:none;background:none;padding:0;font-size:11px;color:var(--muted)}
+/* 구역과 작은 제목 */
+.cm-block{margin-top:30px}
+.cm-block.tight{margin-top:14px}
+.cm-label{margin:0;padding:0 22px 6px;font-size:11px;letter-spacing:.16em;color:var(--soft)}
+.cm-label.flat{padding:18px 0 12px}
+/* 한 줄 목록 (부탁·친구·요청). 누를 수 있는 줄은 button, 버튼이 안에 있는 줄은 div.static */
+.cm-row{display:flex;align-items:center;gap:14px;width:100%;padding:13px 22px;border:none;background:none;text-align:left;color:var(--ink);font:inherit}
+button.cm-row:active{background:var(--ph2)}
+.pad .cm-row{padding-left:0;padding-right:0}
+.cm-row .mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.cm-row .mid b{font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cm-row .mid small{font-size:13px;color:var(--soft)}
+.cm-row .end{flex-shrink:0;font-size:13px;color:var(--soft);display:flex;align-items:center;border:none;background:none;padding:0;font-family:inherit}
+.cm-row .end.ink{color:var(--ink);font-weight:500}
+.cm-row .end svg{width:15px;height:15px;stroke-width:1.6}
+.cm-ic{width:24px;height:24px;flex-shrink:0;color:var(--ink)}
+.cm-ic svg{width:24px;height:24px;stroke-width:1.3}
+.cm-acts{display:flex;gap:16px;flex-shrink:0}
+.cm-acts button{border:none;background:none;padding:6px 0;font-size:13px;color:var(--soft);font-family:inherit}
+.cm-acts button.ink{color:var(--ink);font-weight:500}
+/* 내 부탁의 후보 옷 사진 겹치기 */
+.cm-stack{display:flex;flex-shrink:0}
+.cm-stack img{width:30px;height:38px;border-radius:7px;object-fit:cover;background:var(--ph);border:2px solid var(--ivory);margin-left:-10px}
+.cm-stack img:first-child{margin-left:0}
+/* 올리기 창 */
+.cm-pick{margin:0 -24px}
+.cm-pick .cm-row{padding:16px 24px}
+/* 로그인 안 했을 때 */
+.cm-guest{margin:30px 0 18px;font-size:14px;line-height:1.7;color:var(--muted);text-align:center}
+/* + 버튼: 화면 오른쪽 아래, 하단 탭 바로 위(10px)에 붙어 있게 (스크롤 칸 안의 sticky).
+   sticky의 bottom은 스크롤 칸의 아래 여백(.screen padding-bottom)을 뺀 곳부터 잰다. 커뮤니티 첫 화면은 그 여백을 탭 높이 + 10px로 두고(아래 #s-com) bottom을 0으로 둔다.
+   처음에 bottom을 탭 높이 + 10px로 두었다가 탭과 98px 떨어져 보였다 (12/2).
+   창 전체가 스크롤되는 모바일 브라우저(html.winscroll)는 여백 없이 창 아래부터 재서 탭 높이 + 10px이다 (아래 규칙).
+   아래로 스크롤해 탭이 숨으면(nav.hide) 탭만큼 같이 내려가서, 탭 없이 공중에 떠 보이지 않게 한다 (12/2 피드백) */
+.cm-fab{position:sticky;bottom:0;transition:transform .28s ease;float:right;margin:-56px 18px 0 0;width:56px;height:56px;border-radius:50%;border:none;background:var(--ink);color:var(--ivory);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(0,0,0,.2);z-index:6}
+.cm-fab:active{transform:scale(.94)}
+html.winscroll .cm-fab{bottom:calc(var(--navh) + 10px)}
+/* 커뮤니티 첫 화면은 아래 여백을 탭 높이 + 10px로 줄인다(다른 화면은 + 24px). 그래야 + 버튼이 스크롤 중이든 맨 아래까지 내렸든
+   늘 탭 위 10px에 있다: sticky의 bottom은 이 여백을 뺀 곳부터 재고(그래서 bottom:0), 맨 아래에서는 버튼이 원래 자리(여백 바로 위)로 돌아온다 */
+#s-com.screen{padding-bottom:calc(var(--navh) + 10px)}
+#app:has(nav.hide) .cm-fab{transform:translateY(var(--navh))}
+@media (prefers-reduced-motion:reduce){.cm-fab{transition:none}}
+.cm-fab svg{width:22px;height:22px;stroke-width:1.6}
+/* 친구 찾기 */
+.cm-search{display:flex;align-items:center;gap:10px;height:46px;border-radius:14px;background:var(--ph2);padding:0 16px;margin-top:6px}
+.cm-search svg{width:18px;height:18px;stroke-width:1.5;color:var(--soft);flex-shrink:0}
+.cm-search input{flex:1;min-width:0;border:none;background:none;outline:none;font:inherit;font-size:15px;color:var(--ink)}
+.cm-note{margin:10px 0 0;font-size:12px;color:var(--soft)}
+.cm-note b{font-weight:500;color:var(--ink)}
+/* 친구 프로필 */
+.cm-prof{display:flex;flex-direction:column;align-items:center;text-align:center;padding:6px 22px 22px}
+.cm-prof .nm{margin:14px 0 0;font-size:20px;font-weight:500}
+.cm-prof .sub{margin:4px 0 0}
+.cm-prof .btn{margin-top:20px;width:200px;border-radius:14px}
+.cm-tabs{justify-content:center;gap:40px;margin-top:0}
+.cm-tabs.left{justify-content:flex-start;gap:20px;padding:0 22px;overflow-x:auto;scrollbar-width:none}
+.cm-tabs button em{font-style:normal;font-size:11px;margin-left:3px;color:var(--soft)}
+/* 옷 사진 격자 (3칸). sel은 눌러서 고르는 칸: 고르면 테두리와 체크, 고르지 않은 칸(mute)은 흐리게 */
+.cm-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
+.cm-tile{position:relative;aspect-ratio:4/5;border-radius:10px;overflow:hidden;background:var(--ph);border:none;padding:0;display:block;width:100%}
+.cm-tile img{width:100%;height:100%;object-fit:cover;display:block;transition:opacity .15s}
+.cm-tile .nm{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 5px;background:linear-gradient(transparent,rgba(0,0,0,.5));color:#fff;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.cm-tile .ph-txt{display:flex;height:100%;align-items:center;justify-content:center;padding:8px;font-size:11px;color:var(--muted)}
+.cm-tile.sel .ck{position:absolute;top:7px;right:7px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--ivory);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s}
+.cm-tile.sel .ck svg{width:13px;height:13px;stroke-width:2.4}
+.cm-tile.sel.on{box-shadow:inset 0 0 0 2px var(--ink)}
+.cm-tile.sel.on img{outline:2px solid var(--ink);outline-offset:-2px}
+.cm-tile.sel.on .ck{opacity:1}
+.cm-tile.sel.mute img{opacity:.35}
+.cm-count{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:13px;color:var(--soft)}
+.cm-count .link{min-height:32px}
+/* 제목 (Friends 같은 영문 제목이 아닌, 묻는 말·화면 이름) */
+.cm-title{margin:0;font-size:22px;font-weight:500;line-height:1.4;letter-spacing:-.02em}
+/* 오늘 코디 올리기 */
+.cm-shot{aspect-ratio:4/5;border-radius:12px;overflow:hidden;background:var(--ph);margin-top:20px}
+.cm-shot img{width:100%;height:100%;object-fit:cover;display:block}
+.cm-shot-acts{display:flex;justify-content:center;gap:24px}
+.cm-sublabel{margin:24px 0 10px;font-size:13px;font-weight:500}
+/* 코디 부탁 쓰기: 위쪽 줄과 진행 막대, 단계 */
+.cm-stepbar{display:flex;justify-content:space-between;align-items:center;padding:8px 16px 6px 22px;font-size:13px;color:var(--soft)}
+.cm-stepbar .bk{margin-left:-8px}
+.cm-stepbar .bk svg{width:22px;height:22px;stroke-width:1.4}
+.cm-progress{height:2px;background:var(--line);margin:0 22px}
+.cm-progress i{display:block;height:100%;background:var(--ink);transition:width .3s}
+.cm-step{padding:28px 22px 4px}
+.cm-step .sub{margin:6px 0 22px}
+.cm-pickrow{display:flex;align-items:center;gap:14px;width:100%;padding:11px 0;border:none;background:none;font:inherit;color:var(--ink);text-align:left}
+.cm-pickrow .nm{flex:1;font-size:15px;font-weight:500}
+.cm-radio{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--ivory);flex-shrink:0;transition:all .15s}
+.cm-radio svg{width:13px;height:13px;stroke-width:2.4;opacity:0}
+.cm-pickrow.on .cm-radio{background:var(--ink);border-color:var(--ink)}
+.cm-pickrow.on .cm-radio svg{opacity:1}
+.chips2.wrap{flex-wrap:wrap;gap:8px}
+.chips2.wrap button{min-height:40px;padding:0 16px;font-size:14px}
+/* 코디 부탁 보기: 묻는 말, 받은 조합 카드 */
+.cm-ask{padding:6px 22px 4px}
+.cm-ask .sub{margin:8px 0 0}
+.cm-askby{display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:13px;color:var(--soft)}
+.cm-quote{margin:14px 0 0;padding-left:12px;border-left:2px solid var(--line);font-size:14px;line-height:1.55;color:var(--muted)}
+.cm-toprow{display:flex;justify-content:space-between;align-items:center;padding-right:22px}
+.cm-done{margin:16px 0 0;padding:14px 16px;border-radius:14px;background:var(--ph2);font-size:13px;line-height:1.6;color:var(--muted)}
+.cm-done b{font-weight:500;color:var(--ink)}
+.cm-prop{margin-bottom:28px;transition:opacity .2s}
+.cm-prop.faded{opacity:.4}
+.cm-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;border-radius:12px;overflow:hidden}
+.cm-board.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cm-board .cm-tile{aspect-ratio:3/4;border-radius:0}
+.cm-prop.chosen .cm-board{box-shadow:0 0 0 2px var(--ivory),0 0 0 3.5px var(--ink)}
+.cm-prop .by{display:flex;align-items:center;gap:10px;margin-top:12px}
+.cm-prop .by b{flex:1;font-size:14px;font-weight:500}
+.cm-prop .by .link{min-height:32px}
+.cm-prop .say{margin:8px 0 0;font-size:14px;line-height:1.55;color:var(--muted)}
+.link.ink{color:var(--ink);font-weight:500;text-decoration:none}
+.cm-pill{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:13px;background:var(--ink);color:var(--ivory);font-size:12px}
+.cm-pill svg{width:12px;height:12px;stroke-width:2.2}
+/* 골라 주기: 종류마다 가로로 넘기는 후보 줄, 아래에 고른 옷이 쌓이는 줄 */
+.cm-lane{padding:18px 0 4px}
+.cm-lane-h{display:flex;justify-content:space-between;align-items:baseline;margin:0;padding:0 22px 10px}
+.cm-lane-h b{font-size:14px;font-weight:500}
+.cm-lane-h span{font-size:12px;color:var(--soft)}
+.cm-lane-scroll{display:flex;gap:8px;overflow-x:auto;padding:0 22px;scrollbar-width:none}
+.cm-lane-scroll::-webkit-scrollbar{display:none}
+.cm-lane-scroll .cm-tile{width:104px;height:130px;flex-shrink:0;aspect-ratio:auto}
+.cm-tray{align-items:center}
+.cm-tray .slots{display:flex;gap:5px;flex:1}
+.cm-tray .slot{width:38px;height:48px;border-radius:7px;background:var(--ph2);border:1px dashed var(--line);overflow:hidden}
+.cm-tray .slot.f{border:none}
+.cm-tray .slot img{width:100%;height:100%;object-fit:cover}
+.cm-tray .btn{flex:none;padding:0 22px}
+/* 커뮤니티 화면 아래에 붙는 버튼 줄 ([다음]·[부탁하기]·[제안하기]·[올리기]): 하단 탭 바로 위에 붙는다.
+   기존 .stick(글 보기)은 탭 아래까지 내려가 탭에 가려져서 따로 둔다. 탭이 숨으면(nav.hide) .stick처럼 함께 내려간다 */
+/* 화면(section)에 바로 넣는다: sticky는 감싼 칸 안에서만 움직여서, 버튼 줄만 든 칸으로 감싸면 위로 올라오지 못한다.
+   .pad 안에 넣을 때는 안쪽 여백만큼 양옆으로 넓힌다.
+   bottom -24px: sticky는 스크롤 칸의 아래 여백(탭 높이 + 24px)을 뺀 곳부터 재서, -24px이어야 탭 바로 위에 붙는다(글 보기 .stick과 같은 방식).
+   처음에 탭 높이로 두었다가 탭과 98px 떨어져 떠 보였다 (12/2). margin-bottom -24px은 끝까지 스크롤했을 때 남는 24px 여백을 덮는다.
+   창 전체가 스크롤되는 모바일 브라우저(html.winscroll)는 창 아래부터 재서 탭 높이다 (아래 규칙) */
+.cm-dock{position:sticky;bottom:-24px;margin:16px 0 -24px;padding:12px 22px 14px;background:var(--ivory);border-top:1px solid var(--line);z-index:5;transition:transform .28s ease}
+#app:has(nav.hide) .cm-dock{transform:translateY(var(--navh))}
+.pad > .cm-dock{margin-left:-22px;margin-right:-22px}
+/* 버튼 줄이 있는 화면은 세로로 쌓고 버튼 줄을 맨 아래로 민다(margin-top:auto). 내용이 짧아도 버튼 줄이 화면 가운데에 뜨지 않고
+   하단 탭 바로 위에 붙는다. 내용이 길면 지금처럼 스크롤하는 동안 탭 위에 붙어 있다 (12/2: 오늘 코디 올리기에서 [올리기]가 가운데 떠 있었음) */
+.screen:has(> .cm-dock){display:flex;flex-direction:column}
+.screen > .cm-dock{margin-top:auto}
+.screen:has(> .cm-dock) > *{flex-shrink:0}
+html.winscroll .cm-dock{bottom:var(--navh)}
+@media (prefers-reduced-motion:reduce){.cm-dock{transition:none}}
+/* 코디 부탁 쓰기의 [달력에서 고르기] 칩: 다른 칩(chips2 button)과 같은 모양. 안에 투명한 날짜 칸을 덮어 누르면 날짜 선택 창이 뜬다 */
+.cm-datechip{position:relative;display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:999px;background:var(--ph);color:var(--ink);font-size:14px;white-space:nowrap}
+.cm-datechip.on{background:var(--ink);color:var(--ivory)}
+.cm-datechip input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:none;padding:0}
+
+/* ---------- MY (12/2 개편, MY 시안 v2): 프로필·친구 코드·숫자 2개·내 OOTD 격자 ---------- */
+.my-prof{display:flex;align-items:center;gap:16px;padding:22px 22px 0}
+.my-prof .mid{flex:1;min-width:0}
+.my-prof .nm{margin:0;font-size:19px;font-weight:500}
+.my-prof .bio{margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
+.avatar.my-av{width:72px;height:72px;border-radius:50%;font-family:var(--sans);font-size:26px;font-weight:500}
+/* 친구 코드와 [복사]: 코드는 숫자 폭을 맞춰 읽기 쉽게 */
+.my-code{display:flex;align-items:center;gap:6px;margin:4px 0 0;font-size:13px;color:var(--soft)}
+.my-code span{font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.my-code button{flex-shrink:0;border:1px solid var(--line);border-radius:999px;background:none;padding:2px 9px;font-size:11px;color:var(--ink);font-family:inherit}
+.my-edit{display:block;width:calc(100% - 44px);margin:16px 22px 0;height:40px;border:none;border-radius:12px;background:var(--ph2);color:var(--ink);font:inherit;font-size:13px;font-weight:500}
+.my-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:20px 22px 0;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.my-stats>*{display:flex;flex-direction:column;align-items:center;gap:2px;border:none;background:none;padding:0;color:var(--ink);font-family:inherit}
+.my-stats>*+*{border-left:1px solid var(--line)}
+.my-stats b{font-family:var(--serif);font-size:22px;font-weight:400}
+.my-stats span{font-size:11px;color:var(--soft)}
+.my-sec{margin-top:22px}
+.pgrid.my-grid{gap:3px;margin-top:4px}
+/* 프로필 편집: 사진 바꾸기·지우기를 한 줄에 붙여 같은 높이로 */
+.pfphoto .my-pf-acts{flex-direction:row;align-items:center;gap:4px}
+.my-pf-acts .btn,.my-pf-acts .link{height:36px;min-height:36px;display:inline-flex;align-items:center}
+.my-pf-acts .link{padding:0 8px;text-underline-offset:3px}
+/* 닉네임 칸 옆의 바뀌지 않는 #코드 */
+/* .field2 span(작은 회색 제목 줄, 블록)보다 우선하도록 .field2를 붙인다. 안 붙이면 #코드가 칸 아래 줄로 떨어진다 */
+.field2 .my-nick{display:flex;align-items:center;gap:8px;margin:0;font-size:inherit;color:inherit}
+.field2 .my-nick input{flex:1;min-width:0}
+.my-nick i{font-style:normal;font-size:15px;color:var(--soft);font-variant-numeric:tabular-nums}
+.field2 .my-nick+em{color:var(--soft)}
+
+/* ---------- 글 보기 댓글 (12/2, 커뮤니티 목업 모양) ----------
+   왼쪽 프로필 동그라미, 이름 굵게 + 내용(답글은 '@상대'), 아래 줄에 시간·좋아요 수·답글 달기, 오른쪽 하트. 줄 사이 구분선 없이 여백으로 나눈다 */
+#s-post .cmt{gap:10px;padding:10px 0;border-bottom:none;align-items:flex-start}
+#s-post .cmt.re{padding:6px 0 6px 42px}
+.cm-av.cmt-av{width:32px;height:32px;font-size:12px}
+#s-post .cmt p{font-size:14px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+#s-post .cmt b{font-size:14px;font-weight:500;color:var(--ink);margin-right:6px}
+#s-post .cmt .at{font-style:normal;font-weight:500;color:var(--ink);margin-right:4px}
+#s-post .cmt span{gap:14px;margin-top:4px;font-size:12px;color:var(--soft)}
+#s-post .cmt span i{font-style:normal}
+#s-post .cmt .link.xs{min-height:0;padding:0;font-size:12px;font-weight:500;color:var(--soft);text-decoration:none}
+#s-post .cmt .clike{width:28px;height:28px;min-width:28px;padding:0;margin-top:2px;justify-content:center}
+#s-post .cmt .clike .ic{width:15px;height:15px}
+#s-post .cmto{margin-top:8px;padding:0 2px}
+#s-post .cmto .link.xs{color:var(--ink);font-weight:500;text-decoration:none;min-height:0}
+/* 입력 줄: 내 동그라미 + 둥근 입력칸 + [게시] 글자 버튼 */
+#s-post .cmform{align-items:center;gap:10px;margin-top:14px}
+#s-post .cmform input{height:42px;min-height:42px;border:none;border-radius:21px;background:var(--ph2);padding:0 16px;font-size:15px}
+#s-post .cmform input:focus{box-shadow:inset 0 0 0 1px var(--line)}
+#s-post .cmform .send{border:none;background:none;padding:0 4px;font:inherit;font-size:14px;font-weight:500;color:var(--ink)}
+#s-post .cmform .send:disabled{color:var(--soft);opacity:.5;cursor:default}
+/* 글 보기 댓글 입력 줄: 하단 탭 위에 붙는 줄(cm-dock) 안에 넣는다. 줄 안에서는 위 여백을 없앤다 */
+.pc-bar{padding:10px 16px 12px}
+.pc-bar .cmform{margin-top:0}
+.pc-bar .cmto{margin:0 0 8px}
+/* ---------- 글 보기 위쪽 (12/2, 커뮤니티 목업) ---------- */
+/* 제목 줄: 뒤로 가기 | 가운데 제목 | 오른쪽 [수정] (내 글) */
+.pc-bar-top{display:grid;grid-template-columns:40px 1fr 40px;align-items:center;padding:8px 16px 4px}
+.pc-bar-top .bk{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:none;background:none;padding:0;margin-left:-6px;color:var(--ink)}
+.pc-bar-top .bk svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.pc-bar-top .tt{margin:0;text-align:center;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-bar-top .rt{justify-self:end;border:none;background:none;padding:0;font:inherit;font-size:14px;color:var(--soft)}
+/* 사진: 격자 카드(.post .img)와 같은 3:4. 안쪽 여백 안에 둥근 모서리 */
+.pc-photo{position:relative;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:var(--ph);margin-top:6px}
+.pc-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* 쓴 사람 + 설명, 오른쪽 좋아요·댓글 수 */
+.pc-cap{display:flex;align-items:flex-start;gap:12px;margin-top:14px}
+.pc-cap p{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.55;color:var(--muted)}
+.pc-cap b{font-weight:500;color:var(--ink);margin-right:6px}
+.pc-heart{display:flex;align-items:center;gap:4px;border:none;background:none;padding:1px 0 0;font:inherit;font-size:12px;color:var(--soft);flex-shrink:0}
+.pc-heart .ic{width:20px;height:20px}
+.pc-sub{margin:6px 0 0;font-size:12px;color:var(--soft)}
 /* 홈 처음 안내 (12/2): 오늘 받은 추천이 없을 때 추천 카드 자리에 안내 문구와 [코디 추천받기]를 가운데 정렬로 */
 .lookcard.recguide{align-items:center;text-align:center;padding:36px 20px 22px;gap:8px}
 .recguide .rg-title{margin:0;font-size:18px;font-weight:600;color:var(--ink);word-break:keep-all}

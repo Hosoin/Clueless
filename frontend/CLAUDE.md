@@ -69,6 +69,12 @@
 | 유행 | `Trend`, `TRENDS`, `trendOf` | 트렌드 키워드와 옷의 `tags`를 비교 |
 | 글 | `Post` | 커뮤니티에 올린 코디 글 |
 | 따라 입기 | `setCombo` | 커뮤니티 글의 옷 조합을 홈 화면 줄에 맞춤 |
+| 친구 | `Friend`, `friends` (`useMockStore`) | 커뮤니티에서 서로 수락한 사람. `user`(아이디, 글의 `Post.user`와 같음), `nick`, `code`(닉네임이 겹쳐서 `닉네임#코드`로 찾음), `shared`(나에게 보여 주는 옷) |
+| 친구 요청 | `FriendReq`, `friendIn`·`friendOut` | 받은 요청(수락·거절), 보낸 요청(취소) |
+| 친구에게 보여 줄 옷 | `shared` | 내 옷 중 친구가 볼 수 있는 옷(서버 `closet_items.share_yn`). 친구가 돼도 자동으로 공개하지 않고, 새 옷도 비공개로 시작 |
+| 오늘 코디 올리기 (OOTD) | `CommunityOotd.tsx`, `createPost` | 착용 사진 한 장(필수)과 한 줄로 친구들에게 올리는 글. 입은 옷은 넣지 않음(서버 `ootd_posts`: 사진·본문) |
+| 코디 부탁 | `Ask`, `asks`, `createAsk` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글. `mine`이면 내 부탁 |
+| 조합 제안 | `Proposal`, `proposeAsk`, `chooseProposal` | 친구가 후보 중 종류마다 하나씩 고른 옷. 덧입기·아우터는 안 골라도 됨(`OPTIONAL_CATS`). 내 부탁에서 [이걸로 입기]로 정함(`chosen`) |
 | 첫 설정 | `Onboard`, `ob` (`useSessionStore`) | 추천 방식(유행·취향), 스타일, 내 지역, 닉네임 고르기 |
 | 내 지역 | `region`, `grid` (`useSessionStore`), `fetchRegion`, `regionLabel`, `toGrid` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음. 날씨·코디 추천 요청에는 같은 위치를 바꾼 기상청 격자(`Grid`, nx·ny)를 쓰고, 격자는 세션 저장소와 이 기기(localStorage `clueless.grid`, `locate.tsx`의 `loadGrid`)에 둠. 정하는 흐름은 `locate.tsx` |
 | 오늘 날씨 | `useWeather`, `fetchWeather` | 내 지역의 날씨(지금·최저·최고 기온, 하늘). 위쪽 날씨 칸과 겹쳐 입기 문구가 읽음. `GET /api/weather?nx&ny`(기상청 단기예보)로 받아 TanStack Query 캐시에 둠(`queries/weather.ts`), `VITE_MOCK_WEATHER=true`면 가짜 (`api/weather.ts`) |
@@ -87,6 +93,7 @@
 | | `useHomeCombo` | 홈 줄 계산 결과 (줄마다 놓일 옷, 실제 선택, 지금 코디) (`stores/home.ts`) |
 | `src/actions.ts` | `clearMe`, `resetTab`, `rollDay`, `wearToday`, `deleteSeedItem`, `setCombo`, `updateMyProfile` | 저장소 여러 곳을 함께 바꾸는 일 (로그아웃 정리, 하단 탭 다시 누르기, 입은 기록 + 홈 표시 등) |
 | `src/rules.ts` | `findItem`, `hexOf` | 옷 찾기, 옷 색 |
+| | `nameOf`, `clothOf` | 커뮤니티에 보일 이름(내 닉네임·친구 닉네임), 코디 부탁·친구 옷장의 옷(내 옷, 없으면 예시 옷 `exampleItem`) |
 | | `worn`, `wornNote`, `dayLabel`, `daysSince` | "어제 입음" 같은 날짜 문구, 오늘까지 며칠 지났는지 |
 | | `eun`, `iga`, `eulreul`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
 | | `matchText`, `fit`, `isPast` | 코디가 어울리는지 판단, 최근 입은 옷인지 |
@@ -98,9 +105,10 @@
 | `src/components/` | `Ph`, `lightbox`, `openClosetItem` (`lightbox.tsx`) | 옷 사진 칸, 사진 크게 보기 (가짜 옷 / 서버 옷). 창 내용은 `ClosetModals.tsx` |
 | | `PhPair`, `Thumbs` (`Ph.tsx`) | 코디 썸네일 줄(`.pair`), 작은 썸네일 묶음(`.thumbs`) |
 | | `Face` | 프로필 동그라미. `photo`를 주면 저장 전 사진을 미리 보여 줌 |
+| | `PostCard` | 커뮤니티 글 카드 (2열 격자의 한 칸). 커뮤니티 '오늘의 친구들'과 친구 프로필이 같이 씀 |
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
 | | `Icons.tsx` | 선 아이콘 (`Arrow`, `Heart`, `Back`, `Plus` 등) |
-| `src/sheets.tsx` | `writeSheet` | 코디 올리기·글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`) |
+| `src/sheets.tsx` | `writeSheet` | 내 글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
 | `src/data/seed.ts` | `COLORS`, `MATERIALS`, `CATS`, `SUBS`, `TRENDS`, `STYLES` | 색·재질·종류·스타일 목록 |
 | `src/data/dates.ts` | `todayDateKey`, `toDateKey`, `dateKeyDaysAgo`, `daysBetweenDateKeys`, `formatDateKey` | `YYYY-MM-DD` 날짜 키 만들기, 두 날짜의 차이, '11월 20일' 같은 문구 |
 

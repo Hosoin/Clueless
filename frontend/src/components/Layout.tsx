@@ -28,8 +28,13 @@ const TABS = [
   { to: '/my', label: 'MY', icon: 'my' },
 ] as const
 
-/** 어떤 탭에 불이 들어올지: 글 보기는 들어온 탭(postFrom), 설정·회원 탈퇴는 MY, 옷 등록은 옷장 */
+/** 어떤 탭에 불이 들어올지: 글 보기는 들어온 탭(postFrom), 설정·회원 탈퇴는 MY, 옷 등록은 옷장,
+ *  커뮤니티 안의 화면(친구·친구 프로필·코디 부탁 등, /community/...)은 커뮤니티, MY에서 연 친구 화면(/my/friends...)은 MY.
+ *  글 보기는 들어온 화면(postFrom)의 탭이다 (친구 프로필에서 연 글이면 그 프로필이 있는 탭) */
 function tabOf(path: string, postFrom: string) {
+  const p = path.startsWith('/post') ? postFrom : path
+  if (p.startsWith('/community')) return '/community'
+  if (p.startsWith('/my')) return '/my'
   if (path.startsWith('/post')) return postFrom
   if (path === '/settings' || path === '/withdraw') return '/my'
   if (path === '/upload') return '/closet'

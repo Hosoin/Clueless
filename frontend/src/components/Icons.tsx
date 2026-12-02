@@ -74,6 +74,19 @@ export const CameraIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path 
 export const RetryIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 5v6h-6" /></svg>
 /** 더하기 */
 export const Plus = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15" /></svg>
+/* 커뮤니티 (12/2): 친구 화면·코디 부탁에서 쓰는 선 아이콘. 다른 아이콘처럼 선 두께·색은 CSS가 정한다 */
+/** 두 사람 (커뮤니티 위쪽 '친구' 버튼) */
+export const PeopleIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8.5" r="3.3" /><path d="M3.5 19.5c.7-3.3 3.1-5.5 6-5.5s5.3 2.2 6 5.5" /><path d="M15.5 5.6a3.2 3.2 0 0 1 0 6M17.6 14.3c1.6.8 2.6 2.6 2.9 5.2" /></svg>
+/** 돋보기 (친구 찾기 칸) */
+export const SearchIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+/** 오른쪽 꺾쇠 (누르면 다른 화면으로 가는 줄 끝) */
+export const NextIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+/** 체크 (고른 옷·고른 친구 표시) */
+export const CheckIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+/** 닫기 X (코디 부탁 쓰기 첫 단계에서 그만두기) */
+export const CloseIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+/** 옷걸이 (코디 골라 달라고 하기) */
+export const HangerIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.5a2 2 0 1 1 2-2c0 1-.8 1.4-1.4 1.8-.4.3-.6.6-.6 1.1v.6" /><path d="M12 9 3.3 15.2c-.8.6-.4 1.8.6 1.8h16.2c1 0 1.4-1.2.6-1.8z" /></svg>
 /** 설정 톱니바퀴 */
 export const Gear = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>

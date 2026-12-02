@@ -18,11 +18,6 @@ type ViewData = {
   cTab: string
   cColor: string | null
   cSort: number
-  /** 커뮤니티: 인기 / 최신 / 팔로잉, 챌린지 참여 글만 보기 */
-  cmTab: string
-  chOnly: boolean
-  /** MY: 내 게시물 / 저장한 글 */
-  myTab: 'posts' | 'saved'
   /** 글 보기에서 돌아갈 화면, 로그인 뒤 돌아갈 화면 */
   postFrom: string
   loginBack: string
@@ -42,9 +37,6 @@ type ViewActions = {
   setClosetColor: (color: string | null) => void
   /** 옷장을 '내 옷 · 전체 · 모든 색 · 최근 넣은 순'으로 (옷을 새로 넣은 뒤 다 보이게) */
   resetClosetFilters: () => void
-  setCommunityTab: (tab: string) => void
-  toggleChallenge: () => void
-  setMyTab: (tab: ViewData['myTab']) => void
   setPostFrom: (from: string) => void
   setLoginBack: (path: string) => void
   reset: () => void
@@ -57,8 +49,8 @@ export const todayCalendar = () => { const today = todayDateKey(); return { calM
 const initial = (): ViewData => ({
   kView: 'cal', ...todayCalendar(),
   cView: 'items', cTab: '전체', cColor: null, cSort: 0,
-  cmTab: '인기', chOnly: false, myTab: 'posts',
-  postFrom: 'community', loginBack: '/',
+  // 글 보기 주소로 바로 들어왔을 때 돌아갈 곳·불 들어올 탭. 예전 값 'community'는 앞에 /가 없어 탭이 안 켜지고 뒤로 가기가 상대 주소로 갔다 (12/2)
+  postFrom: '/community', loginBack: '/',
   tabResets: {},
 })
 
@@ -78,9 +70,6 @@ export const useViewStore = create<ViewData & ViewActions>()(devtools((set) => (
   setClosetSort: (cSort) => set({ cSort }),
   setClosetColor: (cColor) => set({ cColor }),
   resetClosetFilters: () => set({ cView: 'items', cTab: '전체', cColor: null, cSort: 0 }),
-  setCommunityTab: (cmTab) => set({ cmTab }),
-  toggleChallenge: () => set((s) => ({ chOnly: !s.chOnly })),
-  setMyTab: (myTab) => set({ myTab }),
   setPostFrom: (postFrom) => set({ postFrom }),
   setLoginBack: (loginBack) => set({ loginBack }),
   reset: () => set(initial()),

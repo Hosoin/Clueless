@@ -50,8 +50,9 @@ export type Plan = { date: string; ids: number[] }
 /** 이번 달 유행: k(키워드, 옷의 tags와 비교), up(인기가 오르는지), why(이유 문구) */
 export type Trend = { k: string; up: boolean; why: string }
 
-/** 댓글: u(쓴 사람), t(내용), ago(언제, 글자), likes·liked(좋아요 수·내가 눌렀는지), me(내가 쓴 댓글), replies(답글) */
-export type Comment = { u: string; t: string; ago: string; likes: number; liked: boolean; me?: boolean; replies: Comment[] }
+/** 댓글: u(쓴 사람 아이디. 화면에는 rules.ts의 nameOf로 친구 닉네임을 보여 줌), t(내용), ago(언제, 글자), likes·liked(좋아요 수·내가 눌렀는지),
+ *  me(내가 쓴 댓글), replies(답글), to(답글에서 '@이름'으로 부른 상대 아이디. 12/2: 답글에 다시 답글을 달면 같은 줄에 이어 쓰고 상대를 이걸로 표시) */
+export type Comment = { u: string; t: string; ago: string; likes: number; liked: boolean; me?: boolean; replies: Comment[]; to?: string }
 /** 커뮤니티 글 */
 export type Post = {
   id: number
@@ -60,14 +61,38 @@ export type Post = {
   pos: string // 사진에서 보여 줄 위치 (CSS object-position, 예: '50% 35%')
   min: number // 올린 지 몇 분 됐는지. 커뮤니티 '최신' 정렬에 씀 (화면에는 ago 글자를 보여 줌)
   ago: string // 올린 때 글자 (예: '2시간 전', '방금')
-  ch: boolean // '1년 안 입은 옷 꺼내 입기' 챌린지 참여 글
   likes: number
   t: string // 피드에 보이는 제목 (26자까지)
   body: string // 본문 (설명)
   wear: [string, string, number | null, ('same' | 'like')?][] // 입은 옷마다 [이름, 색 코드, 내 옷장의 옷 id(없으면 null), 같은 옷 'same' / 비슷한 옷 'like']
   mine?: boolean // 내가 올린 글
-  scope?: string // 공개 범위 ('전체 공개' / '팔로워만')
   cmList?: Comment[] // 댓글 목록. 가짜 데이터 글은 store.ts의 withComments가 예시 댓글로 채우고, 새로 올린 글은 빈 목록으로 시작한다
   cmts: number // 서버가 아는 전체 댓글 수. cmList는 화면에 불러온 댓글만 담을 수 있다
   replyTo?: number | null // 지금 답글을 다는 댓글의 순서 (없으면 null)
+}
+
+/* ---------- 커뮤니티: 친구끼리 코디 골라 주기 (12/2, 아직 API가 없어 stores/mock.ts의 가짜 데이터로 동작) ---------- */
+
+/** 친구. user(아이디, 커뮤니티 글의 Post.user와 같은 값), nick(화면에 보이는 이름), code(친구 찾기용 숫자 4자리. 닉네임은 겹칠 수 있어 '닉네임#코드'로 찾는다),
+ *  shared(친구가 나에게 보여 주는 옷의 id. 예시 옷 사진 seed.ts의 photo(id)로 그린다), ootd(지금까지 올린 코디 수) */
+export type Friend = { user: string; nick: string; code: string; shared: number[]; ootd: number }
+
+/** 친구 요청. 받은 요청은 why(함께 아는 친구 수 등 한 줄 설명)를 보여 주고, 보낸 요청은 why를 비워 둔다 */
+export type FriendReq = { user: string; nick: string; code: string; why: string }
+
+/** 코디 부탁에 친구가 보낸 조합. ids(후보 옷 중 고른 옷 id, 종류마다 하나), say(한마디, 비울 수 있음), mine(내가 보낸 조합) */
+export type Proposal = { user: string; ids: number[]; say: string; ago: string; mine?: boolean }
+
+/** 코디 부탁: 후보 옷을 올려 두면 친구가 그 안에서 조합을 골라 준다.
+ *  - user: 부탁한 사람 아이디. mine이면 내가 올린 부탁
+ *  - to: 부탁받은 친구 아이디들. q: 묻는 말. sit: 상황(출근·하객 등). note: 한마디(비울 수 있음)
+ *  - date: 입을 날(YYYY-MM-DD). 화면에는 '오늘'·'내일'·'12월 9일 화요일'로 보여 준다(rules.ts의 wearDayLabel).
+ *    캘린더에 넣을 때 쓰려고 날짜로 둔다 (캘린더 연결은 커뮤니티 API와 진짜 옷장이 연결된 뒤)
+ *  - cands: 후보 옷 id. 내 부탁은 내 옷(useMockStore의 items), 친구 부탁은 친구 옷(예시 옷 사진)
+ *  - props: 받은 조합. 친구 부탁에서는 내가 보낸 조합(mine)도 여기에 들어간다
+ *  - chosen: 내 부탁에서 입기로 정한 조합의 순서(props의 index). 아직 안 정했으면 null */
+export type Ask = {
+  id: number; user: string; mine?: boolean; to: string[]
+  q: string; sit: string; date: string; note: string; ago: string
+  cands: number[]; props: Proposal[]; chosen: number | null
 }

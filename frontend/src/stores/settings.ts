@@ -7,23 +7,19 @@ import { devtools } from 'zustand/middleware'
 type SettingsData = {
   /** 이 날수 안에 입은 옷은 홈 추천에서 뺀다 (3·7·14일) */
   recentDays: number
-  /** 새 글의 기본 공개 범위 */
-  defScope: string
   /** 커뮤니티 글에 내 옷장 비교를 보여 줄지 */
   cmpOn: boolean
 }
 
-const initial = (): SettingsData => ({ recentDays: 3, defScope: '전체 공개', cmpOn: true })
+const initial = (): SettingsData => ({ recentDays: 3, cmpOn: true })
 
 export const useSettingsStore = create<SettingsData & {
   setRecentDays: (days: number) => void
-  setDefaultScope: (scope: string) => void
   setClosetComparison: (on: boolean) => void
   reset: () => void
 }>()(devtools((set) => ({
   ...initial(),
   setRecentDays: (recentDays) => set({ recentDays }),
-  setDefaultScope: (defScope) => set({ defScope }),
   setClosetComparison: (cmpOn) => set({ cmpOn }),
   reset: () => set(initial()),
 }), { name: 'settings', enabled: import.meta.env.DEV }))
