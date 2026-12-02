@@ -773,3 +773,27 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 #s-post .cmform input:focus{box-shadow:inset 0 0 0 1px var(--line)}
 #s-post .cmform .send{border:none;background:none;padding:0 4px;font:inherit;font-size:14px;font-weight:500;color:var(--ink)}
 #s-post .cmform .send:disabled{color:var(--soft);opacity:.5;cursor:default}
+/* 글 보기 댓글 입력 줄: 하단 탭 위에 붙는 줄(cm-dock) 안에 넣는다. 줄 안에서는 위 여백을 없앤다 */
+.pc-bar{padding:10px 16px 12px}
+.pc-bar .cmform{margin-top:0}
+.pc-bar .cmto{margin:0 0 8px}
+/* ---------- 글 보기 위쪽 (12/2, 커뮤니티 목업) ---------- */
+/* 제목 줄: 뒤로 가기 | 가운데 제목 | 오른쪽 [수정] (내 글) */
+.pc-bar-top{display:grid;grid-template-columns:40px 1fr 40px;align-items:center;padding:8px 16px 4px}
+.pc-bar-top .bk{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:none;background:none;padding:0;margin-left:-6px;color:var(--ink)}
+.pc-bar-top .bk svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.pc-bar-top .tt{margin:0;text-align:center;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-bar-top .rt{justify-self:end;border:none;background:none;padding:0;font:inherit;font-size:14px;color:var(--soft)}
+/* 사진: 격자 카드(.post .img)와 같은 3:4. 안쪽 여백 안에 둥근 모서리 */
+.pc-photo{position:relative;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:var(--ph);margin-top:6px}
+.pc-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* 쓴 사람 + 설명, 오른쪽 좋아요·댓글 수 */
+.pc-cap{display:flex;align-items:flex-start;gap:12px;margin-top:14px}
+.pc-cap p{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.55;color:var(--muted)}
+.pc-cap b{font-weight:500;color:var(--ink);margin-right:6px}
+.pc-heart{display:flex;align-items:center;gap:4px;border:none;background:none;padding:1px 0 0;font:inherit;font-size:12px;color:var(--soft);flex-shrink:0}
+.pc-heart .ic{width:20px;height:20px}
+.pc-sub{margin:6px 0 0;font-size:12px;color:var(--soft)}
+/* 입은 옷: 옷 사진 썸네일 한 줄 */
+.pc-worn{display:flex;gap:6px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
+.pc-worn .cm-tile{width:56px;height:70px;flex-shrink:0;aspect-ratio:auto}

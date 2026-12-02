@@ -1,6 +1,7 @@
-// 오늘 코디 올리기: 입은 기록의 옷을 불러와 사진 한 장(선택)과 한 줄 설명으로 친구들에게 올린다 (담당: C)
+// 오늘 코디 올리기: 입은 기록의 옷을 불러와 사진 한 장과 한 줄 설명으로 친구들에게 올린다 (담당: C)
 // - 옷은 오늘 입은 기록, 없으면 가장 최근 입은 기록을 쓴다 (useMockStore의 history. 홈의 '이 코디로 입을래요'가 남김)
-// - 사진은 [앨범에서 고르기]로 한 장만 붙인다. 안 붙이면 첫 번째 옷 사진이 글 사진이 된다 (예전 코디 올리기와 같음)
+// - 사진은 [앨범에서 고르기]로 한 장 꼭 붙인다. 사진과 한 줄이 다 있어야 [올리기]가 켜진다
+//   (12/2: 처음에는 사진을 고르지 않으면 첫 번째 옷 사진을 썼는데, 커뮤니티 테이블 초안 ootd_posts가 사진·본문을 필수로 해서 맞춤)
 // - 올리면 커뮤니티 '오늘의 친구들' 맨 앞과 MY의 '내 OOTD'에 내 글로 보인다. 글은 늘 친구에게만 보여 공개 범위를 고르지 않는다
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -35,10 +36,9 @@ export default function CommunityOotd() {
   const pick = (f?: File) => { if (!f) return; if (photo) URL.revokeObjectURL(photo); setPhoto(URL.createObjectURL(f)) }
   const post = () => {
     const text = line.trim(); if (!text || !worn.length) return
-    const cover = photo || worn.find((it) => it.img)?.img
-    if (!cover) return toast('사진이 있는 옷이 없어요. 사진을 붙여 주세요')
+    if (!photo) return // 버튼이 꺼져 있어 오지 않지만, 사진 없는 글은 올리지 않는다
     posted.current = true
-    createPost({ mine: true, user: handle, img: cover, pos: '50% 40%', min: 0, ago: '방금', likes: 0, cmts: 0,
+    createPost({ mine: true, user: handle, img: photo, pos: '50% 40%', min: 0, ago: '방금', likes: 0, cmts: 0,
       t: text.slice(0, 26), body: text, wear: worn.map((it) => [it.name, hexOf(it), it.id, 'same']), cmList: [] })
     nav('/community', { replace: true }); toast('친구들에게 올렸어요')
   }
@@ -47,7 +47,7 @@ export default function CommunityOotd() {
       <button className="backrow" onClick={() => nav(-1)}><Back />뒤로</button>
       <div className="head pt4">
         <h2 className="cm-title">오늘 코디를<br />한 줄로 남겨 볼까요</h2>
-        <p className="sub">사진은 한 장, 없어도 괜찮아요</p>
+        <p className="sub">착용 사진 한 장과 한 줄을 남겨 주세요</p>
       </div>
       <div className="pad">
         {!worn.length ? (
@@ -71,7 +71,7 @@ export default function CommunityOotd() {
             <div className="cm-worn">{worn.map((it) => <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>)}</div>
             <label className="field2 mt16"><span>한 줄 설명</span>
               <input maxLength={LINE_MAX} value={line} onChange={(e) => setLine(e.target.value)} placeholder="예: 출근길 바람 막으려고 코트 꺼냄" /></label>
-            <div className="row2 cm-dock"><button className="btn solid" disabled={!line.trim()} onClick={post}>올리기</button></div>
+            <div className="row2 cm-dock"><button className="btn solid" disabled={!photo || !line.trim()} onClick={post}>올리기</button></div>
           </>
         )}
       </div>

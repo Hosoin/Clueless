@@ -54,9 +54,8 @@ type MockData = {
   friends: Friend[]
   friendIn: FriendReq[]
   friendOut: FriendReq[]
-  /** 친구에게 보여 줄 내 옷 id, 새로 등록한 옷도 보여 줄지 (커뮤니티 '친구에게 보여 줄 옷' 화면) */
+  /** 친구에게 보여 줄 내 옷 id (커뮤니티 '친구에게 보여 줄 옷' 화면, 서버 closet_items.share_yn에 해당. 새 옷은 비공개로 시작) */
   shared: Set<number>
-  autoShare: boolean
   /** 코디 부탁 (내가 올린 것과 친구가 나에게 보낸 것) */
   asks: Ask[]
   /** 새로 만드는 코디 부탁의 id */
@@ -72,7 +71,7 @@ function initial(): MockData {
     liked: new Set(),
     sid: 9, pid: 200,
     friends: seedFriends(), friendIn: seedFriendIn(), friendOut: seedFriendOut(),
-    shared: new Set(SEED_SHARED), autoShare: false, asks: seedAsks(), aid: 100,
+    shared: new Set(SEED_SHARED), asks: seedAsks(), aid: 100,
   }
 }
 
@@ -111,7 +110,6 @@ type MockActions = {
   cancelFriendReq: (user: string) => void
   /** 이 옷을 친구에게 보여 줄지 바꾼다. ids를 여러 개 주면 on 값으로 한꺼번에 맞춘다 ('모두 선택'·'모두 해제') */
   setShared: (ids: number[], on: boolean) => void
-  setAutoShare: (on: boolean) => void
   /** 코디 부탁을 올린다 (id는 여기서 정한다) */
   createAsk: (ask: Omit<Ask, 'id'>) => void
   /** 친구 부탁에 내 조합을 보낸다. 이미 보냈으면 보내지 않는다 */
@@ -206,14 +204,13 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     ids.forEach((id) => { if (on) shared.add(id); else shared.delete(id) })
     return { shared }
   }),
-  setAutoShare: (autoShare) => set({ autoShare }),
   createAsk: (ask) => set((s) => ({ aid: s.aid + 1, asks: [{ ...ask, id: s.aid + 1 }, ...s.asks] })),
   proposeAsk: (id, prop) => set((s) => ({
     asks: s.asks.map((a) => (a.id === id && !a.props.some((p) => p.mine) ? { ...a, props: [...a.props, prop] } : a)),
   })),
   chooseProposal: (id, index) => set((s) => ({ asks: s.asks.map((a) => (a.id === id ? { ...a, chosen: index } : a)) })),
 
-  addItems: (items) => set((s) => ({ items: [...items, ...s.items], shared: s.autoShare ? new Set([...s.shared, ...items.map((it) => it.id)]) : s.shared })),
+  addItems: (items) => set((s) => ({ items: [...items, ...s.items] })),
   setItemExcluded: (id, on) => set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, ex: on } : it)) })),
   setItemMemo: (id, value) => set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, memo: value.trim() || null } : it)) })),
   setItemName: (id, value) => {

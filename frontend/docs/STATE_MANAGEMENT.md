@@ -87,7 +87,7 @@ src/rules.ts: 상태가 없는 규칙·계산 (조사, 날짜 문구, 홈 줄 �
 | `useSessionStore` (`session.ts`) | 로그인 여부, 첫 설정 진행(`ob`), 내 프로필(`me`), 추천 취향(`pref`), 내 지역·격자(`region`, `grid`) |
 | `useHomeStore` (`home.ts`) | 홈에서 고른 옷·겹옷 줄·보기, 고른 스타일, 받은 서버 추천(`srvRec`), 옷 고르기 창 정렬, 트렌드 |
 | `useUploadStore` (`upload.ts`) | 옷 등록의 사진 묶음과 진행 (분석 중·저장 중·색 뽑는 중) |
-| `useMockStore` (`mock.ts`) | **API가 아직 없는 가짜 데이터**: 홈 코디 줄의 옷과 추천 코디, 입은 기록, 커뮤니티 글·좋아요, 친구·친구 요청(`friends`·`friendIn`·`friendOut`), 친구에게 보여 줄 옷(`shared`·`autoShare`), 코디 부탁(`asks`) |
+| `useMockStore` (`mock.ts`) | **API가 아직 없는 가짜 데이터**: 홈 코디 줄의 옷과 추천 코디, 입은 기록, 커뮤니티 글·좋아요, 친구·친구 요청(`friends`·`friendIn`·`friendOut`), 친구에게 보여 줄 옷(`shared`), 코디 부탁(`asks`) |
 
 - 저장소마다 `reset()`이 있고, 로그아웃할 때 `actions.ts`의 `clearMe`가 모두 부릅니다.
 - 개발 서버(`npm run dev`)에서는 `devtools` 미들웨어가 켜져서, 브라우저의 Redux DevTools 확장에서 저장소별로 무엇이 언제 바뀌었는지 볼 수 있습니다.

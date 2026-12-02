@@ -1,7 +1,8 @@
 // 친구에게 보여 줄 옷: 내 옷 중 친구가 볼 수 있는 옷을 고른다 (담당: C)
 // - 들어오는 곳: 커뮤니티 첫 화면 위쪽의 옷걸이 버튼
 // - 친구가 돼도 옷장 전체가 자동으로 보이지 않는다. 여기서 고른 옷만 친구 프로필의 '옷장'에 보인다 (커뮤니티 목업 결정)
-// - 누르는 즉시 저장한다 (useMockStore의 shared). '새로 등록한 옷도 보여 주기'를 켜면 옷 등록으로 넣은 옷이 바로 공개된다(addItems)
+// - 누르는 즉시 저장한다 (useMockStore의 shared, 서버 closet_items.share_yn에 해당). 새로 등록한 옷은 늘 비공개로 시작한다
+//   ('새로 등록한 옷도 보여 주기' 스위치는 테이블 초안에 저장할 칸이 없어 12/2에 뺐다)
 // - 내 옷은 홈 코디 줄과 같은 가짜 옷(useMockStore의 items)이다. 커뮤니티 API가 생기면 서버 옷장으로 바꾼다
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -13,8 +14,8 @@ import { useMockStore } from '../stores/mock'
 /** 친구에게 보여 줄 옷 화면 */
 export default function CommunityShare() {
   const nav = useNavigate()
-  const { items, shared, autoShare, setShared, setAutoShare } = useMockStore(useShallow((s) => ({
-    items: s.items, shared: s.shared, autoShare: s.autoShare, setShared: s.setShared, setAutoShare: s.setAutoShare,
+  const { items, shared, setShared } = useMockStore(useShallow((s) => ({
+    items: s.items, shared: s.shared, setShared: s.setShared,
   })))
   // 종류 거르기('전체' 또는 종류 이름). 이 화면에서만 써서 useState에 둔다
   const [cat, setCat] = useState('전체')
@@ -43,10 +44,6 @@ export default function CommunityShare() {
               </button>
             )
           })}
-        </div>
-        <div className="setrow mt16">
-          <div><p>새로 등록한 옷도 보여 주기</p><p className="sub2">끄면 새 옷은 보여 주지 않아요</p></div>
-          <button className="sw2" role="switch" aria-checked={autoShare} aria-label="새로 등록한 옷도 보여 주기" onClick={() => setAutoShare(!autoShare)} />
         </div>
       </div>
     </section>
