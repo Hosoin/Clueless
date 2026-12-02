@@ -37,7 +37,7 @@ npm run lint     # oxlint로 코드 검사
 | `src/assets/` | 옷 사진, 커뮤니티 사진 |
 | `public/avatar.js` | 아바타 그리기 (`window.renderAvatar`) |
 | `capacitor.config.ts` | Capacitor 앱 설정 |
-| `vite.config.ts` | Vite 설정 (Capacitor용으로 `base: './'`, 개발 서버의 `/api` → 백엔드 프록시) |
+| `vite.config.ts` | Vite 설정 (Capacitor용으로 `base: './'`, 개발 서버의 `/api` → 백엔드 프록시, `/api/outfits`만 추천 서비스로) |
 
 ### 폴더 트리와 파일별 역할
 
@@ -356,18 +356,19 @@ curl -I http://localhost
 | 파일 | 역할 |
 | --- | --- |
 | `Dockerfile` | 1단계 `node:22-alpine`에서 `npm ci`·`npm run build`, 2단계 `nginx:1.27-alpine`이 `dist/`를 서빙 |
-| `nginx/default.conf.template` | 정적 파일 서빙과 캐시 헤더, `/api` → `closet-service` 전달. 컨테이너가 시작할 때 환경 변수가 채워짐 |
+| `nginx/default.conf.template` | 정적 파일 서빙과 캐시 헤더, `/api/outfits` → `recommendation-service`, 그 밖의 `/api` → `closet-service` 전달. 컨테이너가 시작할 때 환경 변수가 채워짐 |
 | `.dockerignore` | `node_modules`, `dist`, `.env*`를 이미지에서 뺌 (`.env.local`이 이미지에 들어가지 않게) |
 
 ```bash
 # 저장소 루트에서
 docker build -t clueless-frontend ./frontend
-docker run --rm -p 5173:80 -e API_UPSTREAM=http://host.docker.internal:8081 clueless-frontend
+docker run --rm -p 5173:80 -e API_UPSTREAM=http://host.docker.internal:8081 -e RECOMMENDATION_UPSTREAM=http://host.docker.internal:8082 clueless-frontend
 # http://localhost:5173
 ```
 
 - **`/api`는 nginx가 백엔드로 전달합니다.** 개발 서버의 프록시(`vite.config.ts`)와 같은 방식이라, 브라우저에게는 같은 출처로 보여서 CORS 설정 없이도 로그인 쿠키가 같이 갑니다. 그래서 `VITE_CLOSET_API_URL`은 비워 둔 채로 빌드합니다.
 - **`API_UPSTREAM`**: `/api`를 넘길 `closet-service` 주소입니다. 실행할 때 `-e`로 바꿀 수 있습니다. 기본값 `http://closet-service:8081`은 VM에서 프론트를 백엔드 네트워크에 넣었을 때 쓰는 백엔드 서비스 이름입니다([VM 구성](#vm-구성-백엔드-네트워크에-붙이기)). 내 PC에서 켠 백엔드는 `http://host.docker.internal:8081`입니다. **끝에 `/`나 경로를 붙이지 않습니다.** 붙이면 모든 `/api` 요청이 백엔드의 `/`로 가서 로그인이 안 된 것처럼 보입니다. 백엔드가 꺼져 있어도 nginx는 뜨고, 그동안 `/api` 요청만 502가 됩니다.
+- **`RECOMMENDATION_UPSTREAM`**: 코디 추천·선택(`/api/outfits/...`)을 넘길 `recommendation-service` 주소입니다. 추천만 다른 서비스가 받아서 `API_UPSTREAM`과 따로 둡니다. 기본값은 `http://recommendation-service:8082`(VM의 백엔드 서비스 이름)이고, 내 PC에서 켠 추천 서비스는 `http://host.docker.internal:8082`입니다. 끝에 `/`를 붙이지 않는 규칙과, 추천 서비스가 꺼져 있으면 추천 요청만 502가 되는 것도 `API_UPSTREAM`과 같습니다. 개발 서버에서는 `.env.local`의 `RECOMMENDATION_PROXY_TARGET`이 같은 일을 합니다.
 - **포트를 5173으로 여는 이유**: 백엔드가 Google 로그인에 성공하면 돌려보내는 주소의 기본값이 `http://localhost:5173/#`입니다. 다른 포트로 열면 로그인 뒤 개발 서버 주소로 돌아갑니다. 이 주소는 백엔드 환경 변수 `FRONTEND_LOGIN_SUCCESS_URL`로 바꿀 수 있습니다(`application.yml`의 `closet.security.google.success-url`, [`backend/README.md`](../backend/README.md)). 같은 포트를 쓰므로 `npm run dev`와 동시에 켤 수 없습니다.
 - **백엔드가 돌려보내는 주소에는 `#`이 있어야 합니다.** 앱은 `HashRouter`라서 화면 주소가 `/#/...`이고, nginx는 늘 `/`만 받습니다. `#` 없이 `/home` 같은 주소로 오면 nginx에 그런 파일이 없어 404가 됩니다. (개발 서버는 없는 경로에도 `index.html`을 줘서 이 문제가 보이지 않습니다) 백엔드의 기본값(`http://localhost:5173/#`)은 `#`이 들어 있어 그대로 쓰면 됩니다. `FRONTEND_LOGIN_SUCCESS_URL`로 다른 주소를 넣을 때도 `#`을 꼭 넣습니다. 첫 설정으로 보낼지 홈으로 보낼지는 앱이 `/me`의 스타일로 정하므로(위 [로그인](#로그인-백엔드-연결)) 돌려보내는 주소는 `#`까지만 있으면 됩니다.
 - **`VITE_` 값은 빌드할 때 고정됩니다.** 실행할 때 `-e`로 넘겨도 바뀌지 않고, 바꾸려면 `--build-arg`로 다시 빌드합니다. 빌드 결과를 열면 누구나 볼 수 있으므로 비밀값을 넣지 않습니다.
@@ -378,15 +379,17 @@ docker run --rm -p 5173:80 -e API_UPSTREAM=http://host.docker.internal:8081 clue
 프론트와 백엔드는 같은 Azure VM(Ubuntu)에 컨테이너로 떠 있습니다. 백엔드는 BE가 따로 띄운 compose 프로젝트(`clueless-closet-dev`)이고, 그 안의 Caddy가 도메인(`https://api-closet-service.p-e.kr`, 443)을 받습니다. 백엔드 8081은 VM 밖으로 열려 있지 않습니다.
 
 - 컨테이너는 같은 Docker 네트워크에 있을 때만 서로를 이름으로 찾습니다. 그래서 프론트 컨테이너를 **백엔드 compose 네트워크(`clueless-closet-dev_default`)에 넣어** 띄웁니다.
-- 그러면 BE의 Caddy가 화면을 `clueless-frontend:80`으로, 프론트 nginx가 `/api`를 `closet-service:8081`로 찾을 수 있습니다.
+- 그러면 BE의 Caddy가 화면을 `clueless-frontend:80`으로, 프론트 nginx가 `/api`를 `closet-service:8081`로, `/api/outfits`를 `recommendation-service:8082`로 찾을 수 있습니다.
 - 예전에 계획한 공용 네트워크 `clueless`에는 백엔드가 들어오지 않아 쓰지 않습니다.
 
 ```
 인터넷 ──▶ https://api-closet-service.p-e.kr (Caddy 443, BE 담당)
+              ├─ /api/outfits/* ────────────────────────────▶ recommendation-service:8082 (코디 추천)
               ├─ /api/*, /oauth2/*, /login/oauth2/*, /test ──▶ closet-service:8081 (백엔드)
               └─ 그 밖의 주소 ──────────────────────────────▶ clueless-frontend:80 (화면)
-인터넷 ──▶ http://20.41.112.42 (VM:80) ──▶ clueless-frontend ── /api ──▶ closet-service:8081
-                                            (로그인 없이 둘러보기용)
+인터넷 ──▶ http://20.41.112.42 (VM:80) ──▶ clueless-frontend ─┬─ /api/outfits ──▶ recommendation-service:8082
+                                            (로그인 없이     └─ /api ─────────▶ closet-service:8081
+                                             둘러보기용)
               [Docker 네트워크 clueless-closet-dev_default]
 ```
 
@@ -409,7 +412,7 @@ Google 로그인 세션 쿠키는 `https://api-closet-service.p-e.kr`에만 생�
 | 누가 | 할 일 |
 | --- | --- |
 | 프론트 | ③ 빌드 때 `--build-arg VITE_CLOSET_LOGIN_URL=https://api-closet-service.p-e.kr`, ⑤에서 `--network <BE 네트워크>`로 실행. 코드 변경은 없음 (API 주소 `VITE_CLOSET_API_URL`은 비워 두어 같은 주소의 `/api`로 부름) |
-| BE | Caddy가 위 경로대로 나눠 보내게 설정, 백엔드 Docker 네트워크 이름 알려 주기, `FRONTEND_LOGIN_SUCCESS_URL=https://api-closet-service.p-e.kr/#`로 바꾸고 재시작 |
+| BE | Caddy가 위 경로대로 나눠 보내게 설정(`/api/outfits/*`를 일반 `/api/*`보다 먼저 `recommendation-service:8082`로), 백엔드 Docker 네트워크 이름 알려 주기, `FRONTEND_LOGIN_SUCCESS_URL=https://api-closet-service.p-e.kr/#`로 바꾸고 재시작 |
 
 - 로그인 쿠키가 BE 주소에만 생기므로, 다른 주소의 화면에서 BE를 직접 부르는 방식(CORS·쿠키 설정 변경)은 쓰지 않습니다. 브라우저가 다른 사이트 쿠키를 막는 경우가 많아 믿기 어렵습니다.
 
