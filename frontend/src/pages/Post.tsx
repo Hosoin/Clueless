@@ -113,10 +113,11 @@ export default function Post() {
           <button className="link danger" style={{ marginTop: 10 }} onClick={() => !needLogin('로그인하면 글을 삭제할 수 있어요') && openModal(() => (
             <>
               <h3>이 글을 삭제할까요?</h3><p className="sub">삭제하면 되돌릴 수 없어요</p>
-              <div className="col mt18">
+              {/* [취소]·[삭제]를 한 줄에 나란히 (12/2: 위아래로 쌓여 있던 것을 바꿈) */}
+              <div className="row2 mt18">
+                <button className="btn" onClick={closeAll}>취소</button>
                 {/* 창 안의 버튼이라 nav()가 아니라 go(): 창을 열 때 쌓은 방문 기록 칸을 MY로 바꿔 끼워, MY에서 뒤로가기가 꼬이지 않게 (코드 리뷰 17번) */}
                 <button className="btn solid" onClick={() => { deleteMyPost(p.id); closeAll(); go('/my'); toast('글을 삭제했어요') }}>삭제</button>
-                <button className="btn" onClick={closeAll}>취소</button>
               </div>
             </>
           ))}>이 글 삭제</button>
