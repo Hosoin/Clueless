@@ -550,3 +550,9 @@ nav button:nth-child(3)::after{display:none}
 /* 위쪽 날씨 칸의 '위치 켜기'(지역을 모를 때, Layout.tsx): 날씨 글자와 같은 크기에 밑줄을 넣어 눌러 볼 수 있다는 걸 알린다.
    글자는 작아도 누르는 자리는 위아래로 넓힌다 (폰에서 누르기 쉽게) */
 .top .wloc{border:none;background:none;margin:-10px 0;padding:10px 0;font:inherit;font-size:10px;letter-spacing:.18em;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer;white-space:nowrap}
+/* 홈 처음 안내 (12/2): 오늘 받은 추천이 없을 때 추천 카드 자리에 안내 문구와 [코디 추천받기]를 가운데 정렬로 */
+.lookcard.recguide{align-items:center;text-align:center;padding:36px 20px 22px;gap:8px}
+.recguide .rg-title{margin:0;font-size:18px;font-weight:600;color:var(--ink);word-break:keep-all}
+.recguide .sub{margin:0 0 12px;word-break:keep-all}
+/* 돌아가는 줄의 사진이 빈 칸(사진 없는 옷)이어도 폭이 흔들리지 않게 사진 칸 배경을 깐다 */
+.lookcard.spinning .pc .ph{background:var(--ph)}
