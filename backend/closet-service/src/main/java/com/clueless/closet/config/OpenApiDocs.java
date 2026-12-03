@@ -192,20 +192,33 @@ public class OpenApiDocs {
                                     {"outfits":[{"savedOutfitId":"15","savedAt":"2026-12-01T21:10:00+09:00",
                                      "items":[{"id":"42","name":"블랙 니트","category":"상의","previewUrl":"/api/closet/preview?id=42"}]}]}"""),
                             plain("401", "로그인 안 됨"), plain("503", "DB 오류")));
-            doc(api, "/api/saved-outfits", PathItem.HttpMethod.POST, "그날 코디를 저장", """
-                    `calendarDate`(`YYYY-MM-DD`)의 캘린더 코디를 복사해 저장한다 (다른 칸은 400).""", true)
-                    .requestBody(json("""
-                            {"calendarDate":"2026-12-01"}"""))
+            doc(api, "/api/saved-outfits", PathItem.HttpMethod.POST, "캘린더 또는 추천 코디 저장", """
+                    본문은 둘 중 **하나만**: `calendarDate`(`YYYY-MM-DD`)는 캘린더 코디를 복사한다.
+                    `requestId`(UUID)는 한국 시간 기준 오늘 받은 내 추천에서 목업·숨기거나 삭제한 옷을 제외하고 내 옷만 저장한다.
+                    추천 선택 여부와 캘린더는 바꾸지 않는다. 실제로 저장할 옷 ID 전체가 내 기존 저장 코디와 순서 무관하게 같으면 409 (일부만 같으면 저장 가능).""", true)
+                    .requestBody(new RequestBody().required(true).content(new Content().addMediaType("application/json",
+                            new MediaType().schema(new ObjectSchema()
+                                    .addOneOfItem(new ObjectSchema().addProperty("calendarDate", new StringSchema().format("date"))
+                                            .addRequiredItem("calendarDate").additionalProperties(false))
+                                    .addOneOfItem(new ObjectSchema().addProperty("requestId", new StringSchema().format("uuid"))
+                                            .addRequiredItem("requestId").additionalProperties(false)))
+                                    .examples(named("캘린더 코디", """
+                                            {"calendarDate":"2026-12-01"}""", "오늘 추천 코디", """
+                                            {"requestId":"123e4567-e89b-42d3-a456-426614174000"}""")))))
                     .responses(responses(new ApiResponse().description("201 저장됨").content(new Content().addMediaType("application/json",
-                                    new MediaType().schema(new ObjectSchema()).example(parse("{\"savedOutfitId\":\"16\"}")))),
-                            plain("400", "형식 오류"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
-                            plain("404", "그날 코디 없음"), plain("409", "쓸 수 없는 옷이 섞임"), plain("503", "DB 오류")));
+                                    new MediaType().schema(new ObjectSchema().addProperty("savedOutfitId", new StringSchema())
+                                            .addRequiredItem("savedOutfitId")).example(parse("{\"savedOutfitId\":\"16\"}")))),
+                            plain("400", "누락·형식 오류·두 칸을 같이 보냄"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
+                            plain("404", "그날 코디 없음 또는 없거나 남의 추천"),
+                            plain("409", "동일한 구성의 내 저장 코디가 있거나 캘린더에 쓸 수 없는 옷이 섞였거나 오늘 추천이 아니거나 저장할 내 옷이 없음"),
+                            plain("413", "본문 64 KiB 초과"), plain("503", "DB 오류")));
             doc(api, "/api/saved-outfits/{id}", PathItem.HttpMethod.PUT, "저장 코디 옷 바꾸기", """
-                    `closetItemIds`(내 옷 id 목록, 중복 없이 1개 이상)로 통째로 바꾼다 (다른 칸은 400).""", true)
+                    `closetItemIds`(내 옷 id 목록, 중복 없이 1개 이상)로 통째로 바꾼다 (다른 칸은 400).
+                    옷 ID 전체가 지금과 순서 무관하게 같으면 변경 없이 204. 구성을 바꿨을 때 다른 내 저장 코디와 같아지면 409.""", true)
                     .requestBody(json("""
                             {"closetItemIds":["42","77"]}"""))
-                    .responses(responses(plain("204", "바뀜"), plain("400", "형식 오류"), plain("401", "로그인 안 됨"),
-                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 남의 저장 코디·옷"), plain("409", "쓸 수 없는 옷이 섞임"),
+                    .responses(responses(plain("204", "바뀌었거나 구성 변경 없음"), plain("400", "형식 오류"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 남의 저장 코디·옷"), plain("409", "동일한 구성의 다른 내 저장 코디가 있음"),
                             plain("503", "DB 오류")));
             doc(api, "/api/saved-outfits/{id}", PathItem.HttpMethod.DELETE, "저장 코디 삭제", "옷장·캘린더 기록은 그대로.", true)
                     .responses(responses(plain("204", "지워짐"), plain("400", "잘못된 id"), plain("401", "로그인 안 됨"),

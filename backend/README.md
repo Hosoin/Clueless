@@ -143,7 +143,7 @@ curl -i http://localhost:8082/test
 - [의류 전용 빈 설정 템플릿](closet-service/.env.example)의 항목을 환경변수 또는 `bootRun`이 읽는 Git 제외 `backend/.env`에 설정합니다. 배포 JAR은 `.env`를 자동으로 읽지 않습니다. `ML_API_URL`은 `/v1/garments/analyze`를 제외한 기본 주소이며 기본적으로 HTTPS와 루프백 HTTP만 허용합니다. `ML_API_KEY`는 서버 간 인증 키입니다. Blob 연결 문자열·키·서명 URL은 로그, 이슈, 커밋에 남기지 마세요.
 - **격리된 개발 환경에서만** 옷장 서비스의 실행 환경에 `SPRING_PROFILES_ACTIVE=dev`, `ML_API_URL=http://172.16.0.4:8000`(경로·끝 슬래시 없이 정확히 이 주소), `ML_API_KEY`를 설정하면 지정된 ML 개발 서버에 HTTP로 요청합니다. `dev`가 유일한 활성 프로필이어야 하며 프로필 미설정, 운영 또는 다른 프로필과 함께 활성화한 경우 이 예외는 적용되지 않습니다. 이 HTTP 연결은 이미지와 API 키를 암호화하지 않습니다. 운영에서는 HTTPS를 사용하세요.
 - `AZURE_STORAGE_CONNECTION_STRING`은 Blob 조회와 분석 미리보기용 SAS 발급에 사용합니다. SAS 발급에는 계정 키 인증이 필요합니다. `BLOB_DRAFTS_CONTAINER`는 ML이 쓰는 `closet-drafts` 컨테이너와 일치해야 하고, `BLOB_CONTAINER_NAME`은 기존 등록 의류 이미지의 컨테이너 설정입니다. 분석과 ML 크롭 프리뷰에는 후자 설정이 필요하지 않습니다.
-- 새 DB에는 [`db/closet/schema.sql`](db/closet/schema.sql)을 적용합니다. 기존 DB에는 [`001` → … → `009` 마이그레이션](db/closet/migrations)을 배포 전에 수동으로 한 번씩 적용합니다. 기존 등록 행은 `CONFIRMED`/`Y`로 보존되고, `002`부터 모든 신규 INSERT는 `status`를 명시해야 합니다. Spring은 SQL을 자동 적용하지 않습니다.
+- fresh DB에는 최신 [`db/closet/schema.sql`](db/closet/schema.sql)만 적용합니다. 기존 DB는 [`010`까지의 마이그레이션](db/closet/migrations) 적용을 확인한 뒤 로컬 DB에 [`011_outfit_recs_history_details.sql`](db/closet/migrations/011_outfit_recs_history_details.sql)을 수동으로 한 번 적용합니다. 이미 적용한 migration을 재실행하거나 fresh schema에 migration을 중복 적용하지 않습니다. 기존 등록 행은 `CONFIRMED`/`Y`로 보존되고, `002`부터 모든 신규 INSERT는 `status`를 명시해야 합니다. Spring은 SQL을 자동 적용하지 않습니다.
 - **배포 전 확인:** 비재촬영 응답에는 ML이 업로드한 `crop_blob` 키가 필요합니다(`closet-drafts/<UUID>.webp`). 현재 `main`의 base64 PNG만 반환하는 ML로는 비재촬영 분석이 `502`로 끝납니다. confirm은 ML 임시 크롭(`closet-drafts`, 1일 뒤 삭제)을 `BLOB_CONTAINER_NAME`의 `items/{user}/{item}.webp`로 복사하고 `image_blob`을 그 경로로 바꿉니다. 복사에 실패하면 `503`이고 확정도 되돌립니다(임시 크롭이 이미 지워졌으면 사진 없이 확정). 그래서 confirm에는 `BLOB_CONTAINER_NAME`이 필요합니다.
 
 ## AI 정리 사진 (확정 뒤 비동기)
@@ -157,6 +157,7 @@ curl -i http://localhost:8082/test
 - 신규 설치는 최신 [`schema.sql`](db/closet/schema.sql)을 사용합니다. 기존 DB는 007 적용 상태를 확인한 뒤에만 [`008_saved_outfit_id.sql`](db/closet/migrations/008_saved_outfit_id.sql)을 적용합니다. 008은 **empty-only**이며 저장 코디/구성 데이터가 있으면 중단합니다. 임의 삭제로 통과시키지 마세요.
 - `saved_outfits.id`는 내부 PK, 별도 자동 생성 UNIQUE bigint `outfit_id`는 외부 `savedOutfitId` 문자열입니다. `saved_outfit_items.saved_outfit_id`는 `outfit_id`를 참조하며 `source_request_id`는 제거됩니다. 목록은 `saved_at DESC, outfit_id DESC` 순입니다.
 - 신구 앱/DB는 호환되지 않습니다. 쓰기 중단 → 백업·카탈로그·적용 롤/앱 롤·시퀀스 권한 확인 → 008과 신규 앱 전환·검증 → 클라이언트 ID 캐시 무효화·목록 재조회 → 쓰기 재개 순서로 진행합니다. 이전 앱만 단독 롤백하지 마세요.
+- 저장 구성 중복 방지(미배포 로컬 계약): 같은 회원의 실제 저장되는 전체 `closet_item_id` 집합이 순서와 무관하게 같으면 POST는 `409`입니다. `calendarDate`·`requestId` 각각 및 교차 요청에 동일하게 적용하며 부분 교집합은 허용합니다. PUT은 다른 저장 코디와 전체 집합이 같으면 `409`, 자기 현재 구성 그대로는 `204`입니다. 기존 데이터 삭제·추가 SQL은 필요하지 않습니다. Postman에서는 첫 저장 `201`(이미 있으면 `409`), 재요청 `409`와 저장 행 수 유지를 확인합니다. [FE 확인 순서](docs/FE_API_HANDOFF.md#postman-확인-순서)를 참고하세요.
 - 상세 중단·복구 조건은 [DB 전환 절차](docs/OUTFIT_API.md#5-db-계약-및-반영-주의)를 따릅니다. 원격 DB 적용·배포 완료를 의미하지 않습니다.
 
 ## 의류 분석

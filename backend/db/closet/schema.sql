@@ -58,7 +58,8 @@ CREATE TABLE public.outfit_recs (
     recommended_at timestamptz NOT NULL DEFAULT now(),
     selected_yn char(1) NOT NULL DEFAULT 'N'
         CONSTRAINT outfit_recs_selected_yn_chk CHECK (selected_yn IN ('Y', 'N')),
-    mockups jsonb NOT NULL DEFAULT '[]'::jsonb  -- 코디에 섞인 기본 옷(목업) id (010)
+    mockups jsonb NOT NULL DEFAULT '[]'::jsonb,  -- 코디에 섞인 기본 옷(목업) id (010)
+    history_details jsonb  -- 아이템 순서·목업 표시 정보·추천 이유 (011)
 );
 
 CREATE TABLE public.outfit_recs_items (

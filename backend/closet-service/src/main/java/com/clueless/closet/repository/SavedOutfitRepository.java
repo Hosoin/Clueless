@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -57,6 +58,25 @@ public class SavedOutfitRepository {
                 .query((rs, row) -> new CalendarItem(rs.getLong("id"), rs.getBoolean("usable"))).list();
     }
 
+    public Optional<Boolean> lockRecommendationIsToday(long userId, UUID requestId) {
+        return jdbc.sql("""
+                SELECT (recommended_at AT TIME ZONE 'Asia/Seoul')::date =
+                       (clock_timestamp() AT TIME ZONE 'Asia/Seoul')::date
+                FROM public.outfit_recs WHERE user_id = ? AND request_id = ? FOR SHARE
+                """).params(userId, requestId).query(Boolean.class).optional();
+    }
+
+    public List<Long> lockSaveableRecommendationItems(long userId, UUID requestId) {
+        // shortcut: links have no positions; record item ordinals in both tables to preserve ML order.
+        return jdbc.sql("""
+                SELECT item.id FROM public.outfit_recs_items link
+                JOIN public.closet_items item ON item.id = link.closet_item_id
+                WHERE link.request_id = :requestId AND item.user_id = :userId AND item.id > 0
+                    AND item.status = 'CONFIRMED' AND item.disp_yn = 'Y'
+                ORDER BY item.id FOR SHARE OF link, item
+                """).param("requestId", requestId).param("userId", userId).query(Long.class).list();
+    }
+
     public List<Long> lockReplacementItems(long userId, long savedId, Long[] ids) {
         return jdbc.sql("""
                 SELECT item.id FROM public.closet_items item
@@ -70,6 +90,17 @@ public class SavedOutfitRepository {
                 ORDER BY item.id FOR SHARE OF item
                 """).param("userId", userId).param("savedId", savedId).param("ids", ids, Types.ARRAY)
                 .query(Long.class).list();
+    }
+
+    public List<Long> matchingOutfitIds(long userId, Long[] ids) {
+        return jdbc.sql("""
+                SELECT saved.outfit_id FROM public.saved_outfits saved
+                JOIN public.saved_outfit_items link ON link.saved_outfit_id = saved.outfit_id
+                WHERE saved.user_id = :userId
+                GROUP BY saved.outfit_id
+                HAVING count(*) = cardinality(CAST(:ids AS bigint[]))
+                    AND bool_and(link.closet_item_id = ANY(CAST(:ids AS bigint[])))
+                """).param("userId", userId).param("ids", ids, Types.ARRAY).query(Long.class).list();
     }
 
     public long insert(long userId, Long[] ids) {

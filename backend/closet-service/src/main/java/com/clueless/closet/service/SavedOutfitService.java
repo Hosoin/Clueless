@@ -1,6 +1,7 @@
 package com.clueless.closet.service;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 import com.clueless.closet.repository.CalendarRepository;
 import com.clueless.closet.repository.SavedOutfitRepository;
@@ -28,7 +29,22 @@ public class SavedOutfitService {
         if (items.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        return outfits.insert(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new));
+        return insertUnique(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new));
+    }
+
+    @Transactional
+    public long copyFromRecommendation(long userId, UUID requestId) {
+        lockUser(userId);
+        boolean today = outfits.lockRecommendationIsToday(userId, requestId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!today) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        var items = outfits.lockSaveableRecommendationItems(userId, requestId);
+        if (items.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        return insertUnique(userId, items.toArray(Long[]::new));
     }
 
     @Transactional
@@ -36,6 +52,13 @@ public class SavedOutfitService {
         lockUser(userId);
         if (!calendar.lockSavedOutfit(userId, savedId) || outfits.lockReplacementItems(userId, savedId, ids).size() != ids.length) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var matches = outfits.matchingOutfitIds(userId, ids);
+        if (matches.contains(savedId)) {
+            return;
+        }
+        if (!matches.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         outfits.replaceItems(savedId, ids);
     }
@@ -48,7 +71,15 @@ public class SavedOutfitService {
         }
     }
 
+    private long insertUnique(long userId, Long[] ids) {
+        if (!outfits.matchingOutfitIds(userId, ids).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        return outfits.insert(userId, ids);
+    }
+
     private void lockUser(long userId) {
+        // Serialize composition checks and writes for this member.
         if (!calendar.lockUser(userId)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }

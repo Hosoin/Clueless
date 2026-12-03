@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import com.clueless.closet.repository.SavedOutfitRepository;
@@ -43,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class SavedOutfitController {
 
     private static final Pattern DATE = Pattern.compile("(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}");
+    private static final Pattern REQUEST_ID = Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
     private static final Pattern ID = Pattern.compile("[1-9][0-9]{0,18}");
     private static final int MAX_JSON_BYTES = 64 * 1024;
 
@@ -87,11 +89,17 @@ public class SavedOutfitController {
             return result(HttpStatus.UNAUTHORIZED).build();
         }
         try {
-            var date = readField(request, "calendarDate");
-            if (!date.isString() || !DATE.matcher(date.stringValue()).matches()) {
+            var input = readSingleFieldObject(request);
+            var date = input.path("calendarDate");
+            var requestId = input.path("requestId");
+            long id;
+            if (date.isString() && DATE.matcher(date.stringValue()).matches()) {
+                id = writes.copyFromCalendar(principal.userId(), LocalDate.parse(date.stringValue()));
+            } else if (requestId.isString() && REQUEST_ID.matcher(requestId.stringValue()).matches()) {
+                id = writes.copyFromRecommendation(principal.userId(), UUID.fromString(requestId.stringValue()));
+            } else {
                 return result(HttpStatus.BAD_REQUEST).build();
             }
-            long id = writes.copyFromCalendar(principal.userId(), LocalDate.parse(date.stringValue()));
             return result(HttpStatus.CREATED).body(new CreatedOutfit(Long.toString(id)));
         } catch (DateTimeParseException | JacksonException | IOException ex) {
             return result(HttpStatus.BAD_REQUEST).build();
@@ -110,7 +118,7 @@ public class SavedOutfitController {
         }
         try {
             long id = positiveId(value);
-            var items = readField(request, "closetItemIds");
+            var items = readSingleFieldObject(request).path("closetItemIds");
             if (!items.isArray() || items.isEmpty()) {
                 return result(HttpStatus.BAD_REQUEST).build();
             }
@@ -151,16 +159,16 @@ public class SavedOutfitController {
         }
     }
 
-    private JsonNode readField(HttpServletRequest request, String field) throws IOException {
+    private JsonNode readSingleFieldObject(HttpServletRequest request) throws IOException {
         var body = request.getInputStream().readNBytes(MAX_JSON_BYTES + 1);
         if (body.length > MAX_JSON_BYTES) {
             throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
         }
         var input = json.readTree(body);
-        if (input == null || !input.isObject() || input.size() != 1 || !input.has(field)) {
+        if (input == null || !input.isObject() || input.size() != 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        return input.get(field);
+        return input;
     }
 
     private static long positiveId(String value) {
