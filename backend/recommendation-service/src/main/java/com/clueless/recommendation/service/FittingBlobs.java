@@ -4,7 +4,9 @@ import java.io.ByteArrayOutputStream;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 import com.azure.core.http.policy.HttpLogDetailLevel;
@@ -23,6 +25,8 @@ import com.azure.storage.blob.sas.BlobSasPermission;
 import com.azure.storage.blob.sas.BlobServiceSasSignatureValues;
 import com.azure.storage.common.sas.SasProtocol;
 import org.springframework.beans.factory.annotation.Value;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
 import static org.springframework.util.StringUtils.hasText;
@@ -40,11 +44,18 @@ public class FittingBlobs {
     private static final Duration LINK_LIFETIME = Duration.ofMinutes(10); // ML이 바로 읽는다 (생성 15~20초)
     private static final Pattern DRAFT = Pattern.compile("closet-drafts/([0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\\.webp");
     private static final Pattern ITEM_KEY = Pattern.compile("(items/[0-9]+/|[0-9]+/items/)[A-Za-z0-9._/-]+");
+    public static final Pattern MOCK_ID = Pattern.compile("mock:(top|bottom|outer|dress|layer)/[a-z][a-z_]{0,40}_(white|black)");
+    private static final Pattern MOCKUP_KEY = Pattern.compile("mockups/v[0-9]{1,3}/(top|bottom|outer|dress|layer)/[a-z][a-z_]{0,40}_(white|black)\\.webp");
+    private static final String MANIFEST = "mockups/v1/manifest.json"; // ML ml/mockups.py와 같은 목록
+    private final Map<String, Mockup> mockups = new ConcurrentHashMap<>();
+    private final ObjectMapper mapper;
     private final BlobContainerClient items;
     private final BlobContainerClient drafts;
 
     public FittingBlobs(@Value("${AZURE_STORAGE_CONNECTION_STRING:}") String connection,
-            @Value("${BLOB_CONTAINER_NAME:}") String itemContainer, @Value("${BLOB_DRAFTS_CONTAINER:}") String draftContainer) {
+            @Value("${BLOB_CONTAINER_NAME:}") String itemContainer, @Value("${BLOB_DRAFTS_CONTAINER:}") String draftContainer,
+            ObjectMapper mapper) {
+        this.mapper = mapper;
         var client = hasText(connection) ? new BlobServiceClientBuilder().connectionString(connection)
                 .httpLogOptions(new HttpLogOptions().setLogLevel(HttpLogDetailLevel.NONE)).buildClient() : null;
         this.items = client != null && hasText(itemContainer) ? client.getBlobContainerClient(itemContainer) : null;
@@ -66,7 +77,7 @@ public class FittingBlobs {
         if (draft.matches()) {
             container = drafts;
             name = draft.group(1) + ".webp";
-        } else if (ITEM_KEY.matcher(key).matches() && !key.contains("..")) {
+        } else if ((ITEM_KEY.matcher(key).matches() || MOCKUP_KEY.matcher(key).matches()) && !key.contains("..")) {
             container = items;
             name = key;
         } else {
@@ -109,6 +120,28 @@ public class FittingBlobs {
         }
         return Optional.of(out.toByteArray());
     }
+
+    /** 기본 옷(목업) 정보. 처음 찾을 때 manifest.json을 한 번 읽어 둔다 (없거나 못 읽으면 빈 값). */
+    public Optional<Mockup> mockup(String id) {
+        if (id == null || !MOCK_ID.matcher(id).matches() || items == null) {
+            return Optional.empty();
+        }
+        if (mockups.isEmpty()) {
+            var out = new ByteArrayOutputStream();
+            items.getBlobClient(MANIFEST).downloadStreamWithResponse(out,
+                    new BlobDownloadStreamOptions().setRange(new BlobRange(0, 1024L * 1024)), TIMEOUT, Context.NONE);
+            for (JsonNode m : mapper.readTree(out.toByteArray()).path("items")) {
+                String key = m.path("key").asString("");
+                if (MOCK_ID.matcher(m.path("id").asString("")).matches() && MOCKUP_KEY.matcher(key).matches()) {
+                    mockups.put(m.path("id").asString(), new Mockup(m.path("id").asString(), key, m.path("category").asString(null),
+                            m.path("subcategory").asString(null), m.path("color").asString(null), m.path("sleeve").asString(null)));
+                }
+            }
+        }
+        return Optional.ofNullable(mockups.get(id));
+    }
+
+    public record Mockup(String id, String key, String category, String subcategory, String color, String sleeve) { }
 
     static boolean isWebp(byte[] b) {
         return b != null && b.length > 16 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'

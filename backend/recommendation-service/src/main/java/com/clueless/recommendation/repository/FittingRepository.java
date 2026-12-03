@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** 가상 피팅 작업 (public.outfit_fittings, 마이그레이션 011). */
+/** 가상 피팅 작업 (public.outfit_fittings, 마이그레이션 011). items의 id는 문자열 (옷 id 숫자 또는 "mock:…"). */
 @Repository
 public class FittingRepository {
 
@@ -98,7 +98,7 @@ public class FittingRepository {
                       AND (j.status = 'PENDING' OR j.status = 'RUNNING' AND j.started_at < clock_timestamp() - make_interval(secs => :stale))
                       AND (j.created_at < clock_timestamp() - make_interval(secs => :wait) OR NOT EXISTS (
                             SELECT 1 FROM jsonb_array_elements(j.items) e
-                            JOIN public.closet_items c ON c.id = (e ->> 'id')::bigint
+                            JOIN public.closet_items c ON c.id = CASE WHEN e ->> 'id' ~ '^[0-9]{1,18}$' THEN (e ->> 'id')::bigint END
                             WHERE c.tidy_status IN ('PENDING', 'RUNNING')))
                     ORDER BY j.created_at LIMIT 1
                     FOR UPDATE OF j SKIP LOCKED)
@@ -151,7 +151,7 @@ public class FittingRepository {
     public boolean waitingForTidy(UUID jobId) {
         return jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM public.outfit_fittings j, jsonb_array_elements(j.items) e
-                               JOIN public.closet_items c ON c.id = (e ->> 'id')::bigint
+                               JOIN public.closet_items c ON c.id = CASE WHEN e ->> 'id' ~ '^[0-9]{1,18}$' THEN (e ->> 'id')::bigint END
                                WHERE j.job_id = ? AND c.tidy_status IN ('PENDING', 'RUNNING'))
                 """).param(jobId).query(Boolean.class).single();
     }

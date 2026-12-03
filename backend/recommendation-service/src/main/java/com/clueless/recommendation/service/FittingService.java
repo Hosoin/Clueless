@@ -43,9 +43,9 @@ public class FittingService {
         this.mapper = mapper;
     }
 
-    /** items: 옷 id → 칸(null 가능), 요청 순서대로. avatar: "female"·"male" 또는 null(프로필 성별). */
+    /** items: 옷 id(숫자 문자열 또는 "mock:…" 기본 옷) → 칸(null 가능), 요청 순서대로. avatar: "female"·"male" 또는 null(프로필 성별). */
     @Transactional
-    public Status request(long userId, LinkedHashMap<Long, String> items, String avatar) {
+    public Status request(long userId, LinkedHashMap<String, String> items, String avatar) {
         if (!blobs.enabled()) {
             throw new ResponseStatusException(SERVICE_UNAVAILABLE, "FITTING_UNAVAILABLE");
         }
@@ -56,24 +56,22 @@ public class FittingService {
         if (running.isPresent()) {
             return status(running.get());
         }
-        var rows = fittings.items(userId, List.copyOf(items.keySet()));
-        if (rows.size() != items.size()) {
+        var resolved = resolve(fittings, blobs, userId, items.keySet());
+        if (resolved == null) {
             throw new ResponseStatusException(NOT_FOUND, "ITEM_NOT_FOUND");
         }
-        if (rows.stream().anyMatch(row -> row.image() == null)) {
+        if (resolved.values().stream().anyMatch(item -> item.image() == null)) {
             throw new ResponseStatusException(UNPROCESSABLE_CONTENT, "NO_IMAGE");
         }
-        if (rows.stream().noneMatch(row -> "하의".equals(row.category()) || "원피스".equals(row.category()))) {
+        if (resolved.values().stream().noneMatch(item -> "하의".equals(item.category()) || "원피스".equals(item.category()))) {
             throw new ResponseStatusException(BAD_REQUEST, "INVALID_REQUEST"); // ML: 하의나 원피스가 꼭 있어야 함
         }
         String gender = avatar != null ? avatar : fittings.sex(userId).map(s -> "MALE".equals(s) ? "male" : "female")
                 .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "SEX_REQUIRED"));
-        var byId = new LinkedHashMap<Long, FittingRepository.Item>();
-        rows.forEach(row -> byId.put(row.id(), row));
         var parts = new ArrayList<String>();
         var saved = new ArrayList<Map<String, Object>>();
         items.forEach((id, slot) -> {
-            parts.add(id + ":" + (slot == null ? "" : slot) + ":" + byId.get(id).image());
+            parts.add(id + ":" + (slot == null ? "" : slot) + ":" + resolved.get(id).image());
             var item = new LinkedHashMap<String, Object>();
             item.put("id", id);
             item.put("slot", slot);
@@ -89,6 +87,30 @@ public class FittingService {
         }
         fittings.insert(jobId, userId, gender, itemsJson, key, cached.orElse(null));
         return fittings.find(userId, jobId).map(this::status).orElseThrow();
+    }
+
+    /**
+     * 요청한 옷을 피팅에 쓸 값으로: 숫자 id는 내 확정·안 지운 옷(사진은 정리됐으면 정리 사진), "mock:…"은 기본 옷 목록.
+     * 하나라도 없으면 null. 순서는 ids 그대로.
+     */
+    static LinkedHashMap<String, FittingRepository.Item> resolve(FittingRepository fittings, FittingBlobs blobs, long userId,
+            java.util.Collection<String> ids) {
+        var owned = ids.stream().filter(id -> !id.startsWith("mock:")).map(Long::parseLong).toList();
+        var rows = new java.util.HashMap<String, FittingRepository.Item>();
+        if (!owned.isEmpty()) {
+            fittings.items(userId, owned).forEach(row -> rows.put(Long.toString(row.id()), row));
+        }
+        var result = new LinkedHashMap<String, FittingRepository.Item>();
+        for (String id : ids) {
+            var item = id.startsWith("mock:")
+                    ? blobs.mockup(id).map(m -> new FittingRepository.Item(0, m.category(), m.subcategory(), m.color(), m.sleeve(), null, m.key(), null))
+                    : java.util.Optional.ofNullable(rows.get(id));
+            if (item.isEmpty()) {
+                return null;
+            }
+            result.put(id, item.get());
+        }
+        return result;
     }
 
     public Status status(long userId, UUID jobId) {

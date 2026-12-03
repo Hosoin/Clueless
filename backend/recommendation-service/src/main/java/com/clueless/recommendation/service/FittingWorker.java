@@ -1,9 +1,7 @@
 package com.clueless.recommendation.service;
 
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
-import java.util.List;
 
 import com.clueless.recommendation.client.OutfitMlClient;
 import com.clueless.recommendation.repository.FittingRepository;
@@ -29,7 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 @ConditionalOnProperty(name = "outfits.fitting.enabled", havingValue = "true")
 public class FittingWorker {
 
-    static final int MAX_ATTEMPTS = 2;
+    static final int MAX_ATTEMPTS = 3; // 생성 한도(429)는 세지 않음
     static final int STALE_SECONDS = 300; // 처리 중 서버가 꺼진 RUNNING을 다시 가져간다 (생성은 보통 20초)
     static final int TIDY_WAIT_SECONDS = 300; // 옷 사진 정리를 이만큼까지 기다린다
     static final int EXPIRE_SECONDS = 600; // 이보다 오래 끝나지 않은 작업은 FAILED
@@ -57,30 +55,27 @@ public class FittingWorker {
     }
 
     void process(Claimed job) {
-        var requested = mapper.readTree(job.itemsJson());
-        var ids = new ArrayList<Long>();
-        var slots = new LinkedHashMap<Long, String>();
-        for (JsonNode item : requested) {
-            long id = item.path("id").asLong();
-            ids.add(id);
-            slots.put(id, item.path("slot").isString() ? item.path("slot").stringValue() : null);
+        var slots = new LinkedHashMap<String, String>();
+        for (JsonNode item : mapper.readTree(job.itemsJson())) {
+            slots.put(item.path("id").asString(), item.path("slot").isString() ? item.path("slot").stringValue() : null);
         }
-        List<FittingRepository.Item> rows = fittings.items(job.userId(), ids);
-        if (rows.size() != ids.size() || rows.stream().anyMatch(r -> r.image() == null)) {
+        var rows = FittingService.resolve(fittings, blobs, job.userId(), slots.keySet());
+        if (rows == null || rows.values().stream().anyMatch(r -> r.image() == null)) {
             fittings.finish(job.jobId(), job.token(), false, "GENERATION_FAILED", null, null); // 그사이 옷을 지웠음
             return;
         }
         var payload = mapper.createObjectNode().put("avatar", job.avatar());
         var array = payload.putArray("items");
-        for (var row : rows) {
+        for (var entry : rows.entrySet()) {
+            var row = entry.getValue();
             var link = blobs.readLink(row.image());
             if (link.isEmpty()) {
                 fittings.finish(job.jobId(), job.token(), false, "GENERATION_FAILED", null, null);
                 return;
             }
-            var item = array.addObject().put("id", Long.toString(row.id())).put("category", row.category())
+            var item = array.addObject().put("id", entry.getKey()).put("category", row.category())
                     .put("image_url", link.get());
-            put(item, "slot", slots.get(row.id()));
+            put(item, "slot", slots.get(entry.getKey()));
             put(item, "subcategory", row.subcategory());
             put(item, "color", row.color());
             put(item, "sleeve", row.sleeve());

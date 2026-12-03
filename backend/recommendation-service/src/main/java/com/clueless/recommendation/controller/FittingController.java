@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import com.clueless.recommendation.service.ClosetBridge;
+import com.clueless.recommendation.service.FittingBlobs;
 import com.clueless.recommendation.service.FittingService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
@@ -75,12 +76,12 @@ public class FittingController {
         if (!itemsNode.isArray() || itemsNode.isEmpty() || itemsNode.size() > FittingService.MAX_ITEMS) {
             throw OutfitController.invalid();
         }
-        var items = new LinkedHashMap<Long, String>();
+        var items = new LinkedHashMap<String, String>();
         for (var item : itemsNode) {
             if (!item.isObject() || item.properties().stream().anyMatch(e -> !e.getKey().equals("id") && !e.getKey().equals("slot"))) {
                 throw OutfitController.invalid();
             }
-            long id = id(item.path("id"));
+            String id = id(item.path("id"));
             var slotNode = item.path("slot");
             String slot = null;
             if (!slotNode.isMissingNode() && !slotNode.isNull()) {
@@ -111,12 +112,16 @@ public class FittingController {
                 .header("X-Content-Type-Options", "nosniff").body(fittings.image(userId, jobId(jobId)));
     }
 
-    private static long id(JsonNode node) {
+    /** 옷 id(숫자·숫자 문자열) 또는 기본 옷 id("mock:bottom/denim_black"). 숫자는 "42" 모양으로 맞춘다. */
+    private static String id(JsonNode node) {
         if (node.isIntegralNumber() && node.canConvertToLong() && node.longValue() > 0) {
-            return node.longValue();
+            return Long.toString(node.longValue());
         }
         if (node.isString() && ID.matcher(node.stringValue()).matches()) {
-            return Long.parseLong(node.stringValue());
+            return Long.toString(Long.parseLong(node.stringValue()));
+        }
+        if (node.isString() && FittingBlobs.MOCK_ID.matcher(node.stringValue()).matches()) {
+            return node.stringValue();
         }
         throw OutfitController.invalid();
     }

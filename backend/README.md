@@ -152,6 +152,16 @@ curl -i http://localhost:8082/test
 - `GET /api/closet/preview`는 `DONE`이면 정리 사진, 아니면 원래 크롭을 돌려줍니다. ML 품질 검사 실패(`passed=false`)는 `FAILED`로 두고 크롭을 계속 씁니다. ML 처리량 한도(`429`)는 시도 횟수를 세지 않고 다시 대기, 그 밖의 실패는 3번까지 다시 시도한 뒤 `FAILED`입니다. 처리 중 서버가 꺼진 `RUNNING`은 10분 뒤 다시 가져갑니다.
 - 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`, `tidy_at`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
 
+## 가상 피팅 (추천 서비스, 뒤에서 처리)
+
+- `POST /api/outfits/fitting` → `jobId`(202) 또는 같은 코디면 바로 `DONE`(200), `GET /api/outfits/fitting/{jobId}`로 3초마다 상태, `GET …/{jobId}/image`로 사진(WebP 1024×1536). 자세한 값은 Swagger.
+- 옷은 내 확정 옷 id 또는 추천에 섞인 기본 옷 id(`mock:…`). 기본 옷 정보는 Blob `mockups/v1/manifest.json`에서 읽는다.
+- 하루 5장(서울 자정 기준, 같은 코디 재사용·실패는 안 셈), 같은 사용자는 한 번에 하나. 옷 사진을 정리 중이면 최대 5분 기다렸다가 정리 사진으로 만든다.
+- `FITTING_WORKER_ENABLED=true`인 서버의 `FittingWorker`가 3초마다 하나씩 ML `POST /v1/outfits/fitting`을 부른다(`FOR UPDATE SKIP LOCKED` + 시도별 `token`). 429는 시도로 세지 않고 다시 대기, 그 밖은 3번까지. 10분 넘게 안 끝나면 `FAILED`.
+- 결과 사진은 `BLOB_CONTAINER_NAME`의 `fittings/{user}/{job}.webp`. 추천 서비스에도 `AZURE_STORAGE_CONNECTION_STRING`(계정 키 포함, 옷 사진 읽기 링크 발급용)·`BLOB_CONTAINER_NAME`·`BLOB_DRAFTS_CONTAINER`가 필요하다(`compose.recommendation.yaml`). 없으면 `503 FITTING_UNAVAILABLE`.
+- 테이블은 `011` 마이그레이션(`outfit_fittings`). 배포 전에 적용.
+- ML 서버에 `FITTING_DEPLOYMENT`(피팅 전용 이미지 배포)를 넣어야 옷 사진 정리와 생성 한도를 나눠 쓴다.
+
 ## 저장 코디 스키마 전환 (미배포 로컬 계약)
 
 - 신규 설치는 최신 [`schema.sql`](db/closet/schema.sql)을 사용합니다. 기존 DB는 007 적용 상태를 확인한 뒤에만 [`008_saved_outfit_id.sql`](db/closet/migrations/008_saved_outfit_id.sql)을 적용합니다. 008은 **empty-only**이며 저장 코디/구성 데이터가 있으면 중단합니다. 임의 삭제로 통과시키지 마세요.
