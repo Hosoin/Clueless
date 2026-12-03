@@ -102,47 +102,44 @@ class ClosetTidyTest {
     void passedTidyIsStoredUnderTheOwnerAndBecomesDone() {
         when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
         byte[] display = WEBP;
-        byte[] avatar = PNG;
-        when(ml.tidy(any(), eq("webp"), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, display, avatar, true));
+        when(ml.tidy(any(), eq("webp"), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, display, true));
         String tidy = "items/7/tidy/42-" + TOKEN + ".webp";
-        String av = "items/7/avatar/42-" + TOKEN + ".png";
-        when(items.finishTidy(ITEM, TOKEN, true, tidy, av)).thenReturn(true);
+        when(items.finishTidy(ITEM, TOKEN, true, tidy)).thenReturn(true);
 
         worker.process(JOB);
 
         verify(ml).tidy(new byte[] {1}, "webp",
                 Map.of("category", "상의", "subcategory", "니트", "color", "블랙", "sleeve", "긴팔", "print", "무지"));
         verify(blobs).upload(tidy, display, "image/webp");
-        verify(blobs).upload(av, avatar, "image/png");
-        verify(items).finishTidy(ITEM, TOKEN, true, tidy, av);
+        verify(blobs, times(1)).upload(any(), any(), any()); // 아바타용 사진은 저장하지 않는다
+        verify(items).finishTidy(ITEM, TOKEN, true, tidy);
         verify(blobs, never()).deleteQuietly(any());
     }
 
     @Test
     void lateAttemptThatLostItsClaimDropsItsOwnPhotosAndChangesNothing() {
         when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, PNG, true));
-        when(items.finishTidy(anyLong(), any(), anyBoolean(), any(), any())).thenReturn(false); // 다른 서버가 다시 가져감
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, true));
+        when(items.finishTidy(anyLong(), any(), anyBoolean(), any())).thenReturn(false); // 다른 서버가 다시 가져감
 
         worker.process(JOB);
 
         verify(blobs).deleteQuietly("items/7/tidy/42-" + TOKEN + ".webp");
-        verify(blobs).deleteQuietly("items/7/avatar/42-" + TOKEN + ".png");
     }
 
     @Test
     void failedQualityKeepsTheCropAndBusyMlRetriesWithoutUsingAnAttempt() {
         when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
 
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, PNG, false));
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, false));
         worker.process(JOB);
-        verify(items).finishTidy(ITEM, TOKEN, false, null, null);
+        verify(items).finishTidy(ITEM, TOKEN, false, null);
 
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, null, false));
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false));
         worker.process(JOB);
         verify(items).retryTidy(ITEM, TOKEN, true);
 
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.BAD_GATEWAY, null, null, false));
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.BAD_GATEWAY, null, false));
         worker.process(JOB);
         verify(items).retryTidy(ITEM, TOKEN, false);
         verify(blobs, never()).upload(any(), any(), any());
@@ -152,7 +149,7 @@ class ClosetTidyTest {
     void missingCropFailsAndTickSurvivesDatabaseErrors() {
         when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.empty());
         worker.process(JOB);
-        verify(items).finishTidy(ITEM, TOKEN, false, null, null);
+        verify(items).finishTidy(ITEM, TOKEN, false, null);
         verifyNoInteractions(ml);
 
         when(items.claimTidy(anyInt(), anyInt())).thenThrow(new org.springframework.dao.QueryTimeoutException("down"));
@@ -187,7 +184,6 @@ class ClosetTidyTest {
             var result = client.tidy(new byte[] {1, 2}, "webp", fields);
             assertThat(result.status()).isEqualTo(HttpStatus.OK);
             assertThat(result.display()).isEqualTo(WEBP);
-            assertThat(result.avatar()).isEqualTo(PNG);
             assertThat(result.passed()).isTrue();
             assertThat(received.get()).startsWith("server-key|").contains("name=\"category\"", "덧입기", "카키",
                     "name=\"image\"; filename=\"image.webp\"").doesNotContain("name=\"sleeve\"");
@@ -201,20 +197,19 @@ class ClosetTidyTest {
                     {"image_webp_base64":"%s","avatar_png_base64":"%s","passed":true}
                     """.formatted(Base64.getEncoder().encodeToString("not an image".getBytes()), Base64.getEncoder().encodeToString(PNG))});
             assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.BAD_GATEWAY);
+            // 아바타용 PNG는 쓰지 않으므로 없어도 정리 완료로 받는다
             reply.set(new Object[] {200, """
-                    {"image_webp_base64":"%s","avatar_png_base64":"%s","passed":true}
-                    """.formatted(Base64.getEncoder().encodeToString(WEBP), Base64.getEncoder().encodeToString(WEBP))});
-            assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.BAD_GATEWAY);
-            // 미리보기가 415로 거절할 이미지(RIFF·WEBP 머리만 있고 VP8 청크가 없는 잘린 WebP, 머리만 있는 PNG)는 정리 완료로 받지 않는다
-            byte[] truncatedWebp = java.util.Arrays.copyOf(WEBP, 12);
-            byte[] headerOnlyPng = java.util.Arrays.copyOf(PNG, 8);
-            for (byte[][] pair : new byte[][][] {{truncatedWebp, PNG}, {WEBP, headerOnlyPng}}) {
+                    {"image_webp_base64":"%s","passed":true}
+                    """.formatted(Base64.getEncoder().encodeToString(WEBP))});
+            assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.OK);
+            // 미리보기가 415로 거절할 이미지(RIFF·WEBP 머리만 있고 VP8 청크가 없는 잘린 WebP, PNG)는 정리 완료로 받지 않는다
+            for (byte[] bad : new byte[][] {java.util.Arrays.copyOf(WEBP, 12), PNG}) {
                 reply.set(new Object[] {200, """
-                        {"image_webp_base64":"%s","avatar_png_base64":"%s","passed":true}
-                        """.formatted(Base64.getEncoder().encodeToString(pair[0]), Base64.getEncoder().encodeToString(pair[1]))});
+                        {"image_webp_base64":"%s","passed":true}
+                        """.formatted(Base64.getEncoder().encodeToString(bad))});
                 assertThat(client.tidy(new byte[] {1}, "webp", Map.of("category", "상의")).status()).isEqualTo(HttpStatus.BAD_GATEWAY);
-                assertThat(ClosetPreviewBlobClient.servableType(pair[0]) == null || ClosetPreviewBlobClient.servableType(pair[1]) == null).isTrue();
             }
+            assertThat(ClosetPreviewBlobClient.servableType(java.util.Arrays.copyOf(WEBP, 12))).isNull();
         } finally {
             server.stop(0);
         }

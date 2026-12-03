@@ -152,6 +152,13 @@ public class OpenApiDocs {
                                     .addMediaType("image/png", new MediaType().schema(new BinarySchema()))
                                     .addMediaType("image/jpeg", new MediaType().schema(new BinarySchema()))),
                             plain("400", "잘못된 id"), plain("401", "로그인 안 됨"), plain("404", "옷·이미지 없음"), plain("503", "저장소 오류")));
+            doc(api, "/api/closet/mockup", PathItem.HttpMethod.GET, "기본 옷(목업) 사진", """
+                    코디 추천에 섞인 기본 옷 사진 (투명 배경 WebP). 추천 응답 목업 옷의 `preview_url`에 그대로 들어 있다. 로그인한 누구나.""", false)
+                    .parameters(List.of(query("key", "목업 경로", "mockups/v1/bottom/denim_black.webp").required(true)))
+                    .responses(responses(
+                            new ApiResponse().description("이미지").content(new Content()
+                                    .addMediaType("image/webp", new MediaType().schema(new BinarySchema()))),
+                            plain("400", "잘못된 key"), plain("401", "로그인 안 됨"), plain("404", "없음"), plain("503", "저장소 오류")));
             String day = """
                     `date`는 `YYYY-MM-DD`. 서울 기준 오늘까지는 `WORN`(입은 코디), 내일부터는 `PLANNED`(입을 코디).""";
             doc(api, "/api/calendar", PathItem.HttpMethod.GET, "캘린더 한 달", """

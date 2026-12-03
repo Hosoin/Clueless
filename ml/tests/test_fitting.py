@@ -94,8 +94,12 @@ def width(img, color):
 
 
 assert width(lay, GREY) > width(F.layout([tee], man), NAVY)  # 겉옷이 안 옷보다 넓다
-assert np.abs(lay[int(H * 0.3), W // 2].astype(int) - GREY).sum() < 10  # 가운데는 겉옷 색 (마지막에 그림)
-assert np.abs(lay[A.neck_y + 20, A.cx].astype(int) - GREY).sum() < 10  # 목에서 시작
+# 아우터 아래 상의가 있으면 아우터를 열어 그린다: 가운데는 안 옷(티), 양옆은 겉옷(마지막에 그림), 겉옷은 목에서 시작
+assert np.abs(lay[int(H * 0.3), W // 2].astype(int) - NAVY).sum() < 10
+assert np.abs(lay[int(H * 0.3), A.cx + int(0.3 * A.torso_w)].astype(int) - GREY).sum() < 10
+assert np.abs(lay[A.neck_y + 20, A.cx + int(0.3 * A.torso_w)].astype(int) - GREY).sum() < 10
+closed = np.asarray(F.layout([jacket, pants], man))  # 아우터만 입으면 닫힌 그대로 (열면 맨몸)
+assert np.abs(closed[int(H * 0.3), W // 2].astype(int) - GREY).sum() < 10
 
 # 프롬프트: 빈 마네킹 = 1번, 배치 그림 = 2번(참고), 옷은 안 → 밖 순서로 3번부터, 대표색 hex, 색·여밈 지키기, 발은 바지 밖으로
 p = F.build_prompt([jacket, tee, pants])
@@ -103,6 +107,10 @@ assert "- Image 3: khaki slacks (bottoms), main color #6E705A" in p, p
 assert "Image 5: charcoal long-sleeve jacket (outerwear" in p and "Images 3 to 5" in p
 assert p.index("khaki slacks, then navy long-sleeve T-shirt, then charcoal long-sleeve jacket") > 0
 assert "Never shift a garment toward the color of another garment" in p and "buttoned or zipped stays closed" in p
+# 아우터 아래 상의가 있으면 열어 입히라고 (f3), 아우터만이면 사진대로 닫힌 채
+assert "The outerwear (charcoal long-sleeve jacket) is worn open" in p and "navy long-sleeve T-shirt underneath is clearly visible" in p, p
+p1 = F.build_prompt([jacket, pants])
+assert "worn open" not in p1 and "Outerwear and layering pieces that are closed in image 2 stay zipped" in p1
 assert "not for proportions" in p and "feet come out of the hems" in p
 
 # 핏: 프롬프트에 말로, 배치 그림에서는 폭으로 (오버핏 > 레귤러 > 슬림)
@@ -130,12 +138,19 @@ dress = F.Garment("d", "원피스", tee.image, subcategory="원피스", slot="to
 assert [g.id for g in sorted([coat, shirt, pants, jk, inner], key=F.layer_order)] == ["p", "i", "s", "j2", "o"]
 assert [g.id for g in sorted([dress, pants], key=F.layer_order)] == ["p", "d"]
 assert [g.id for g in sorted([jacket, tee, pants], key=F.layer_order)] == ["p", "t", "j"]  # 칸이 없으면 종류로
-lay2 = np.asarray(F.layout([coat, jk, pants, tee], man))
-assert np.abs(lay2[int(H * 0.3), W // 2].astype(int) - (90, 60, 40)).sum() < 10  # 가운데는 맨 바깥 코트 색
+lay2 = np.asarray(F.layout([coat, jk, pants, tee], man))  # 코트·재킷을 함께 열어 가운데로 티가 보이고, 양옆 맨 바깥은 코트
+outers, inside = F.open_outer([coat, jk, pants, tee])
+assert [g.id for g in outers] == ["j2", "o"] and inside.id == "t"
+assert np.abs(lay2[int(H * 0.3), W // 2].astype(int) - NAVY).sum() < 10
+assert np.abs(lay2[int(H * 0.3), A.cx + int(0.35 * A.torso_w)].astype(int) - (90, 60, 40)).sum() < 10
 
 # 색 검사: 배치 그림(색이 원본 그대로)은 통과, 재킷 색을 올리브로 바꾸면 실패
 ok = F.check_colors(Image.fromarray(lay), [pants, tee, jacket], A.spots)
 assert ok and all(c["ok"] for c in ok) and {c["spot"] for c in ok} >= {"shin", "arm"}, ok
+assert any(c["id"] == "t" and c["spot"] == "chest" for c in ok), ok  # 열린 아우터 사이 안 옷도 검사
+shut = lay.copy()  # 아우터가 닫힌 채로 나오면 가슴 가운데가 겉옷 색 → 안 옷 검사 실패 (다시 생성)
+shut[(np.abs(lay.astype(int) - NAVY).sum(2) < 10)] = GREY
+assert any(c["id"] == "t" and not c["ok"] for c in F.check_colors(Image.fromarray(shut), [pants, tee, jacket], A.spots))
 olive = lay.copy()
 olive[(np.abs(lay.astype(int) - GREY).sum(2) < 10)] = (75, 78, 50)
 bad = F.check_colors(Image.fromarray(olive), [pants, tee, jacket], A.spots)

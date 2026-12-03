@@ -176,6 +176,8 @@ from ml.garment import retake_reason  # noqa: E402
 
 assert retake_reason(0.04, 0.5, 0.9) == "worn"  # 실사용 착용 사진 점수 +0.042
 assert retake_reason(-0.05, 0.10, 0.9) == "small" and retake_reason(-0.05, 0.5, 0.2) == "bg_fail"
+assert retake_reason(-0.05, 0.003, 0.03) == "low_contrast" and retake_reason(-0.05, 0.02, 0.5) == "small"  # 거의 못 찾음 vs 작게 찍힘
+assert retake_reason(0.04, 0.003, 0.03) == "worn"  # 착용 사진이 먼저
 assert retake_reason(-0.014, 0.5, 0.9) is None  # 실사용 비착용 사진 중 가장 높은 점수
 
 print("ok")

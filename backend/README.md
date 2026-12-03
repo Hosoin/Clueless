@@ -148,9 +148,9 @@ curl -i http://localhost:8082/test
 
 ## AI 정리 사진 (확정 뒤 비동기)
 
-- confirm은 사진이 있으면 `tidy_status = 'PENDING'`만 남기고 바로 응답합니다. `TIDY_WORKER_ENABLED=true`인 서버의 `ClosetTidyWorker`가 30초마다 하나씩 ML `POST /v1/garments/tidy`(20초 안팎, 1장 약 $0.023)를 불러 옷장 화면용 WebP를 `items/{user}/tidy/{item}.webp`, 아바타용 투명 PNG를 `items/{user}/avatar/{item}.png`에 저장하고 `DONE`으로 바꿉니다. 서버가 여러 대여도 `FOR UPDATE SKIP LOCKED`로 같은 옷을 두 번 처리하지 않습니다.
+- confirm은 사진이 있으면 `tidy_status = 'PENDING'`만 남기고 바로 응답합니다. `TIDY_WORKER_ENABLED=true`인 서버의 `ClosetTidyWorker`가 30초마다 하나씩 ML `POST /v1/garments/tidy`(20초 안팎, 1장 약 $0.023)를 불러 옷장 화면용 WebP를 `items/{user}/tidy/{item}-{token}.webp`에 저장하고 `DONE`으로 바꿉니다. 아바타용 사진은 저장하지 않습니다(가상 피팅이 옷 사진을 직접 가공, ML이 주는 `avatar_png_base64`는 무시). 확정 때 복사한 원본(`items/{user}/{item}.webp`)은 그대로 둡니다. 서버가 여러 대여도 `FOR UPDATE SKIP LOCKED`로 같은 옷을 두 번 처리하지 않습니다.
 - `GET /api/closet/preview`는 `DONE`이면 정리 사진, 아니면 원래 크롭을 돌려줍니다. ML 품질 검사 실패(`passed=false`)는 `FAILED`로 두고 크롭을 계속 씁니다. ML 처리량 한도(`429`)는 시도 횟수를 세지 않고 다시 대기, 그 밖의 실패는 3번까지 다시 시도한 뒤 `FAILED`입니다. 처리 중 서버가 꺼진 `RUNNING`은 10분 뒤 다시 가져갑니다.
-- 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`, `tidy_at`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
+- 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`(쓰지 않음), `tidy_at`, `tidy_token`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
 
 ## 저장 코디 스키마 전환 (미배포 로컬 계약)
 
@@ -167,7 +167,7 @@ curl -i http://localhost:8082/test
 
 | 분석 결과 | `200 OK` 응답 및 저장 |
 | --- | --- |
-| 재촬영 필요 | `{"retake":true,"retake_reason":…}`만 반환합니다. DB 저장과 ID 발급은 없습니다. `retake_reason`은 `worn`(사람이 입고 찍음 → "옷만 펴 놓거나 옷걸이에 걸어 찍어 주세요"), `small`(옷이 너무 작게 찍힘 → "옷이 화면에 꽉 차게"), `bg_fail`(배경과 옷이 구분되지 않음 → "옷과 다른 색 바닥에서") 또는 `null`(이유 모름, 기본 안내)입니다. |
+| 재촬영 필요 | `{"retake":true,"retake_reason":…}`만 반환합니다. DB 저장과 ID 발급은 없습니다. `retake_reason`은 `worn`(사람이 입고 찍음 → "옷만 펴 놓거나 옷걸이에 걸어 찍어 주세요"), `low_contrast`(옷을 거의 찾지 못함: 너무 가까이 찍었거나 배경과 옷 색이 같음 → "옷 전체가 보이게, 옷과 다른 색 바닥에서"), `small`(옷이 너무 작게 찍힘 → "옷이 화면에 꽉 차게"), `bg_fail`(배경과 옷이 구분되지 않음 → "옷과 다른 색 바닥에서") 또는 `null`(이유 모름, 기본 안내)입니다. |
 | 재촬영 불필요 | 본인의 `DRAFT`를 저장한 뒤 `id`, `previewImg`, `category`, `sub_category`, `color`, `hex`, `styles`, `name`, `retake`를 반환합니다. `id`는 bigint의 **문자열**이며 `retake`는 `false`입니다. 예측값이 없으면 `sub_category`, `color`, `hex`는 JSON `null`, `styles`는 빈 배열일 수 있습니다. |
 
 `previewImg`는 WebP Blob 하나를 읽는 HTTPS 전용 SAS URL(발급 후 5분 유효)입니다. 재사용할 영구 주소가 아니며 로깅·공유하지 마세요. 잘못된 multipart는 `400`, 초과 크기는 `413`, 지원하지 않는 형식은 `415`, ML이 읽지 못한 이미지는 `422`입니다. 연동 오류는 `502`/`503`/`504`로 응답하며 상위 응답 내용이나 접속 정보를 반환하지 않습니다.

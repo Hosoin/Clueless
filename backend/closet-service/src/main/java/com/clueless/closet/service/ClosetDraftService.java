@@ -28,8 +28,8 @@ public class ClosetDraftService {
             "imageurl", "cropurl", "image", "cropimage", "imagebytes", "cropbytes", "signature", "sig", "apikey", "accountkey",
             "connectionstring", "authorization");
     private static final int MAX_NAME_CHARS = 50;
-    // ML 다시 찍기 이유: worn 사람이 입고 찍음, small 옷이 너무 작음, bg_fail 배경 제거 실패
-    private static final Set<String> RETAKE_REASONS = Set.of("worn", "small", "bg_fail");
+    // ML 다시 찍기 이유: worn 사람이 입고 찍음, low_contrast 옷을 거의 못 찾음(너무 가까이·배경과 같은 색), small 옷이 너무 작음, bg_fail 배경 제거 실패
+    private static final Set<String> RETAKE_REASONS = Set.of("worn", "low_contrast", "small", "bg_fail");
     private final GarmentAnalysisClient ml;
     private final ClosetPreviewBlobClient blobs;
     private final ClosetItemRepository items;

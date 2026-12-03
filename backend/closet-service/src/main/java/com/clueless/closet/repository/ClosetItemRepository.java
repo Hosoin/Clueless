@@ -244,14 +244,14 @@ public class ClosetItemRepository {
     }
 
     /** 결과를 쓴다. 지금 시도(token)가 아니면(멈춰서 다른 서버가 다시 가져감) 아무것도 바꾸지 않고 false. */
-    public boolean finishTidy(long itemId, UUID token, boolean done, String tidyBlob, String avatarBlob) {
+    public boolean finishTidy(long itemId, UUID token, boolean done, String tidyBlob) {
         return jdbc.sql("""
                 UPDATE public.closet_items
-                SET tidy_status = :status, tidy_blob = :tidy, avatar_blob = :avatar, tidy_at = clock_timestamp(), tidy_token = NULL
+                SET tidy_status = :status, tidy_blob = :tidy, tidy_at = clock_timestamp(), tidy_token = NULL
                 WHERE id = :id AND tidy_status = 'RUNNING' AND tidy_token = :token
                 """)
                 .param("status", done ? "DONE" : "FAILED").param("tidy", tidyBlob, Types.VARCHAR)
-                .param("avatar", avatarBlob, Types.VARCHAR).param("id", itemId).param("token", token)
+                .param("id", itemId).param("token", token)
                 .update() == 1;
     }
 

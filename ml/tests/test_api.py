@@ -116,7 +116,7 @@ def fake_fit(garments, mannequin, retries=0, **kw):
     got["ids"] = [g.id for g in sorted(garments, key=fitting.layer_order)]
     got["size"] = mannequin.size
     return Image.new("RGB", (40, 60), "white"), {"ms": 15000, "cost_usd": 0.035, "colors": [{"id": "20", "spot": "shin", "diff": 1.5, "ok": True}],
-                                                 "passed": True, "tries": 1, "prompt_version": "f2", "quality": "low", "usage": {}}
+                                                 "passed": True, "tries": 1, "prompt_version": "f3", "quality": "low", "usage": {}}
 
 
 api._opener.open = fake_open

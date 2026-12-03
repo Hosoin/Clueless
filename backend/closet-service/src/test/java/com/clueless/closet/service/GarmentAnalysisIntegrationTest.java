@@ -181,7 +181,7 @@ class GarmentAnalysisIntegrationTest {
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.body()).isEqualTo("{\"retake\":true,\"retake_reason\":null}");
         }
-        for (String reason : List.of("worn", "small", "bg_fail")) {
+        for (String reason : List.of("worn", "low_contrast", "small", "bg_fail")) {
             REPLY.set(new Reply(200, "application/json", "{\"retake\":true,\"retake_reason\":\"" + reason + "\"}"));
             assertThat(post(auth, true, image("image", "image/png", PNG)).body())
                     .isEqualTo("{\"retake\":true,\"retake_reason\":\"" + reason + "\"}");
