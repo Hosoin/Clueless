@@ -235,6 +235,12 @@ export default function Home() {
     // 넘기기가 끝났다는 신호(scrollend)를 못 받는 브라우저도 있어 잠시 뒤 쉬기를 푼다
     if (smooth) { const t = window.setTimeout(() => { autoTo.current = null }, 900); return () => clearTimeout(t) }
   }, [at, slots])
+  /** 점을 눌렀을 때: 그 칸으로 부드럽게 넘긴다(아래 effect가 스크롤). 받은 코디면 마지막으로 본 번호로 적어 둔다 */
+  const goCard = (k: number) => {
+    if (k >= slots || k === at) return
+    setPos(k)
+    if (k < got) { setTodayRecIndex(k); setDay(loadTodayRecs(today)) }
+  }
   /** 손으로 넘길 때: 가장 가까운 칸을 보고 있는 칸으로 둔다. 받은 추천이면 마지막으로 본 번호로 적어 둔다(todayRecs.ts) */
   const onTrackScroll = () => {
     const el = trackRef.current; if (!el || el.children.length < 2) return
@@ -372,10 +378,16 @@ export default function Home() {
               )}
             </div>
           )}
-          {/* 점: 받은 코디 = 채운 점, 보고 있는 칸 = 긴 막대, 아직 안 받은 자리 = 빈 점 */}
+          {/* 점: 받은 코디 = 채운 점, 보고 있는 칸 = 긴 막대, 아직 안 받은 자리 = 빈 점.
+              점을 누르면 그 칸의 카드로 넘어간다 (12/3): 받은 코디 칸과 '다음 코디' 빈 카드 칸만 누를 수 있고,
+              그 뒤의 아직 없는 칸은 막는다. 점은 작아서 누르기 쉽게 버튼 칸을 크게 잡고 점만 가운데에 그린다 */}
           {(got > 0 || receiving) && (
-            <div className="lookdots" aria-hidden="true">
-              {Array.from({ length: DAILY_RECS }, (_, k) => <i key={k} className={k === at ? 'cur' : k < got ? 'got' : ''} />)}
+            <div className="lookdots" role="group" aria-label="추천 코디 넘기기">
+              {Array.from({ length: DAILY_RECS }, (_, k) => (
+                <button key={k} type="button" className={k === at ? 'cur' : k < got ? 'got' : ''} disabled={k >= slots}
+                  aria-label={k < got ? `${k + 1}번째 코디 보기` : `${k + 1}번째 코디 자리`} aria-current={k === at ? 'true' : undefined}
+                  onClick={() => goCard(k)}><i /></button>
+              ))}
             </div>
           )}
           {/* 카드 바로 아래: [이 코디로 입을래요][아바타로 보기]. 받은 추천이 하나라도 있으면 자리를 두고, 빈 카드를 보고 있으면 끈다 */}

@@ -178,12 +178,16 @@ button.lc-slot{display:block;width:100%;height:100%;padding:0;border:none;border
 .li-slots{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:18px}
 .li-slots span{height:64px;border:1px solid var(--line);border-radius:8px;display:flex;align-items:flex-end;padding:6px;font-family:var(--serif);font-style:italic;font-size:12px;color:#A9A49D;background:linear-gradient(180deg,var(--ivory),var(--paper))}
 .li-slots span:first-child{border-color:var(--ink);color:var(--ink)}
-/* 점: 받은 코디 = 채운 점, 보고 있는 칸 = 긴 막대, 아직 안 받은 자리 = 빈 점 */
-.lookdots{display:flex;justify-content:center;align-items:center;gap:6px;height:20px;margin-top:8px}
-.lookdots i{width:6px;height:6px;border-radius:999px;border:1px solid #CFC9C1;transition:width .25s ease,background .25s ease}
-.lookdots i.got{background:var(--ink);border-color:var(--ink)}
-.lookdots i.cur{width:20px;background:var(--ink);border-color:var(--ink)}
-@media (prefers-reduced-motion:reduce){.lookdots i{transition:none}}
+/* 점: 받은 코디 = 채운 점, 보고 있는 칸 = 긴 막대, 아직 안 받은 자리 = 빈 점.
+   누르면 그 카드로 넘어간다 (12/3). 점은 7px로 조금만 키우고, 누르는 칸(버튼)은 점보다 넓게 잡아 손가락으로 누르기 쉽게 한다 */
+.lookdots{display:flex;justify-content:center;align-items:center;gap:0;height:28px;margin-top:4px}
+.lookdots button{width:20px;height:28px;padding:0;border:none;background:none;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:width .25s ease}
+.lookdots button:disabled{cursor:default}
+.lookdots i{width:7px;height:7px;border-radius:999px;border:1px solid #CFC9C1;transition:width .25s ease,background .25s ease}
+.lookdots .got i{background:var(--ink);border-color:var(--ink)}
+.lookdots .cur{width:34px}
+.lookdots .cur i{width:22px;background:var(--ink);border-color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.lookdots i,.lookdots button{transition:none}}
 #s-home .why{display:flex;flex-direction:column;gap:4px;margin:0;padding:12px 14px;border:none;border-radius:12px;background:var(--ph2)}
 #s-home .why .eyebrow{margin:0}
 #s-home .why p{margin:0;font-size:13px;line-height:1.55;font-weight:400;color:var(--muted)}
@@ -609,7 +613,7 @@ nav button:nth-child(3)::after{display:none}
 /* 제목 옆 위치('in Seoul', Home.tsx): 작고 누운(이탤릭) 얇은 글씨 + 밑줄. 밑줄이 있어야 눌러서 바꿀 수 있다는 걸 알아차린다 */
 .hloc{margin:-8px -6px;padding:8px 6px;border:none;background:none;font-family:var(--serif);font-style:italic;font-weight:400;font-size:15px;letter-spacing:.01em;color:var(--muted);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;cursor:pointer;white-space:nowrap}
 /* 카드 줄의 점 바로 아래 [이 코디로 입을래요][아바타로 보기] */
-.lookdots + .hdock2{margin-top:6px}
+.lookdots + .hdock2{margin-top:2px}
 /* 사진 보기에서는 위치를 제목 바로 옆(오른쪽 끝이 아니라)에 두고, 제목 글자 아래선(baseline)에 맞춘다 (11/30 피드백) */
 .h1row.hloc-row{justify-content:flex-start;align-items:baseline;gap:12px}
 /* 위쪽 날씨 칸의 '위치 켜기'(지역을 모를 때, Layout.tsx): 날씨 글자와 같은 크기에 밑줄을 넣어 눌러 볼 수 있다는 걸 알린다.
