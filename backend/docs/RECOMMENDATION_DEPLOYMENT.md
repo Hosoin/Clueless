@@ -19,6 +19,15 @@ Compose는 `backend/.env`의 DB 변수로 보간한다. `.env`의 비밀번호�
 
 추천 API(#103)는 ML `POST /v1/outfits/recommend`를 부르므로 `ML_API_URL`, `ML_API_KEY`가 필요하다. 옷장 서비스와 같은 ML 서버·같은 서버 간 키이므로 `backend/.env`의 값을 그대로 보간한다. ML은 VM 내부 HTTP(`http://172.16.0.4:8000`)라 `SPRING_PROFILES_ACTIVE=dev`이고 주소가 정확히 이 값일 때만 허용된다. 없거나 다르면 추천 요청이 `503 ML_UNAVAILABLE`로 끝난다.
 
+## 이미지 교체 전 DB 확인
+
+새 추천 이미지는 `public.outfit_recs.history_details`를 사용한다. **011 이전 DB에 이미지를 먼저 올리면 `GET /api/outfits/today`뿐 아니라 기존 `POST /api/outfits/recommend`도 해당 컬럼 부재로 503을 반환할 수 있다.** 최초 기동과 재배포 모두 이미지 교체 전에 실제 대상 DB에서 다음을 확인한다.
+
+- `010_outfit_recs_mockups.sql` 적용이 완료되어 있는지 확인한다.
+- `public.outfit_recs.history_details`가 `jsonb` 타입의 nullable 컬럼으로 존재하는지 확인한다. 다른 DB나 로컬 스키마 확인으로 대체하지 않는다.
+- 컬럼이 없으면 DB 변경 승인을 받은 뒤 `backend/db/closet/migrations/011_outfit_recs_history_details.sql`을 **010 이후 수동으로 1회만** 적용하고 타입·nullable 여부를 다시 확인한다. 배포 스크립트는 마이그레이션을 자동 적용하지 않는다.
+- fresh schema에는 해당 컬럼이 이미 포함되므로 011을 중복 적용하지 않는다. 기존 DB도 컬럼이 이미 존재하면 011을 재실행하지 않는다.
+
 ## 최초 빌드와 기동
 
 먼저 소스 상태를 직접 확인한다. 빌드 스크립트는 현재 checkout을 빌드하며 자동으로 `git pull`하지 않는다. Git short SHA에 작업 트리 변경 여부를 반영해 태그를 붙인다. 미커밋 변경은 `-dirty` 태그로 표시된다.
@@ -73,6 +82,12 @@ docker run --rm --network clueless-closet-dev_default \
 ```
 
 응답 본문이 정확히 `recommendation-service 테스트 요청`이고 HTTP 상태가 `200`이어야 기동 확인 완료다. 이 확인은 서비스 기동과 `/test` 응답만 검증한다. 추천·선택 API, 추천 횟수, 인증, DB 읽기/쓰기, ML 연동의 종단 간 검증은 포함하지 않는다. 공개 도메인의 `/test`는 기존 옷장 서비스를 가리킬 수 있으므로 추천 서비스의 성공 판정에 사용하지 않는다.
+
+## 배포 후 추천 API 확인
+
+`/test` 성공만으로 배포 검증을 완료하지 않는다. 인증된 세션으로 `GET /api/outfits/today`를 호출해 정상 응답과 DB 조회를 확인한다. 이 GET 요청에는 CSRF 토큰이 필요하지 않다.
+
+기존 생성 경로도 확인하려면 **승인된 테스트 계정**으로 `POST /api/outfits/recommend`를 호출한다. 이 요청에는 유효한 로그인 세션과 CSRF 토큰이 필요하며, ML 호출·DB 쓰기 및 추천 할당량 소모가 발생할 수 있으므로 승인 없이 실행하지 않는다. 승인되지 않아 POST 검증을 생략했다면 기존 추천 생성 경로가 미검증임을 배포 결과에 명시한다.
 
 ## 지정 이미지 재배포와 로그
 

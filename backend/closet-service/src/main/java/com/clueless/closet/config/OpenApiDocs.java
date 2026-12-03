@@ -232,25 +232,43 @@ public class OpenApiDocs {
             doc(api, "/api/calendar/{date}", PathItem.HttpMethod.DELETE, "캘린더 하루 지우기", day + " 숨김 처리 (기록 보존).", true)
                     .responses(responses(plain("204", "지워짐"), plain("400", "날짜 형식 오류"), plain("401", "로그인 안 됨"),
                             plain("403", "CSRF 없음·틀림"), plain("404", "그날 코디 없음"), plain("503", "DB 오류")));
-            doc(api, "/api/saved-outfits", PathItem.HttpMethod.GET, "저장 코디 목록", "내 저장 코디 전체 (옷 목록 포함).", false)
+            doc(api, "/api/saved-outfits", PathItem.HttpMethod.GET, "저장 코디 목록", "내 저장 코디 전체. 내 옷(`mock: false`) 다음에 저장된 목업(`mock: true`)을 표시한다.", false)
                     .responses(responses(ok("목록", """
-                                    {"outfits":[{"savedOutfitId":"15","savedAt":"2026-12-01T21:10:00+09:00",
-                                     "items":[{"id":"42","name":"블랙 니트","category":"상의","previewUrl":"/api/closet/preview?id=42"}]}]}"""),
+                                    {"outfits":[{"savedOutfitId":"15","savedAt":"2026-12-01T12:10:00Z","items":[
+                                      {"id":"42","name":"블랙 니트","category":"상의","previewUrl":"/api/closet/preview?id=42","mock":false},
+                                      {"id":"mock:bottom/denim_black","name":"블랙 데님","category":"하의",
+                                       "previewUrl":"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp","mock":true}]}]}"""),
                             plain("401", "로그인 안 됨"), plain("503", "DB 오류")));
-            doc(api, "/api/saved-outfits", PathItem.HttpMethod.POST, "그날 코디를 저장", """
-                    `calendarDate`(`YYYY-MM-DD`)의 캘린더 코디를 복사해 저장한다 (다른 칸은 400).""", true)
-                    .requestBody(json("""
-                            {"calendarDate":"2026-12-01"}"""))
+            doc(api, "/api/saved-outfits", PathItem.HttpMethod.POST, "캘린더 또는 추천 코디 저장", """
+                    본문은 둘 중 **하나만**: `calendarDate`(`YYYY-MM-DD`)는 캘린더 코디를 복사한다.
+                    `requestId`(UUID)는 한국 시간 기준 오늘 받은 내 추천에서 현재 표시 중인 내 확정 옷과 목업 스냅샷을 저장한다.
+                    내 옷이 1벌 이상 필요하다. 스냅샷이 없는 이전 추천은 목업 ID로 v1 규칙에 따라 목업 상세를 복원해 함께 저장한다.
+                    스냅샷과 목업 ID 집합이 다르거나 목업 데이터가 유효하지 않으면 아무것도 저장하지 않고 503을 반환한다.
+                    추천 선택 여부와 캘린더는 바꾸지 않는다.
+                    내 옷 ID 집합과 목업 ID 집합이 둘 다 기존 저장과 같으면 순서와 무관하게 409 (캘린더 복사는 목업 없음).""", true)
+                    .requestBody(new RequestBody().required(true).content(new Content().addMediaType("application/json",
+                            new MediaType().schema(new ObjectSchema()
+                                    .addOneOfItem(new ObjectSchema().addProperty("calendarDate", new StringSchema().format("date"))
+                                            .addRequiredItem("calendarDate").additionalProperties(false))
+                                    .addOneOfItem(new ObjectSchema().addProperty("requestId", new StringSchema().format("uuid"))
+                                            .addRequiredItem("requestId").additionalProperties(false)))
+                                    .examples(named("캘린더 코디", """
+                                            {"calendarDate":"2026-12-01"}""", "오늘 추천 코디", """
+                                            {"requestId":"123e4567-e89b-42d3-a456-426614174000"}""")))))
                     .responses(responses(new ApiResponse().description("201 저장됨").content(new Content().addMediaType("application/json",
-                                    new MediaType().schema(new ObjectSchema()).example(parse("{\"savedOutfitId\":\"16\"}")))),
-                            plain("400", "형식 오류"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
-                            plain("404", "그날 코디 없음"), plain("409", "쓸 수 없는 옷이 섞임"), plain("503", "DB 오류")));
+                                    new MediaType().schema(new ObjectSchema().addProperty("savedOutfitId", new StringSchema())
+                                            .addRequiredItem("savedOutfitId")).example(parse("{\"savedOutfitId\":\"16\"}")))),
+                            plain("400", "누락·형식 오류·두 칸을 같이 보냄"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
+                            plain("404", "그날 코디 없음 또는 없거나 남의 추천"),
+                            plain("409", "동일한 구성의 내 저장 코디가 있거나 캘린더에 쓸 수 없는 옷이 섞였거나 오늘 추천이 아니거나 저장할 내 옷이 없음"),
+                            plain("413", "본문 64 KiB 초과"), plain("503", "DB 오류 또는 목업 스냅샷 불일치·데이터 검증 실패")));
             doc(api, "/api/saved-outfits/{id}", PathItem.HttpMethod.PUT, "저장 코디 옷 바꾸기", """
-                    `closetItemIds`(내 옷 id 목록, 중복 없이 1개 이상)로 통째로 바꾼다 (다른 칸은 400).""", true)
+                    `closetItemIds`(내 옷 id 목록, 중복 없이 1개 이상)로 내 옷만 교체한다 (다른 칸은 400). 기존 목업은 유지한다.
+                    내 옷 ID 집합이 지금과 같으면 변경 없이 204. 교체 후 내 옷 ID 집합과 목업 ID 집합이 다른 저장 코디와 모두 같으면 409.""", true)
                     .requestBody(json("""
                             {"closetItemIds":["42","77"]}"""))
-                    .responses(responses(plain("204", "바뀜"), plain("400", "형식 오류"), plain("401", "로그인 안 됨"),
-                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 남의 저장 코디·옷"), plain("409", "쓸 수 없는 옷이 섞임"),
+                    .responses(responses(plain("204", "바뀌었거나 구성 변경 없음"), plain("400", "형식 오류"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 남의 저장 코디·옷"), plain("409", "동일한 구성의 다른 내 저장 코디가 있음"),
                             plain("503", "DB 오류")));
             doc(api, "/api/saved-outfits/{id}", PathItem.HttpMethod.DELETE, "저장 코디 삭제", "옷장·캘린더 기록은 그대로.", true)
                     .responses(responses(plain("204", "지워짐"), plain("400", "잘못된 id"), plain("401", "로그인 안 됨"),

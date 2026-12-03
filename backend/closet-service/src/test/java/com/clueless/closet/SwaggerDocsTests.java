@@ -39,6 +39,21 @@ class SwaggerDocsTests {
         assertThat(paths.path("/api/friend-requests").path("get").path("parameters").get(0).path("required").asBoolean()).isTrue();
         assertThat(paths.path("/api/friends").has("get")).isTrue();
         assertThat(paths.has("/api/internal/session/verify")).isFalse();
+        var save = docs.at("/paths/~1api~1saved-outfits/post");
+        var inputs = save.at("/requestBody/content/application~1json/schema/oneOf");
+        assertThat(inputs.size()).isEqualTo(2);
+        assertThat(inputs.get(0).at("/required/0").asString()).isEqualTo("calendarDate");
+        assertThat(inputs.get(1).at("/required/0").asString()).isEqualTo("requestId");
+        assertThat(inputs.get(1).at("/properties/requestId/format").asString()).isEqualTo("uuid");
+        assertThat(inputs.get(0).at("/additionalProperties").asBoolean(true)).isFalse();
+        assertThat(inputs.get(1).at("/additionalProperties").asBoolean(true)).isFalse();
+        assertThat(save.at("/responses/201/content/application~1json/schema/properties/savedOutfitId/type").asString())
+                .isEqualTo("string");
+        assertThat(save.at("/security/0").has("csrf")).isTrue();
+        assertThat(save.at("/responses/409/description").asString()).contains("동일한 구성");
+        var replace = docs.at("/paths/~1api~1saved-outfits~1{id}/put");
+        assertThat(replace.at("/responses/409/description").asString()).contains("동일한 구성");
+        assertThat(replace.at("/responses/204/description").asString()).contains("구성 변경 없음");
         assertThat(client.get().uri("/swagger/closet/swagger-ui/index.html").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(200);
     }
 }

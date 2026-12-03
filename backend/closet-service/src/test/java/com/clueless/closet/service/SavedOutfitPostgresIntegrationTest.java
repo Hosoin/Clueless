@@ -3,9 +3,13 @@ package com.clueless.closet.service;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import com.clueless.closet.repository.SavedOutfitRepository;
@@ -70,6 +74,8 @@ class SavedOutfitPostgresIntegrationTest {
     private static final String CSRF = "X-CSRF-TOKEN";
     private static final String NEWER = "2026-11-21T09:08:07.123456+09:00";
     private static final String OLDER = "2026-11-20T00:00:00Z";
+    private static final String DENIM = "mock:bottom/denim_black";
+    private static final String KNIT = "mock:top/knit_black";
 
     @Autowired
     private JdbcTemplate db;
@@ -121,15 +127,15 @@ class SavedOutfitPostgresIntegrationTest {
                 .andExpect(content().json("""
                         {"outfits":[
                           {"savedOutfitId":"%d","savedAt":"2026-11-21T00:08:07.123456Z","items":[
-                            {"id":"%d","name":"숨긴 바지","category":"하의","previewUrl":null},
-                            {"id":"%d","name":"셔츠","category":"상의","previewUrl":"/api/closet/preview?id=%d"},
-                            {"id":"%d","name":"이미지 없음","category":"상의","previewUrl":null},
-                            {"id":"%d","name":"코트","category":"아우터","previewUrl":"/api/closet/preview?id=%d"},
-                            {"id":"%d","name":"유효하지 않은 키","category":"원피스","previewUrl":null},
-                            {"id":"%d","name":"다른 소유자 키","category":"원피스","previewUrl":null}
+                            {"id":"%d","name":"숨긴 바지","category":"하의","previewUrl":null,"mock":false},
+                            {"id":"%d","name":"셔츠","category":"상의","previewUrl":"/api/closet/preview?id=%d","mock":false},
+                            {"id":"%d","name":"이미지 없음","category":"상의","previewUrl":null,"mock":false},
+                            {"id":"%d","name":"코트","category":"아우터","previewUrl":"/api/closet/preview?id=%d","mock":false},
+                            {"id":"%d","name":"유효하지 않은 키","category":"원피스","previewUrl":null,"mock":false},
+                            {"id":"%d","name":"다른 소유자 키","category":"원피스","previewUrl":null,"mock":false}
                           ]},
                           {"savedOutfitId":"%d","savedAt":"2026-11-21T00:08:07.123456Z","items":[
-                            {"id":"%d","name":"코트","category":"아우터","previewUrl":"/api/closet/preview?id=%d"}
+                            {"id":"%d","name":"코트","category":"아우터","previewUrl":"/api/closet/preview?id=%d","mock":false}
                           ]},
                           {"savedOutfitId":"%d","savedAt":"2026-11-20T00:00:00Z","items":[]},
                           {"savedOutfitId":"%d","savedAt":"2026-11-20T00:00:00Z","items":[]}
@@ -185,7 +191,7 @@ class SavedOutfitPostgresIntegrationTest {
     }
 
     @Test
-    void postCopiesTheEntireActiveOwnedCompositionIntoIndependentSnapshots() throws Exception {
+    void postCopiesTheEntireActiveOwnedCompositionAndRejectsAnIdenticalSnapshot() throws Exception {
         long other = user();
         long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
         long hidden = item(owner, 2, "숨긴 바지", "하의", "CONFIRMED", "N", owner + "/items/2.webp");
@@ -199,34 +205,286 @@ class SavedOutfitPostgresIntegrationTest {
         // Use a range disjoint from fixtures in other tests; RESTART rolls back with this test.
         db.execute("ALTER SEQUENCE public.saved_outfits_outfit_id_seq RESTART WITH 36028797018963968");
         long first = create(LEAP_DAY, token);
-        long second = create(LEAP_DAY, token);
+        write(postRequest(dateBody(LEAP_DAY)), token).andExpect(status().isConflict()).andExpect(content().string(""));
         assertThat(first).isEqualTo(36_028_797_018_963_968L);
-        assertThat(second).isEqualTo(first + 1);
-        assertThat(savedIds()).containsExactlyInAnyOrder(first, second);
-        for (long id : List.of(first, second)) {
-            assertThat(savedItems(id)).containsExactlyInAnyOrder(top, hidden, coat);
-            long internalId = internalId(id);
-            assertThat(internalId).isNotIn(first, second);
-            assertThat(savedItems(internalId)).isEmpty();
-        }
+        assertThat(savedIds()).containsExactly(first);
+        assertThat(savedItems(first)).containsExactlyInAnyOrder(top, hidden, coat);
         assertThat(calendarItems(active)).containsExactlyInAnyOrder(top, hidden, coat);
 
         mvc.perform(jsonRequest(put(CALENDAR + "/" + LEAP_DAY), itemIds(Long.toString(coat)))
                 .session(member).header(CSRF, token)).andExpect(status().isNoContent());
         assertThat(calendarItems(active)).containsExactly(coat);
+        long second = create(LEAP_DAY, token);
+        assertThat(second).isEqualTo(first + 1);
+        assertThat(savedIds()).containsExactlyInAnyOrder(first, second);
+        assertThat(savedItems(second)).containsExactly(coat);
+        for (long id : List.of(first, second)) {
+            long internalId = internalId(id);
+            assertThat(internalId).isNotIn(first, second);
+            assertThat(savedItems(internalId)).isEmpty();
+        }
         mvc.perform(get(SAVED).session(member)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.outfits.length()").value(2))
                 .andExpect(jsonPath("$.outfits[0].savedOutfitId").value(Long.toString(second)))
                 .andExpect(jsonPath("$.outfits[1].savedOutfitId").value(Long.toString(first)))
-                .andExpect(jsonPath("$.outfits[0].items.length()").value(3))
-                .andExpect(jsonPath("$.outfits[0].items[0].id").value(Long.toString(top)))
-                .andExpect(jsonPath("$.outfits[0].items[1].id").value(Long.toString(hidden)))
-                .andExpect(jsonPath("$.outfits[0].items[2].id").value(Long.toString(coat)))
+                .andExpect(jsonPath("$.outfits[0].items.length()").value(1))
+                .andExpect(jsonPath("$.outfits[0].items[0].id").value(Long.toString(coat)))
                 .andExpect(jsonPath("$.outfits[1].items.length()").value(3))
                 .andExpect(jsonPath("$.outfits[1].items[0].id").value(Long.toString(top)))
                 .andExpect(jsonPath("$.outfits[1].items[1].id").value(Long.toString(hidden)))
                 .andExpect(jsonPath("$.outfits[1].items[2].id").value(Long.toString(coat)))
-                .andExpect(jsonPath("$.outfits[0].items[1].previewUrl").value(nullValue()));
+                .andExpect(jsonPath("$.outfits[1].items[1].previewUrl").value(nullValue()));
+    }
+
+    @Test
+    void postFromRecommendationSavesOnlyVisibleOwnedClothesWithoutSelectingOrChangingCalendar() throws Exception {
+        long other = user();
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        long coat = item(owner, 2, "코트", "아우터", "CONFIRMED", "Y", null);
+        long hidden = item(owner, 3, "삭제한 바지", "하의", "CONFIRMED", "Y", null);
+        long draft = item(owner, 4, "미확정 옷", "상의", "DRAFT", "Y", null);
+        long foreign = item(other, 1, "타인 옷", "상의", "CONFIRMED", "Y", null);
+        db.update("UPDATE public.closet_items SET recommend_yn = 'N' WHERE id = ?", coat);
+        var start = kstDayStart();
+        var requestId = recommendation(owner, start, "N", coat, foreign, hidden, top, draft);
+        recommendation(owner, start, "Y", hidden);
+        assertThat(db.update("UPDATE public.closet_items SET disp_yn = 'N' WHERE id = ?", hidden)).isEqualTo(1);
+        long active = calendar(owner, start.atZoneSameInstant(ZoneId.of("Asia/Seoul")).toLocalDate().toString(), "Y", hidden);
+        long savedWithHidden = saved(owner, OLDER, top, coat, hidden);
+        var calendarBefore = db.queryForList("SELECT * FROM public.outfit_calendar WHERE user_id = ?", owner);
+        var recsBefore = db.queryForList("SELECT * FROM public.outfit_recs WHERE user_id = ? ORDER BY request_id", owner);
+        String token = csrf(member);
+
+        long first = createFromBody(requestBody(requestId), token);
+        write(postRequest(requestBody(requestId)), token).andExpect(status().isConflict());
+        assertThat(savedIds()).containsExactlyInAnyOrder(first, savedWithHidden);
+        assertThat(savedItems(first)).containsExactlyInAnyOrder(top, coat);
+        assertThat(savedMockups(first)).isEqualTo("[]");
+        assertThat(savedItems(savedWithHidden)).containsExactlyInAnyOrder(top, coat, hidden);
+        assertThat(savedMockups(savedWithHidden)).isEqualTo("[]");
+        assertThat(db.queryForList("SELECT * FROM public.outfit_recs WHERE user_id = ? ORDER BY request_id", owner))
+                .isEqualTo(recsBefore);
+        assertThat(db.queryForList("SELECT * FROM public.outfit_calendar WHERE user_id = ?", owner)).isEqualTo(calendarBefore);
+        assertThat(calendarItems(active)).containsExactly(hidden);
+    }
+
+    @Test
+    void legacyRecommendationMockupsRoundTripAndMatchSnapshotDuplicates() throws Exception {
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        var start = kstDayStart();
+        var legacy = recommendation(owner, start, "N", top);
+        db.update("UPDATE public.outfit_recs SET mockups = CAST(? AS jsonb) WHERE request_id = ?",
+                json.writeValueAsString(List.of(KNIT)), legacy);
+        String token = csrf(member);
+
+        long saved = createFromBody(requestBody(legacy), token);
+        assertThat(savedItems(saved)).containsExactly(top);
+        assertThat(json.readTree(savedMockups(saved))).isEqualTo(json.readTree("""
+                [{"id":"mock:top/knit_black","key":"mockups/v1/top/knit_black.webp","name":"블랙 knit","category":"상의"}]
+                """));
+        mvc.perform(get(SAVED).session(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.outfits[0].savedOutfitId").value(Long.toString(saved)))
+                .andExpect(content().json("""
+                        {"outfits":[{"items":[{"id":"%d","mock":false},
+                          {"id":"mock:top/knit_black","name":"블랙 knit","category":"상의","mock":true,
+                           "previewUrl":"/api/closet/mockup?key=mockups/v1/top/knit_black.webp"}]}]}
+                        """.formatted(top)));
+        write(postRequest(requestBody(legacy)), token).andExpect(status().isConflict());
+        var sameComposition = recommendationWithMockups(start, "v27", List.of(KNIT), top);
+        write(postRequest(requestBody(sameComposition)), token).andExpect(status().isConflict());
+        long realOnly = createFromBody(requestBody(recommendation(owner, start, "N", top)), token);
+        assertThat(savedMockups(realOnly)).isEqualTo("[]");
+        assertThat(savedIds()).containsExactlyInAnyOrder(saved, realOnly);
+    }
+
+    @Test
+    void recommendationMockupsRoundTripAndDuplicatesCompareOnlyIdSets() throws Exception {
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        long coat = item(owner, 2, "코트", "아우터", "CONFIRMED", "Y", null);
+        var start = kstDayStart();
+        var both = recommendationWithMockups(start, "v27", List.of(DENIM, KNIT), top, coat);
+        // Recommendation persistence writes mock IDs from a map, not from history order.
+        db.update("UPDATE public.outfit_recs SET mockups = CAST(? AS jsonb) WHERE request_id = ?",
+                json.writeValueAsString(List.of(KNIT, DENIM)), both);
+        var sameIds = recommendationWithMockups(start, "v1", List.of(KNIT, DENIM), coat, top);
+        var subset = recommendationWithMockups(start, "v27", List.of(DENIM), top, coat);
+        String token = csrf(member);
+
+        long withBoth = createFromBody(requestBody(both), token);
+        write(postRequest(requestBody(sameIds)), token).andExpect(status().isConflict());
+        long withOne = createFromBody(requestBody(subset), token);
+        assertThat(savedItems(withBoth)).containsExactlyInAnyOrder(top, coat);
+        assertThat(savedItems(withOne)).containsExactlyInAnyOrder(top, coat);
+        assertThat(json.readTree(savedMockups(withBoth))).isEqualTo(json.readTree("""
+                [{"id":"mock:bottom/denim_black","key":"mockups/v27/bottom/denim_black.webp","name":"블랙 데님","category":"하의"},
+                 {"id":"mock:top/knit_black","key":"mockups/v27/top/knit_black.webp","name":"블랙 니트","category":"상의"}]
+                """));
+        // Saved composition must no longer depend on the source recommendation.
+        db.update("UPDATE public.outfit_recs SET history_details = NULL WHERE request_id = ?", both);
+        mvc.perform(get(SAVED).session(member)).andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"outfits":[
+                         {"savedOutfitId":"%d","items":[{"id":"%d","mock":false},{"id":"%d","mock":false},
+                          {"id":"mock:bottom/denim_black","mock":true}]},
+                         {"savedOutfitId":"%d","items":[{"id":"%d","mock":false},{"id":"%d","mock":false},
+                          {"id":"mock:bottom/denim_black","name":"블랙 데님","category":"하의","mock":true,
+                           "previewUrl":"/api/closet/mockup?key=mockups/v27/bottom/denim_black.webp"},
+                          {"id":"mock:top/knit_black","mock":true}]}]}
+                        """.formatted(withOne, top, coat, withBoth, top, coat)));
+    }
+
+    @Test
+    void putKeepsMockupsAndCalendarCopiesOnlyRealClothes() throws Exception {
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        long coat = item(owner, 2, "코트", "아우터", "CONFIRMED", "Y", null);
+        var start = kstDayStart();
+        String token = csrf(member);
+        long target = createFromBody(requestBody(recommendationWithMockups(start, "v27", List.of(DENIM), top)), token);
+        long differentMock = createFromBody(requestBody(recommendationWithMockups(start, "v1", List.of(KNIT), coat)), token);
+        long sameMock = createFromBody(requestBody(recommendationWithMockups(start, "v1", List.of(DENIM), top, coat)), token);
+        String snapshot = savedMockups(target);
+        write(putRequest(target, itemIds(Long.toString(coat))), token).andExpect(status().isNoContent());
+        write(putRequest(target, itemIds("%d,%d".formatted(coat, top))), token).andExpect(status().isConflict());
+        assertThat(savedItems(target)).containsExactly(coat);
+        assertThat(savedMockups(target)).isEqualTo(snapshot);
+        assertThat(savedItems(differentMock)).containsExactly(coat);
+        assertThat(savedItems(sameMock)).containsExactlyInAnyOrder(top, coat);
+
+        String date = CALENDAR + "/" + LEAP_DAY;
+        write(jsonRequest(put(date), "{\"savedOutfitId\":\"%d\"}".formatted(target)), token).andExpect(status().isNoContent());
+        mvc.perform(get(date).session(member)).andExpect(status().isOk()).andExpect(content().json("""
+                {"date":"2024-02-29","status":"WORN","items":[{"id":"%d","name":"코트","category":"아우터","previewUrl":null}]}
+                """.formatted(coat), JsonCompareMode.STRICT));
+        long fromCalendar = create(LEAP_DAY, token);
+        assertThat(savedMockups(fromCalendar)).isEqualTo("[]");
+        assertThat(savedItems(fromCalendar)).containsExactly(coat);
+        write(postRequest(dateBody(LEAP_DAY)), token).andExpect(status().isConflict());
+    }
+
+    @Test
+    void rejectsAnInvalidSnapshotAndStillRequiresAtLeastOneRealItem() throws Exception {
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        var start = kstDayStart();
+        var mockOnly = recommendationWithMockups(start, "v27", List.of(DENIM));
+        var legacyMockOnly = recommendation(owner, start, "N");
+        var unsafeLegacy = recommendation(owner, start, "N", top);
+        db.update("UPDATE public.outfit_recs SET mockups = CAST(? AS jsonb) WHERE request_id = ?",
+                json.writeValueAsString(List.of(DENIM)), legacyMockOnly);
+        db.update("UPDATE public.outfit_recs SET mockups = CAST(? AS jsonb) WHERE request_id = ?",
+                json.writeValueAsString(List.of("mock:top/knit_black.webp&sig=synthetic")), unsafeLegacy);
+        var unsafe = recommendationWithMockups(start, "v27", List.of(DENIM), top);
+        db.update("""
+                UPDATE public.outfit_recs SET history_details = jsonb_set(history_details,
+                    ARRAY['mocks', ?, 'preview_url'], to_jsonb(CAST(? AS text))) WHERE request_id = ?
+                """, DENIM, "/api/closet/mockup?key=mockups/v27/bottom/denim_black.webp&sig=synthetic", unsafe);
+        String token = csrf(member);
+        write(postRequest(requestBody(mockOnly)), token).andExpect(status().isConflict());
+        write(postRequest(requestBody(legacyMockOnly)), token).andExpect(status().isConflict());
+        write(postRequest(requestBody(unsafe)), token).andExpect(status().isServiceUnavailable());
+        write(postRequest(requestBody(unsafeLegacy)), token).andExpect(status().isServiceUnavailable());
+        assertThat(savedIds()).isEmpty();
+    }
+
+    @Test
+    void rejectsInconsistentRecommendationMockupIdsInsteadOfSavingAnIncompleteOutfit() throws Exception {
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        var start = kstDayStart();
+        var missingDetail = recommendationWithMockups(start, "v27", List.of(), top);
+        db.update("UPDATE public.outfit_recs SET mockups = '[\"mock:top/knit_black\"]'::jsonb WHERE request_id = ?", missingDetail);
+        var extraDetail = recommendationWithMockups(start, "v27", List.of(KNIT), top);
+        db.update("UPDATE public.outfit_recs SET mockups = '[]'::jsonb WHERE request_id = ?", extraDetail);
+        var missingMockInOrder = recommendationWithMockups(start, "v27", List.of(), top);
+        db.update("""
+                UPDATE public.outfit_recs SET history_details = jsonb_set(history_details,
+                    '{order,1}', to_jsonb(CAST(? AS text))) WHERE request_id = ?
+                """, KNIT, missingMockInOrder);
+        String token = csrf(member);
+
+        for (var requestId : List.of(missingDetail, extraDetail, missingMockInOrder)) {
+            write(postRequest(requestBody(requestId)), token).andExpect(status().isServiceUnavailable());
+        }
+        assertThat(savedIds()).isEmpty();
+    }
+
+    @Test
+    void postComparesExactSetsAcrossBothSourcesAndOnlyWithinTheMember() throws Exception {
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        long bottom = item(owner, 2, "바지", "하의", "CONFIRMED", "Y", null);
+        long coat = item(owner, 3, "코트", "아우터", "CONFIRMED", "Y", null);
+        long hidden = item(owner, 4, "숨긴 옷", "상의", "CONFIRMED", "N", null);
+        // Legacy links can refer to another member's items; the parent determines the duplicate scope.
+        long foreignSaved = saved(user(), NEWER, bottom, top);
+        calendar(owner, LEAP_DAY, "Y", top, bottom);
+        calendar(owner, "2024-03-01", "Y", coat, top);
+        calendar(owner, "2024-03-02", "Y", coat, bottom, top);
+        var start = kstDayStart();
+        var sameAfterFiltering = recommendation(owner, start, "N", hidden, bottom, top);
+        var subset = recommendation(owner, start, "N", hidden, top);
+        var overlap = recommendation(owner, start, "N", top, coat);
+        String token = csrf(member);
+
+        long first = create(LEAP_DAY, token);
+        write(postRequest(requestBody(sameAfterFiltering)), token).andExpect(status().isConflict());
+        long justTop = createFromBody(requestBody(subset), token);
+        long topAndCoat = createFromBody(requestBody(overlap), token);
+        write(postRequest(dateBody("2024-03-01")), token).andExpect(status().isConflict());
+        long allThree = create("2024-03-02", token);
+        assertThat(savedIds()).containsExactlyInAnyOrder(first, justTop, topAndCoat, allThree);
+        assertThat(savedItems(justTop)).containsExactly(top);
+        assertThat(savedItems(allThree)).containsExactlyInAnyOrder(top, bottom, coat);
+        assertThat(savedItems(foreignSaved)).containsExactlyInAnyOrder(top, bottom);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentPostsFromDifferentSourcesCreateOnlyOneSnapshot() throws Exception {
+        try {
+            long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+            long bottom = item(owner, 2, "바지", "하의", "CONFIRMED", "Y", null);
+            calendar(owner, LEAP_DAY, "Y", top, bottom);
+            var requestId = recommendation(owner, kstDayStart(), "N", bottom, top);
+            var otherSession = memberSession(owner);
+            String calendarToken = csrf(member);
+            String recommendationToken = csrf(otherSession);
+            var start = new CyclicBarrier(2);
+            try (var workers = Executors.newFixedThreadPool(2)) {
+                var calendarSave = workers.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return write(postRequest(dateBody(LEAP_DAY)), calendarToken).andReturn().getResponse().getStatus();
+                });
+                var recommendationSave = workers.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return mvc.perform(postRequest(requestBody(requestId)).session(otherSession).header(CSRF, recommendationToken))
+                            .andReturn().getResponse().getStatus();
+                });
+                assertThat(List.of(calendarSave.get(10, TimeUnit.SECONDS), recommendationSave.get(10, TimeUnit.SECONDS)))
+                        .containsExactlyInAnyOrder(201, 409);
+            }
+            assertThat(savedIds()).singleElement().satisfies(id -> assertThat(savedItems(id)).containsExactlyInAnyOrder(top, bottom));
+        } finally {
+            deleteCommittedFixtures();
+        }
+    }
+
+    @Test
+    void postFromRecommendationRejectsMissingForeignNonTodayAndUnsaveableRecommendations() throws Exception {
+        long other = user();
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        long hidden = item(owner, 2, "숨긴 바지", "하의", "CONFIRMED", "N", null);
+        long foreign = item(other, 1, "타인 옷", "상의", "CONFIRMED", "Y", null);
+        var start = kstDayStart();
+        var lastKstDay = start.minusNanos(1_000);
+        String token = csrf(member);
+        for (var missing : List.of(UUID.randomUUID(), recommendation(other, start, "N", foreign),
+                recommendation(other, lastKstDay, "N", foreign))) {
+            write(postRequest(requestBody(missing)), token).andExpect(status().isNotFound());
+        }
+        for (var conflict : List.of(recommendation(owner, lastKstDay, "N", top),
+                recommendation(owner, start.plusDays(1), "N", top), recommendation(owner, start, "N"),
+                recommendation(owner, start, "N", hidden, foreign))) {
+            write(postRequest(requestBody(conflict)), token).andExpect(status().isConflict());
+        }
+        assertThat(savedIds()).isEmpty();
     }
 
     @Test
@@ -331,6 +589,30 @@ class SavedOutfitPostgresIntegrationTest {
     }
 
     @Test
+    void putRejectsADuplicateChangeButAllowsAnUnchangedLegacyDuplicate() throws Exception {
+        long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
+        long bottom = item(owner, 2, "바지", "하의", "CONFIRMED", "Y", null);
+        long coat = item(owner, 3, "코트", "아우터", "CONFIRMED", "Y", null);
+        long target = saved(owner, NEWER, top, bottom);
+        long legacyDuplicate = saved(owner, OLDER, bottom, top);
+        long candidate = saved(owner, OLDER, coat);
+        long foreignSaved = saved(user(), NEWER, top, coat);
+        String token = csrf(member);
+        var sameIds = itemIds("%d,%d".formatted(bottom, top));
+
+        write(putRequest(target, sameIds), token).andExpect(status().isNoContent());
+        write(putRequest(candidate, sameIds), token).andExpect(status().isConflict());
+        assertThat(savedItems(target)).containsExactlyInAnyOrder(top, bottom);
+        assertThat(savedItems(legacyDuplicate)).containsExactlyInAnyOrder(top, bottom);
+        assertThat(savedItems(candidate)).containsExactly(coat);
+
+        write(putRequest(candidate, itemIds("%d,%d".formatted(coat, top))), token).andExpect(status().isNoContent());
+        assertThat(savedItems(candidate)).containsExactlyInAnyOrder(top, coat);
+        assertThat(savedItems(foreignSaved)).containsExactlyInAnyOrder(top, coat);
+        assertThat(savedIds()).containsExactlyInAnyOrder(target, legacyDuplicate, candidate);
+    }
+
+    @Test
     void putRejectsUnavailableItemsWithoutChangingTheSnapshotAndWritesCannotTargetForeignIds() throws Exception {
         long other = user();
         long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
@@ -377,8 +659,10 @@ class SavedOutfitPostgresIntegrationTest {
         String signedOutToken = csrf(signedOut);
         signedOut.removeAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
 
+        var requestId = recommendation(owner, kstDayStart(), "N", top);
         List<Supplier<MockHttpServletRequestBuilder>> requests = List.of(
                 () -> postRequest(dateBody(LEAP_DAY)),
+                () -> postRequest(requestBody(requestId)),
                 () -> putRequest(target, itemIds(Long.toString(replacement))),
                 () -> delete(SAVED + "/{id}", target));
         for (var request : requests) {
@@ -404,6 +688,14 @@ class SavedOutfitPostgresIntegrationTest {
         for (String invalid : List.of("", "[]", "{}", "{\"calendarDate\":null}", "{\"calendarDate\":20240229}",
                 "{\"calendarDate\":\"2024-02-29\",\"user_id\":1}",
                 "{\"calendarDate\":\"2024-02-29\",\"calendarDate\":\"2024-02-29\"}", dateBody(LEAP_DAY) + "{}")) {
+            write(postRequest(invalid), token).andExpect(status().isBadRequest());
+        }
+        String uuid = UUID.randomUUID().toString();
+        for (String invalid : List.of("{\"requestId\":null}", "{\"requestId\":123}", "{\"requestId\":\"1-2-3-4-5\"}",
+                "{\"requestId\":\" %s\"}".formatted(uuid), "{\"requestId\":\"%s\",\"requestId\":\"%s\"}".formatted(uuid, uuid),
+                "{\"calendarDate\":\"%s\",\"requestId\":\"%s\"}".formatted(LEAP_DAY, uuid),
+                "{\"calendarDate\":null,\"requestId\":\"%s\"}".formatted(uuid),
+                "{\"requestId\":\"%s\",\"user_id\":1}".formatted(uuid))) {
             write(postRequest(invalid), token).andExpect(status().isBadRequest());
         }
         String valid = itemIds(Long.toString(top));
@@ -433,6 +725,7 @@ class SavedOutfitPostgresIntegrationTest {
             long rejected = item(owner, 3, "코트", "아우터", "CONFIRMED", "Y", null);
             long active = calendar(owner, LEAP_DAY, "Y", next, rejected);
             long target = saved(owner, NEWER, old);
+            var requestId = recommendationWithMockups(kstDayStart(), "v27", List.of(DENIM), next, rejected);
             String token = csrf(member);
             // Force a real link-write failure while the application owns the transaction.
             String constraint = "saved_test_reject_" + rejected;
@@ -440,6 +733,8 @@ class SavedOutfitPostgresIntegrationTest {
                     + " CHECK (closet_item_id <> " + rejected + ") NOT VALID");
             try {
                 write(postRequest(dateBody(LEAP_DAY)), token).andExpect(status().isServiceUnavailable());
+                assertThat(savedIds()).containsExactly(target);
+                write(postRequest(requestBody(requestId)), token).andExpect(status().isServiceUnavailable());
                 assertThat(savedIds()).containsExactly(target);
                 write(putRequest(target, itemIds("%d,%d".formatted(next, rejected))), token)
                         .andExpect(status().isServiceUnavailable());
@@ -450,11 +745,17 @@ class SavedOutfitPostgresIntegrationTest {
                 db.execute("ALTER TABLE public.saved_outfit_items DROP CONSTRAINT " + constraint);
             }
         } finally {
-            db.update("DELETE FROM public.saved_outfits WHERE user_id = ?", owner);
-            db.update("DELETE FROM public.outfit_calendar WHERE user_id = ?", owner);
-            db.update("DELETE FROM public.closet_items WHERE user_id = ?", owner);
-            db.update("DELETE FROM public.user_info WHERE id = ?", owner);
+            deleteCommittedFixtures();
         }
+    }
+
+    private void deleteCommittedFixtures() {
+        db.update("DELETE FROM public.saved_outfits WHERE user_id = ?", owner);
+        db.update("DELETE FROM public.outfit_calendar WHERE user_id = ?", owner);
+        db.update("DELETE FROM public.outfit_recs_items WHERE request_id IN (SELECT request_id FROM public.outfit_recs WHERE user_id = ?)", owner);
+        db.update("DELETE FROM public.outfit_recs WHERE user_id = ?", owner);
+        db.update("DELETE FROM public.closet_items WHERE user_id = ?", owner);
+        db.update("DELETE FROM public.user_info WHERE id = ?", owner);
     }
 
     private String csrf(MockHttpSession session) throws Exception {
@@ -469,7 +770,11 @@ class SavedOutfitPostgresIntegrationTest {
     }
 
     private long create(String date, String token) throws Exception {
-        String body = write(postRequest(dateBody(date)), token).andExpect(status().isCreated())
+        return createFromBody(dateBody(date), token);
+    }
+
+    private long createFromBody(String request, String token) throws Exception {
+        String body = write(postRequest(request), token).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.savedOutfitId").isString()).andReturn().getResponse().getContentAsString();
         var result = json.readTree(body);
         assertThat(result.size()).isEqualTo(1);
@@ -494,6 +799,49 @@ class SavedOutfitPostgresIntegrationTest {
         return "{\"calendarDate\":\"%s\"}".formatted(date);
     }
 
+    private static String requestBody(UUID requestId) {
+        return "{\"requestId\":\"%s\"}".formatted(requestId);
+    }
+
+    private OffsetDateTime kstDayStart() {
+        return db.queryForObject("SELECT date_trunc('day', clock_timestamp(), 'Asia/Seoul')", OffsetDateTime.class);
+    }
+
+    private UUID recommendation(long userId, OffsetDateTime time, String selected, long... items) {
+        var requestId = UUID.randomUUID();
+        db.update("""
+                INSERT INTO public.outfit_recs (request_id, user_id, recommended_at, selected_yn)
+                VALUES (?, ?, ?, ?)
+                """, requestId, userId, time, selected);
+        for (long item : items) {
+            db.update("INSERT INTO public.outfit_recs_items (request_id, closet_item_id) VALUES (?, ?)", requestId, item);
+        }
+        return requestId;
+    }
+
+    private UUID recommendationWithMockups(OffsetDateTime time, String version, List<String> mockIds, long... items) {
+        var requestId = recommendation(owner, time, "N", items);
+        var details = json.createObjectNode();
+        var order = details.putArray("order");
+        for (long item : items) {
+            order.add(Long.toString(item));
+        }
+        details.putArray("reasons").add("추천 이유");
+        var mocks = details.putObject("mocks");
+        for (String id : mockIds) {
+            order.add(id);
+            boolean denim = DENIM.equals(id);
+            String subCategory = denim ? "데님" : "니트";
+            mocks.putObject(id).put("id", id).put("name", "블랙 " + subCategory).put("category", denim ? "하의" : "상의")
+                    .put("sub_category", subCategory).put("color", "블랙").put("color_hex", "#222222")
+                    .put("preview_url", "/api/closet/mockup?key=mockups/" + version + "/" + id.substring(5) + ".webp")
+                    .put("mock", true);
+        }
+        db.update("UPDATE public.outfit_recs SET history_details = CAST(? AS jsonb), mockups = CAST(? AS jsonb) WHERE request_id = ?",
+                json.writeValueAsString(details), json.writeValueAsString(mockIds), requestId);
+        return requestId;
+    }
+
     private static String itemIds(String entries) {
         return "{\"closetItemIds\":[%s]}".formatted(entries);
     }
@@ -509,6 +857,10 @@ class SavedOutfitPostgresIntegrationTest {
     private List<Long> savedItems(long outfitId) {
         return db.queryForList("SELECT closet_item_id FROM public.saved_outfit_items WHERE saved_outfit_id = ?",
                 Long.class, outfitId);
+    }
+
+    private String savedMockups(long outfitId) {
+        return db.queryForObject("SELECT mockups FROM public.saved_outfits WHERE outfit_id = ?", String.class, outfitId);
     }
 
     private List<Long> calendarItems(long id) {

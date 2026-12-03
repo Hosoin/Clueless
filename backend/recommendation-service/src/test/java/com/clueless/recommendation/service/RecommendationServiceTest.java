@@ -62,7 +62,8 @@ class RecommendationServiceTest {
         callOrder.verify(store).usage(USER, DAY);
         callOrder.verify(store).todaysOutfits(USER, DAY);
         callOrder.verify(store).lockEligibleItems(USER, List.of(DRESS.id()));
-        callOrder.verify(store).save(USER, DAY, result.requestId(), STYLE, List.of(DRESS.id()), java.util.Set.of());
+        callOrder.verify(store).save(USER, DAY, result.requestId(), STYLE, List.of(DRESS.id()), java.util.Set.of(),
+                "{\"order\":[\"13\"],\"reasons\":[],\"mocks\":{}}");
         callOrder.verify(transactions).commit(transaction);
     }
 
@@ -72,7 +73,7 @@ class RecommendationServiceTest {
         when(store.usage(USER, DAY)).thenReturn(4, 5);
         fails(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_REACHED");
         verify(transactions).rollback(transaction);
-        verify(store, never()).save(anyLong(), any(), any(), any(), any(), any());
+        verify(store, never()).save(anyLong(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -80,7 +81,7 @@ class RecommendationServiceTest {
         validMl();
         fails(HttpStatus.CONFLICT, "CLOSET_CHANGED");
         verify(transactions).rollback(transaction);
-        verify(store, never()).save(anyLong(), any(), any(), any(), any(), any());
+        verify(store, never()).save(anyLong(), any(), any(), any(), any(), any(), any());
     }
 
     @ParameterizedTest
@@ -145,7 +146,7 @@ class RecommendationServiceTest {
         var order = inOrder(store);
         order.verify(store).lockUser(USER);
         order.verify(store).todaysOutfits(USER, nextDay);
-        order.verify(store).save(eq(USER), eq(nextDay), any(), any(), eq(List.of(DRESS.id())), any());
+        order.verify(store).save(eq(USER), eq(nextDay), any(), any(), eq(List.of(DRESS.id())), any(), any());
         verify(store, never()).todaysOutfits(USER, DAY);
     }
 
