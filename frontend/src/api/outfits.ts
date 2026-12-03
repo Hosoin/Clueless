@@ -1,6 +1,8 @@
 // 코디 추천·선택 요청 (BE 'FE 전달 — 코디 추천·선택 API' 12/1 명세).
 //  - POST /api/outfits/recommend            코디 추천을 하나 만든다. 한국 시간(KST) 하루 5회까지, 성공할 때만 횟수를 쓴다
 //  - PUT  /api/outfits/{requestId}/selection 오늘 받은 추천 하나를 골라 서버의 오늘 캘린더에 반영한다 (저장한 코디에는 넣지 않는다)
+//  - 추천 코디 저장(saveRecommendation, 12/3): 서버에 '추천을 바로 저장'하는 API가 없어서, 위 선택과 캘린더·저장한 코디 API를
+//    이어 붙여 저장한다 (오늘 입을래요 → 오늘 날짜로 저장 → 오늘 캘린더 되돌리기)
 // 둘 다 로그인 세션 쿠키와 CSRF 토큰이 필요하다(closetFetch가 붙인다). 사용자 id나 Bearer 토큰은 보내지 않는다.
 // 처리 규칙
 //  - 403(CSRF 토큰 없음·틀림)이면 /api/auth/me로 토큰을 새로 받아 한 번만 다시 보낸다. 403은 서버가 처리 전에 거절한 것이라 횟수를 쓰지 않는다
@@ -10,7 +12,7 @@
 import { ApiError } from './error'
 import { CLOSET_URL, MOCK, closetFetch, mock } from './client'
 import { fetchMe } from './auth'
-import { mockSelectToday } from './calendar'
+import { deleteCalendarDay, getCalendarDay, mockSelectToday, saveCalendarAsOutfit, setCalendarDay } from './calendar'
 
 /** 추천 요청에 보낼 수 있는 스타일 (명세의 6개). 안 보내면(null) 서버가 저장된 좋아하는 스타일을 쓴다 */
 export const RECOMMEND_STYLES = ['미니멀', '클래식', '스트리트', '캐주얼', '페미닌', '스포티'] as const
@@ -133,12 +135,25 @@ const MOCK_ITEMS: RecommendItem[] = [
   { id: '103', name: '블랙 슬랙스', category: '하의', sub_category: '슬랙스', color: '블랙', color_hex: '#1E2235', preview_url: null },
   { id: '102', name: '카멜 코트', category: '아우터', sub_category: '코트', color: '카멜', color_hex: null, preview_url: null },
 ]
-/** 가짜 추천을 만든 날(KST)과 그날 받은 횟수. 날이 바뀌면 다시 5회 */
-let mockDay = '', mockUsed = 0
-/** 오늘 받은 가짜 추천: id → 든 옷 id (선택은 오늘 받은 것만 되고, 고르면 가짜 캘린더의 오늘이 이 옷들로 바뀐다) */
-const mockIssued = new Map<string, string[]>()
 /** 한국 시간 기준 오늘 (YYYY-MM-DD) */
 const kstToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+/** 가짜 추천 기록을 남겨 두는 이 기기 저장소 키 (가짜 데이터일 때만 씀) */
+const MOCK_KEY = 'clueless.mockRecs'
+/** 가짜 추천 기록을 읽는다. 진짜 서버가 DB에 오늘 추천을 남기는 것처럼, 새로고침해도 오늘 받은 추천을 고르거나 저장할 수 있게
+ *  이 기기에 둔다 (12/3: 메모리에만 두니 새로고침 뒤 카드의 저장·입을래요가 '오늘 받은 추천만 고를 수 있어요'로 실패했다) */
+function readMock(): { day: string; used: number; issued: [string, string[]][] } {
+  try { const v = JSON.parse(localStorage.getItem(MOCK_KEY) ?? 'null'); if (v && typeof v.day === 'string' && Array.isArray(v.issued)) return v } catch { /* 없거나 깨졌으면 새로 */ }
+  return { day: '', used: 0, issued: [] }
+}
+const saved0 = readMock()
+/** 가짜 추천을 만든 날(KST)과 그날 받은 횟수. 날이 바뀌면 다시 5회 */
+let mockDay = saved0.day, mockUsed = saved0.used
+/** 오늘 받은 가짜 추천: id → 든 옷 id (선택은 오늘 받은 것만 되고, 고르면 가짜 캘린더의 오늘이 이 옷들로 바뀐다) */
+const mockIssued = new Map<string, string[]>(saved0.issued)
+/** 가짜 추천 기록을 이 기기에 적어 둔다 (mockRecommend가 추천을 만들 때마다) */
+function writeMock() {
+  try { localStorage.setItem(MOCK_KEY, JSON.stringify({ day: mockDay, used: mockUsed, issued: [...mockIssued] })) } catch { /* 저장이 막혀도 이번 화면에서는 동작한다 */ }
+}
 /** 가짜 추천: 상의 하나 + 하의 + (번갈아) 코트. 스타일은 이유 문구에만 넣는다 */
 function mockRecommend(style: RecommendStyle | null): Promise<Recommendation> {
   const today = kstToday()
@@ -148,6 +163,7 @@ function mockRecommend(style: RecommendStyle | null): Promise<Recommendation> {
   const top = MOCK_ITEMS[mockUsed % 2], items = [top, MOCK_ITEMS[2], ...(mockUsed % 2 ? [MOCK_ITEMS[3]] : [])]
   const requestId = crypto.randomUUID()
   mockIssued.set(requestId, items.map((it) => it.id))
+  writeMock()
   return mock({
     requestId, items, remaining: 5 - mockUsed, template: '가짜 템플릿', modelVersion: '가짜',
     reasons: [`${style ? `${style} 스타일로 ` : ''}오늘 날씨에 맞춰 골랐어요 (가짜 추천 ${mockUsed}번째)`],
@@ -202,4 +218,58 @@ export async function selectOutfit(requestId: string): Promise<void> {
   }
   const res = await sendWithCsrf(() => closetFetch(`/api/outfits/${requestId}/selection`, { method: 'PUT', timeoutMs: SELECT_TIMEOUT_MS }))
   if (res.status !== 204 && !res.ok) throw await outfitError(res)
+}
+
+/**
+ * 받은 추천 코디를 '저장한 코디'에 넣는다 (홈 카드의 저장 버튼, 12/3). 새 저장 코디 id(savedOutfitId)를 돌려준다.
+ * 서버의 저장(POST /api/saved-outfits)은 날짜만 받아 그날 캘린더의 코디를 복사하는 방식뿐이라, 아래 순서로 이어 붙인다.
+ *  1) 오늘 캘린더를 기억한다 (getCalendarDay). 비어 있으면 null
+ *  2) 이 추천을 오늘 코디로 고른다 (selectOutfit). 서버가 이 추천을 '고름(Y)'으로 바꾸고 오늘 캘린더를 이 코디로 바꾼다
+ *  3) 오늘 날짜로 저장한다 (saveCalendarAsOutfit). 오늘 캘린더(= 이 추천)가 저장한 코디 목록에 새로 들어간다
+ *  4) 오늘 캘린더를 1)의 상태로 되돌린다 (restoreToday). 저장만 하려던 코디가 오늘 입은 코디로 남지 않게 한다
+ * - prevPicked: 이 기기에서 오늘 코디로 고른 추천의 requestId. 있으면 되돌릴 때 그 추천을 다시 골라 서버의 '고름' 표시도 되돌린다.
+ *   (서버에 '고르기 취소'가 없어서, 원래 고른 추천이 없었으면 저장한 추천이 '고름'으로 남는다. 캘린더는 지우므로 화면에는 영향이 없다)
+ * - 2)·3)이 실패해도 4)는 꼭 한다(2가 이미 캘린더를 바꿨을 수 있음). 그 뒤 원래 오류를 그대로 던진다
+ * - 4)가 실패하면 한 번 더 시도하고, 그래도 안 되면 '저장은 됐지만 오늘 캘린더를 되돌리지 못했다'는 오류를 던진다
+ * - 기본 옷(목업)은 내 옷장 옷이 아니라 캘린더에 들어가지 않아서, 저장한 코디에서도 빠진다
+ * - 요청을 3~5번 보내므로 화면은 끝날 때까지 다른 추천 요청·고르기를 막는다 (queries/outfits.ts의 mutationKey ['outfits', ...])
+ */
+export async function saveRecommendation(requestId: string, prevPicked: string | null): Promise<string> {
+  const date = kstToday()
+  const before = await getCalendarDay(date)
+  let savedId: string
+  try {
+    await selectOutfit(requestId)
+    savedId = await saveCalendarAsOutfit(date)
+  } catch (e) {
+    await restoreToday(date, before, prevPicked).catch(() => { /* 원래 오류(e)를 알리는 게 먼저다 */ })
+    throw e
+  }
+  try {
+    await restoreToday(date, before, prevPicked)
+  } catch {
+    try { await restoreToday(date, before, prevPicked) } catch {
+      throw new ApiError(0, 'RESTORE_FAILED', '코디는 저장했지만 오늘 캘린더를 되돌리지 못했어요. 캘린더에서 오늘 코디를 확인해 주세요')
+    }
+  }
+  return savedId
+}
+
+/**
+ * 오늘 캘린더를 저장 전 상태(before)로 되돌린다 (saveRecommendation의 4단계).
+ * - 원래 고른 추천(prevPicked)이 있으면 그 추천을 다시 고른다 → 서버의 '고름' 표시와 오늘 캘린더가 함께 돌아온다.
+ *   그 뒤 캘린더를 직접 고쳐 둔 경우(옷 구성이 다름)를 위해 옷 구성을 한 번 더 맞춘다
+ * - 고른 추천은 없고 캘린더에 직접 넣은 코디가 있었으면 그 옷 구성을 다시 넣는다
+ * - 원래 비어 있었으면 오늘 캘린더를 지운다 (이미 없으면 404라 무시)
+ */
+async function restoreToday(date: string, before: Awaited<ReturnType<typeof getCalendarDay>>, prevPicked: string | null) {
+  if (prevPicked && before) {
+    await selectOutfit(prevPicked)
+    const now = await getCalendarDay(date)
+    const same = (a: { id: string }[] = [], b: { id: string }[] = []) => a.length === b.length && a.every((x) => b.some((y) => y.id === x.id))
+    if (!same(now?.items, before.items)) await setCalendarDay(date, { closetItemIds: before.items.map((it) => it.id) })
+    return
+  }
+  if (before?.items.length) return setCalendarDay(date, { closetItemIds: before.items.map((it) => it.id) })
+  await deleteCalendarDay(date).catch((e) => { if (!(e instanceof ApiError && e.status === 404)) throw e })
 }

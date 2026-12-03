@@ -108,6 +108,9 @@ type MockActions = {
   sendFriendReq: (req: FriendReq) => boolean
   /** 보낸 친구 요청을 취소한다 */
   cancelFriendReq: (user: string) => void
+  /** 친구를 끊는다: 친구 목록에서 뺀다 (친구 프로필의 '친구 끊기').
+   *  주고받은 코디 부탁(asks)은 그대로 둔다 (12/3 결정). 다시 친구가 되려면 친구 요청을 새로 보내야 한다 */
+  removeFriend: (user: string) => void
   /** 이 옷을 친구에게 보여 줄지 바꾼다. ids를 여러 개 주면 on 값으로 한꺼번에 맞춘다 ('모두 선택'·'모두 해제') */
   setShared: (ids: number[], on: boolean) => void
   /** 코디 부탁을 올린다 (id는 여기서 정한다) */
@@ -201,6 +204,7 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     return true
   },
   cancelFriendReq: (user) => set((s) => ({ friendOut: s.friendOut.filter((r) => r.user !== user) })),
+  removeFriend: (user) => set((s) => ({ friends: s.friends.filter((f) => f.user !== user) })),
   setShared: (ids, on) => set((s) => {
     const shared = new Set(s.shared)
     ids.forEach((id) => { if (on) shared.add(id); else shared.delete(id) })
