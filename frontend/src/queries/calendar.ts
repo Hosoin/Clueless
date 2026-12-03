@@ -5,8 +5,8 @@
 // - 실패하면 이유를 알림으로 띄운다. 로그인이 풀린 401은 queries/client.ts가 로그인 화면으로 보낸다
 import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
 import * as cal from '../api/calendar'
-import type { CalendarInput } from '../api/calendar'
-import { errorText } from '../api/error'
+import type { CalendarInput, OutfitPiece } from '../api/calendar'
+import { ApiError, errorText } from '../api/error'
 import { toast } from '../ui'
 import { isUnauthorized, queryClient } from './client'
 
@@ -58,6 +58,22 @@ export const useSaveDayAsOutfit = () => useMutation({
   mutationKey: ['calendar-write', 'save-day'],
   mutationFn: (date: string) => cal.saveCalendarAsOutfit(date),
   onSuccess: invalidateSaved, onError: notify,
+})
+/**
+ * 오늘 받은 추천을 저장한 코디로 만든다 (POST { requestId }, 12/3). 기본 옷(목업)도 함께 저장된다.
+ * 409는 이 요청에서 '이미 저장한 코디'다 (내 옷이 하나도 없는 코디는 홈이 보내기 전에 막으므로).
+ * 그래서 공통 알림(notify) 대신 이 요청에 맞는 문구를 띄운다. pieces는 가짜 데이터 상태에서만 쓴다 (api/calendar.ts)
+ */
+export const useSaveRecommendation = () => useMutation({
+  mutationKey: ['calendar-write', 'save-rec'],
+  mutationFn: ({ requestId, pieces }: { requestId: string; pieces: OutfitPiece[] }) => cal.saveRecommendationAsOutfit(requestId, pieces),
+  onSuccess: invalidateSaved,
+  onError: (e: unknown) => {
+    if (isUnauthorized(e)) return
+    if (e instanceof ApiError && e.status === 409) { invalidateSaved(); toast('이미 저장한 코디예요. 저장한 코디에서 볼 수 있어요'); return }
+    if (e instanceof ApiError && e.status === 404) { toast('오늘 받은 추천만 저장할 수 있어요. 새로 추천받아 주세요'); return }
+    toast(errorText(e))
+  },
 })
 /** 저장한 코디를 지운다 (DELETE). 그 코디를 넣어 둔 캘린더 날짜는 그대로 남는다 */
 export const useDeleteSavedOutfit = () => useMutation({

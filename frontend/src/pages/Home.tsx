@@ -43,9 +43,10 @@ import { go } from '../nav'
 import { scrollToTop } from '../scrollMode'
 import { RECOMMEND_STYLES } from '../api/outfits'
 import type { Recommendation, RecommendStyle } from '../api/outfits'
-import { errorText } from '../api/error'
+import { ApiError, errorText } from '../api/error'
 import { isUnauthorized } from '../queries/client'
 import { useOutfitsBusy, useRecommend, useRecommendBusy, useSelectOutfit } from '../queries/outfits'
+import { useCalendarBusy, useSaveRecommendation } from '../queries/calendar'
 import { useClosetCount, useIsDeletedItem } from '../queries/items'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
@@ -121,8 +122,25 @@ function askAddClothes() {
     </>
   ))
 }
-/** 받은 추천을 오늘 코디로 고를지 묻는 창을 연다 */
+/**
+ * 기본 옷(목업)과 내 옷 구분 (12/3).
+ * 옷장이 비었거나 부족하면 추천이 기본 옷으로 빈 칸을 채운다. 기본 옷은 id가 숫자가 아니고('mock:top/tshirt_white' 등) 내 옷장에 없는 옷이다.
+ * - 추천은 기본 옷으로도 받을 수 있지만, 내 옷이 한 벌도 없는 코디는 캘린더(입은 코디·입을 코디)에도 저장한 코디에도 넣을 수 없다.
+ *   서버도 내 옷이 하나도 없으면 거절한다(고르기는 원인 안내 없는 실패, 저장은 409). 그래서 앱에서 미리 막고 안내한다 (NO_SAVE_MOCK)
+ * - 내 옷이 한 벌이라도 있으면 저장할 수 있다
+ *   - 저장 버튼(저장한 코디): 기본 옷까지 함께 저장된다 (BE 12/3 81f4013, useSaveRecommendation)
+ *   - '이 코디로 입을래요'(오늘 캘린더): 기본 옷까지 캘린더에 남는다. BE가 캘린더 응답에도 기본 옷을 id('mock:…')와 함께
+ *     내려주기로 했다 (12/3 합의, api/calendar.ts의 OutfitPiece.mock)
+ */
+const isMyItem = (id: string) => /^\d+$/.test(id)
+/** 이 추천에 내 옷장 옷이 한 벌이라도 있는지 */
+const hasMyItem = (rec: Recommendation) => rec.items.some((it) => isMyItem(it.id))
+/** 기본 옷만 있는 코디를 저장하려 할 때 알림 */
+const NO_SAVE_MOCK = '기본 옷으로만 된 코디는 저장할 수 없어요. 내 옷이 한 벌이라도 들어간 코디만 저장할 수 있어요'
+
+/** 받은 추천을 오늘 코디로 고를지 묻는 창을 연다. 기본 옷만 있는 코디면 창 대신 안내만 띄운다 */
 function askSelect(rec: Recommendation) {
+  if (!hasMyItem(rec)) return toast(NO_SAVE_MOCK)
   openModal(() => <SelectRec rec={rec} />)
 }
 /** 추천 고르기 창의 내용. 저장하기를 누르면 서버에 고르고(useSelectOutfit), 응답(204)이 온 뒤에 완료를 알린다 */
@@ -496,6 +514,21 @@ function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: st
   const its = [...rec.items].sort((a, b) => cardRank(a.category) - cardRank(b.category))
   const nameOf = (it: Recommendation['items'][number]) => it.name ?? it.sub_category ?? it.category
   const gone = useIsDeletedItem()
+  // 저장 버튼: 오늘 받은 추천을 저장한 코디로 (기본 옷 포함). saved는 이 카드에서 저장했거나 이미 저장돼 있던(409) 표시라
+  // 채운 아이콘으로 바꾸고 다시 보내지 않는다. 서버 저장 목록에는 추천 id가 없어서, 앱을 새로 열면 빈 아이콘으로 돌아간다
+  const saveRec = useSaveRecommendation(), busy = useCalendarBusy()
+  const [saved, setSaved] = useState(false)
+  const save = () => {
+    if (saved) return toast('이미 저장한 코디예요. 저장한 코디에서 볼 수 있어요')
+    if (!hasMyItem(rec)) return toast(NO_SAVE_MOCK)
+    if (busy) return
+    // 가짜 데이터 상태에서만 쓰는 옷 목록 (서버로는 requestId만 간다)
+    const pieces = rec.items.map((it) => ({ id: it.id, name: it.name, category: it.category, previewUrl: it.preview_url, mock: !isMyItem(it.id) }))
+    saveRec.mutate({ requestId: rec.requestId, pieces }, {
+      onSuccess: () => { setSaved(true); toast('코디를 저장했어요. 캘린더의 저장한 코디에서 볼 수 있어요') },
+      onError: (e) => { if (e instanceof ApiError && e.status === 409) setSaved(true) },
+    })
+  }
   return (
     <div className="lookcard">
       <div className={`lc-photos n${Math.min(its.length, 5)}`}>
@@ -509,7 +542,7 @@ function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: st
             {it.preview_url ? <img src={it.preview_url} alt="" /> : <span className="lbl">{nameOf(it)}</span>}
             <span className="cat">{it.category}</span>
           </>
-          return /^\d+$/.test(it.id)
+          return isMyItem(it.id)
             ? <button key={it.id} type="button" className="lc-slot" aria-label={`${nameOf(it)} 자세히 보기`} onClick={() => openClosetItem({ id: it.id, name: nameOf(it), previewUrl: it.preview_url })}>{inner}</button>
             : <div key={it.id} className="lc-slot">{inner}</div>
         })}
@@ -518,11 +551,10 @@ function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: st
         <span className="no">Look {String(n).padStart(2, '0')}</span>
         <span className="lc-right">
           <span className="st">{style}</span>
-          {/* 저장 (자리만, 12/3): 마음에 드는 코디를 나중에 입으려고 '저장한 코디'에 넣는 버튼.
-              서버에는 추천 코디를 바로 저장하는 API가 없어 BE에 요청해 두었다. 그때까지는 누르면 곧 열린다는 알림만 띄운다.
-              (예전에 '오늘 입을래요 → 날짜로 저장 → 캘린더 되돌리기'로 이어 붙여 저장했지만 요청이 여러 번 가고 불안정해 뺐다)
-              API가 생기면 queries/에 저장 훅을 만들어 여기서 부르고, 저장한 코디는 채운 아이콘(SaveIc on)으로 보인다 */}
-          <button className="lc-save" aria-label="이 코디 저장하기" onClick={() => toast('저장 기능은 곧 열려요')}><SaveIc on={false} /></button>
+          {/* 저장 (12/3): 마음에 드는 코디를 나중에 입으려고 '저장한 코디'에 넣는 버튼 (POST /api/saved-outfits { requestId }).
+              내 옷과 기본 옷이 섞인 코디는 기본 옷까지 함께 저장된다. 기본 옷만 있는 코디는 막고 안내한다 (hasMyItem).
+              저장하면 채운 아이콘(SaveIc on)으로 바뀐다 */}
+          <button className="lc-save" aria-label={saved ? '저장한 코디' : '이 코디 저장하기'} aria-pressed={saved} onClick={save}><SaveIc on={saved} /></button>
         </span>
       </div>
       <p className="lc-names">{its.map(nameOf).join(' · ')}</p>
