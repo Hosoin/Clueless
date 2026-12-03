@@ -373,6 +373,8 @@ html.winscroll .stick{bottom:var(--navh)}
 .alias-field{margin-top:16px}
 .lb .ph.big{cursor:default}                  /* 크게 보기 사진은 누르는 곳이 아니라 보여 주기만 함 */
 .lb .link.lb-del{display:block;margin:6px auto 0}  /* 크게 보기 맨 아래 '옷장에서 삭제' 링크 */
+/* 옷 삭제 확인 창의 '※ 저장된 코디에 포함된 옷입니다.': 회색 설명(.sub)보다 눈에 띄게 진하고 굵은 글씨. 색은 변수라 다크에서도 맞춰진다 */
+.modal .del-note{margin:10px 0 0;font-size:13px;font-weight:600;color:var(--ink)}
 /* 로딩 링: 회색 동그라미 위로 진한 한 조각이 돈다. 색은 글자색(currentColor)을 따라가서 다크 모드에서도 보인다 */
 .spin-ring{display:inline-block;width:28px;height:28px;border:3px solid var(--line);border-top-color:currentColor;border-radius:50%;animation:spin-ring .8s linear infinite}
 @keyframes spin-ring{to{transform:rotate(360deg)}}
