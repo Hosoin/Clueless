@@ -119,6 +119,9 @@ type MockActions = {
   proposeAsk: (id: number, prop: Proposal) => void
   /** 내 부탁에서 입을 조합을 정한다 (null이면 다시 고르기) */
   chooseProposal: (id: number, index: number | null) => void
+  /** 내 코디 부탁을 취소한다 (12/3, 정책 이슈 #181). 서버에서는 기록을 남기고 새 제안만 막는 취소지만,
+   *  취소한 부탁을 어떻게 보여 줄지는 FE·BE 합의 전이라 가짜 데이터에서는 목록에서 뺀다 */
+  cancelAsk: (id: number) => void
   /** 옷 등록에서 확정한 옷을 홈 코디 줄에도 넣는다 (맨 앞) */
   addItems: (items: Item[]) => void
   setItemExcluded: (id: number, on: boolean) => void
@@ -213,6 +216,7 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     asks: s.asks.map((a) => (a.id === id && !a.props.some((p) => p.mine) ? { ...a, props: [...a.props, prop] } : a)),
   })),
   chooseProposal: (id, index) => set((s) => ({ asks: s.asks.map((a) => (a.id === id ? { ...a, chosen: index } : a)) })),
+  cancelAsk: (id) => set((s) => ({ asks: s.asks.filter((a) => a.id !== id) })),
 
   addItems: (items) => set((s) => ({ items: [...items, ...s.items] })),
   setItemExcluded: (id, on) => set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, ex: on } : it)) })),
