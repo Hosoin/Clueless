@@ -122,11 +122,13 @@ export default function Post() {
         <div className="pc-cap">
           <p><b>{who}</b>{p.body}</p>
           <button className={`pc-heart ${liked.has(p.id) ? 'on' : ''}`} aria-pressed={liked.has(p.id)} aria-label="좋아요" onClick={() => { if (needLogin('로그인하면 좋아요를 누를 수 있어요')) return; toggleLike(p.id) }}><Heart on={liked.has(p.id)} />{p.likes}</button>
-          <button className="pc-heart" aria-label="댓글 쓰기" onClick={() => setFocusIn(Date.now())}><Cmt />{p.cmts}</button>
+          <button className="pc-heart" aria-label="댓글 쓰기" onClick={() => setFocusIn(Date.now())}><Cmt />{cm.length}</button>
         </div>
         {/* 입은 옷은 보여 주지 않는다 (12/2): 오늘 코디는 사진과 한 줄만 올리고, 테이블 초안(ootd_posts)에도 글과 옷을 잇는 칸이 없다 */}
         <p className="pc-sub">{p.ago}</p>
-        <p className="secttl">댓글 {p.cmts}</p>
+        {/* 댓글 수는 보이는 댓글 목록의 개수로 센다 (12/3 버그: 가짜 데이터의 숫자 cmts와 실제 예시 댓글 수가 달라 '댓글 5'인데 목록이 비어 있었다.
+            정책 #180도 목록과 집계가 일치해야 한다고 한다). 서버를 연결하면 응답의 commentCount를 쓴다 */}
+        <p className="secttl">댓글 {cm.length}</p>
         {/* 답글(대댓글)은 숨김 (12/3): 예시 댓글에 들어 있는 답글도 보이지 않게 댓글 줄만 그린다. 다시 보이려면 아래 주석의 답글 부분을 되살린다
             {cm.map((c, i) => <Fragment key={i}>{row(c, i)}{c.replies.map((r, j) => row(r, i, j))}</Fragment>)} */}
         {cm.map((c, i) => <Fragment key={i}>{row(c, i)}</Fragment>)}
