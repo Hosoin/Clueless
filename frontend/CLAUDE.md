@@ -97,7 +97,7 @@
 | `src/rules.ts` | `findItem`, `hexOf` | 옷 찾기, 옷 색 |
 | | `nameOf`, `clothOf` | 커뮤니티에 보일 이름(내 닉네임·친구 닉네임), 코디 부탁·친구 옷장의 옷(내 옷, 없으면 예시 옷 `exampleItem`) |
 | | `worn`, `wornNote`, `dayLabel`, `daysSince` | "어제 입음" 같은 날짜 문구, 오늘까지 며칠 지났는지 |
-| | `eun`, `iga`, `eulreul`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
+| | `eun`, `iga`, `eulreul`, `wagwa`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 과/와, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
 | | `matchText`, `fit`, `isPast` | 코디가 어울리는지 판단, 최근 입은 옷인지 |
 | `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창. 창 내용은 컴포넌트로 그려져서 안에서 훅을 쓸 수 있다 |
 | | `askPermission` | 사진·카메라·위치 접근 권한 묻기 |

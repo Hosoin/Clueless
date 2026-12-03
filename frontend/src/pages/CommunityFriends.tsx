@@ -18,6 +18,7 @@ import { isFriendTag } from '../api/friends'
 import type { FriendLookup } from '../api/friends'
 import { errorText } from '../api/error'
 import { useAnswerFriendRequest, useCancelFriendRequest, useFriendRequests, useFriends, useLookupFriend, useMyFriendTag, useSendFriendRequest } from '../queries/friends'
+import { wagwa } from '../rules'
 import { toast } from '../ui'
 
 /** 신청 시각(UTC)을 '방금'·'3시간 전'·'2일 전'처럼 짧게 */
@@ -92,7 +93,7 @@ export default function CommunityFriends() {
               <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>{agoText(r.requestedAt, now)}</small></span>
               <span className="cm-acts">
                 <button disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'reject' }, { onSuccess: () => toast('요청을 거절했어요') })}>거절</button>
-                <button className="ink" disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'accept' }, { onSuccess: () => toast(`${r.nickName ?? '친구'}와 친구가 됐어요`) })}>수락</button>
+                <button className="ink" disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'accept' }, { onSuccess: () => { const n = r.nickName ?? '친구'; toast(`${n}${wagwa(n)} 친구가 됐어요`) } })}>수락</button>
               </span>
             </div>
           ))}

@@ -42,6 +42,8 @@ export const eun = (w: string) => (jongOf(w) ? '은' : '는')
 export const iga = (w: string) => (jongOf(w) ? '이' : '가')
 /** '을/를' */
 export const eulreul = (w: string) => (jongOf(w) ? '을' : '를')
+/** '과/와' (예: 소연과, 지우와). 친구 수락 알림 '○○와 친구가 됐어요'에 쓴다 (12/3) */
+export const wagwa = (w: string) => (jongOf(w) ? '과' : '와')
 /** '으로/로'. ㄹ 받침도 '로'다 (예: 니트로, 데님으로, 팔로워만으로, 원피스 한 벌로) */
 export const euro = (w: string) => { const j = jongOf(w); return j === 0 || j === 8 ? '로' : '으로' }
 
