@@ -26,7 +26,7 @@
 //   아바타 보기(12/1 재구성): 흰 카드 왼쪽에 아바타 칸(점선), 오른쪽에 지금 입은 옷 사진을 세로로 놓고 맨 아래에 [+ 겹쳐 입기].
 //   옷 사진을 누르면 그 줄의 옷 고르기 창이 열린다(덧입기 등 겹쳐 입은 옷은 그 창의 '빼기'로 뺀다). 카드 바로 아래 [이 코디로 입을래요]
 import { useEffect, useRef, useState } from 'react'
-import { ChevUp, Plus, SpinIc, StyleIc, TabIcon } from '../components/Icons'
+import { ChevUp, Plus, SaveIc, SpinIc, StyleIc, TabIcon } from '../components/Icons'
 import { Ph, PhPair } from '../components/Ph'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
@@ -43,7 +43,7 @@ import { RECOMMEND_STYLES } from '../api/outfits'
 import type { Recommendation, RecommendStyle } from '../api/outfits'
 import { errorText } from '../api/error'
 import { isUnauthorized } from '../queries/client'
-import { useOutfitsBusy, useRecommend, useSelectOutfit } from '../queries/outfits'
+import { useOutfitsBusy, useRecommend, useSaveRec, useSelectOutfit } from '../queries/outfits'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
 import { useHomeCombo, useHomeStore } from '../stores/home'
@@ -156,7 +156,7 @@ export default function Home() {
   const pref = useSessionStore((s) => s.pref), region = useSessionStore((s) => s.region)
   const today = useClockStore((s) => s.today)
   const weather = useWeather()
-  const recommend = useRecommend(), busy = useOutfitsBusy()
+  const recommend = useRecommend(), saveRec = useSaveRec(), busy = useOutfitsBusy()
   const scrRef = useRef<HTMLElement>(null)
   // 앱에 들어와 홈이 처음 그려질 때 위치 권한을 저절로 확인하고 지역·날씨를 맞춘다 (앱을 켤 때마다 한 번, locate.tsx의 autoLocate)
   useEffect(() => { void autoLocate() }, [])
@@ -259,6 +259,21 @@ export default function Home() {
   // 보기를 바꾸면 맨 위로. 기기에 따라 화면 칸 또는 페이지 전체를 올린다 (scrollMode.ts)
   const setView = (v: typeof view) => { home.setHomeView(v); scrollToTop(scrRef.current) }
   /**
+   * 카드의 저장 버튼 (12/3): 받은 추천 코디를 '저장한 코디'에 넣는다 (queries/outfits.ts의 useSaveRec).
+   * 서버에 추천을 바로 저장하는 API가 없어 '오늘 입을래요 → 오늘 날짜로 저장 → 오늘 캘린더 되돌리기'로 저장한다(api/outfits.ts).
+   * 그래서 저장해도 오늘 입을 코디(캘린더)는 그대로다.
+   * - 이미 저장한 코디면 다시 보내지 않는다 (POST가 보낼 때마다 새 저장 코디를 만들어 같은 코디가 두 번 들어감)
+   * - 되돌릴 때 쓸 '원래 고른 추천'은 이 기기에 적어 둔 것(day.picked) → 홈 저장소의 recPicked(오늘 받은 추천일 때만) 순서로 찾는다
+   */
+  const saveLook = (r: Recommendation) => {
+    if (day.saved[r.requestId]) return toast('이미 저장한 코디예요. 캘린더의 저장한 코디에서 볼 수 있어요')
+    if (busy) return
+    const prevPicked = day.picked ?? (recPicked && day.recs.some((x) => x.requestId === recPicked) ? recPicked : null)
+    saveRec.mutate({ requestId: r.requestId, prevPicked }, {
+      onSuccess: () => { setDay(loadTodayRecs(today)); toast('저장했어요. 캘린더의 저장한 코디에서 볼 수 있어요') },
+    })
+  }
+  /**
    * [코디 추천받기]를 눌렀을 때 (하단 고정 줄). 오늘 남은 횟수가 없으면 아무것도 하지 않는다 (버튼도 꺼짐).
    * 서버에 코디 추천을 하나 받는다 (queries/outfits.ts의 useRecommend). 내 지역 격자와 고른 스타일('추천'이면 보내지 않음)을 보낸다.
    * - 내 지역을 모르면(격자 없음) 보내지 않고 위치를 켜 달라고 알린다 (명세: location 필수)
@@ -327,7 +342,7 @@ export default function Home() {
             </div>
           ) : (
             <div className="looktrack" ref={trackRef} onScroll={onTrackScroll}>
-              {day.recs.map((r, i) => <LookCard key={r.requestId} rec={r} n={i + 1} style={styleOf(r)} />)}
+              {day.recs.map((r, i) => <LookCard key={r.requestId} rec={r} n={i + 1} style={styleOf(r)} saved={!!day.saved[r.requestId]} busy={busy} onSave={() => saveLook(r)} />)}
               {(!done || busy) && (
                 /* key에 번호를 넣어 새 추천이 오면 빈 카드를 새로 만든다. 같은 칸을 다시 쓰면 브라우저가 맞춰 두던 이 칸을 따라
                    한 칸 뒤로 넘어가 버려서, 방금 받은 코디를 못 보고 다음 빈 카드가 보였다 (12/3) */
@@ -449,9 +464,12 @@ export default function Home() {
 /** 체크 표시 (오늘 추천을 다 받은 버튼) */
 const CheckIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.8 2.8L16.5 9.5" /></svg>
 
-/** 받은 추천 코디 한 장: 옷 사진 묶음(큰 칸 하나 + 나머지) · Look 번호 · 스타일 태그 · 옷 이름들.
- *  서버 옷이라 사진·종류·이름만 보여 준다. 사진이 없으면 칸에 옷 이름을 적는다 */
-function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: string }) {
+/** 받은 추천 코디 한 장: 옷 사진 묶음(큰 칸 하나 + 나머지) · Look 번호 · 스타일 태그 · 저장 버튼 · 옷 이름들.
+ *  서버 옷이라 사진·종류·이름만 보여 준다. 사진이 없으면 칸에 옷 이름을 적는다.
+ *  - saved: 이 기기에서 저장한 코디인지 (저장 아이콘을 채워 보여 준다)
+ *  - busy: 추천 받기·고르기·저장이 진행 중이면 저장 버튼을 막는다
+ *  - onSave: 저장 버튼을 눌렀을 때 (Home의 saveLook) */
+function LookCard({ rec, n, style, saved, busy, onSave }: { rec: Recommendation; n: number; style: string; saved: boolean; busy: boolean; onSave: () => void }) {
   const its = [...rec.items].sort((a, b) => cardRank(a.category) - cardRank(b.category))
   const nameOf = (it: Recommendation['items'][number]) => it.name ?? it.sub_category ?? it.category
   return (
@@ -464,7 +482,14 @@ function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: st
           </div>
         ))}
       </div>
-      <div className="lc-meta"><span className="no">Look {String(n).padStart(2, '0')}</span><span className="st">{style}</span></div>
+      <div className="lc-meta">
+        <span className="no">Look {String(n).padStart(2, '0')}</span>
+        <span className="lc-right">
+          <span className="st">{style}</span>
+          {/* 저장 (12/3): 마음에 드는 코디를 나중에 입으려고 '저장한 코디'에 넣는다. 저장했으면 채운 아이콘 */}
+          <button className={`lc-save ${saved ? 'on' : ''}`} aria-label={saved ? '저장한 코디' : '이 코디 저장하기'} aria-pressed={saved} disabled={busy} onClick={onSave}><SaveIc on={saved} /></button>
+        </span>
+      </div>
       <p className="lc-names">{its.map(nameOf).join(' · ')}</p>
     </div>
   )

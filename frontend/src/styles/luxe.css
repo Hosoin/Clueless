@@ -154,6 +154,12 @@ h1 i{font-style:italic}
 .lc-meta{display:flex;justify-content:space-between;align-items:center;padding:0 4px}
 .lc-meta .no{font-family:var(--serif);font-style:italic;font-size:20px}
 .lc-meta .st{font-size:11px;letter-spacing:.08em;border:1px solid var(--ink);border-radius:999px;padding:3px 10px}
+/* 카드 오른쪽 아래: 스타일 태그 + 저장 버튼 (12/3). 버튼은 아이콘만 보이지만 누르기 쉽게 36px 칸을 준다 */
+.lc-right{display:flex;align-items:center;gap:4px}
+.lc-save{width:36px;height:36px;margin:-6px -8px -6px 0;padding:0;border:none;background:none;display:flex;align-items:center;justify-content:center;color:var(--ink);cursor:pointer}
+.lc-save .ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+.lc-save.on .ic{fill:currentColor}
+.lc-save:disabled{opacity:.35;cursor:default}
 .lc-names{margin:0;padding:0 4px 2px;font-size:13px;color:var(--muted);line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 다음 코디 자리(아직 안 받은 칸): 점선 카드. 받는 중에는 '맞추는 중' 문구만 */
 .lookcard.ghost{background:transparent;border:1px dashed #CFC9C1;justify-content:center;align-items:center;text-align:center;min-height:calc(clamp(140px,calc(100dvh - 500px),252px) + 66px)}
