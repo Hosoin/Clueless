@@ -183,6 +183,9 @@ export const askLeftLabel = (a: { date: string; at?: number }, now: number) => {
   // 하루가 넘으면 날 수는 내림한다: 입을 날이 4일 뒤면(마감은 그다음 날 0시) '4일 남음'으로 보여 날짜와 헷갈리지 않게
   return h < 24 ? `${h}시간 남음` : `${Math.floor(h / 24)}일 남음`
 }
+/** 내 코디 부탁의 후보·조합에서 숨길 옷인지 (12/3, 코디 부탁 정책 문서: 원본 옷을 비공개로 돌리거나 지우면 기존 부탁·조합에서
+ *  그 옷의 정보·사진만 숨기고 나머지 기록은 그대로 둔다). 내 옷장에 없거나(지움) 친구에게 보여 줄 옷(shared)이 아니면 숨긴다 */
+export const isHiddenCand = (items: Item[], shared: Set<number>, id: number) => !shared.has(id) || !findItem(items, id)
 /** 조합의 댓글 목록 (12/3, 정책 #181). cmts가 있으면 그대로, 없으면 예전 한마디(say)를 보낸 사람의 첫 댓글로 본다 */
 export const propComments = (p: { user: string; say: string; ago: string; cmts?: { u: string; t: string; ago: string }[] }) =>
   p.cmts ?? (p.say ? [{ u: p.user, t: p.say, ago: p.ago }] : [])

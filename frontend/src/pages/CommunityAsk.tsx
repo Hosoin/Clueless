@@ -1,7 +1,10 @@
 // 코디 부탁 보기: 친구 부탁이면 후보 옷으로 조합을 골라 보내고, 내 부탁이면 받은 조합을 보고 입을 것을 정한다 (담당: C)
 // - 주소: /community/ask/:id. 없는 부탁이면 커뮤니티로 돌려보낸다
-// - 친구 부탁(골라 주기): 종류마다 후보를 가로로 넘기며 하나씩 고른다. 상의·하의 등은 꼭, 덧입기·아우터는 골라도 안 골라도 된다(OPTIONAL_CATS).
-//   아래 줄에 고른 옷이 작게 쌓이고 필요한 종류를 다 고르면 [제안하기]가 켜진다.
+// - 친구 부탁(골라 주기): 종류마다 후보를 가로로 넘기며 고른다. 후보 중 한 벌 이상을 겹치지 않게 고르면 된다
+//   (12/3 코디 부탁 정책: '후보 중 한 벌 이상 중복 없이'. 예전에는 종류마다 하나씩, 상의·하의는 꼭 골라야 했다).
+//   아래 줄에 고른 옷이 작게 쌓이고 한 벌이라도 고르면 [제안하기]가 켜진다.
+// - 보이는 범위 (12/3 코디 부탁 정책): 취소한 부탁과 지금 친구가 아닌 사람의 부탁은 직접 링크로 와도 커뮤니티로 돌려보낸다.
+//   내 부탁에서는 지금 친구가 보낸 조합만 보이고, 내가 비공개로 돌리거나 지운 옷은 후보·조합에서 '숨긴 옷' 칸으로만 보인다(isHiddenCand)
 //   다른 친구의 조합은 보내기 전에도 아래에 보인다 (팀 정책 이슈 #181, 12/3: 초대된 친구들은 서로의 조합과 한마디를 본다.
 //   예전 목업은 따라 고르지 않게 내가 보낸 뒤에만 보여 줬다)
 // - 내 부탁: 받은 조합을 사진으로 비교하고 [이걸로 입기]로 정한다. 정하면 그 조합을 강조하고 나머지는 흐리게 두고,
@@ -23,7 +26,7 @@ import { Back, CheckIc } from '../components/Icons'
 import { Face } from '../components/Face'
 import { CATS } from '../data/seed'
 import type { Item, Proposal } from '../data/types'
-import { OPTIONAL_CATS, askDeadline, askLeftLabel, clothOf, nameOf, propComments, wearDayLabel } from '../rules'
+import { askDeadline, askLeftLabel, clothOf, isHiddenCand, nameOf, propComments, wearDayLabel } from '../rules'
 import { useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
 import { formatDateKey, todayDateKey } from '../data/dates'
@@ -31,30 +34,40 @@ import { closeAll, openModal, toast } from '../ui'
 import { go } from '../nav'
 import { askEditSheet } from '../sheets'
 
-/** 조합 사진 판: 옷 사진을 한 줄로 붙여 보여 준다 (3벌이면 3칸, 4벌 이상이면 4칸) */
-function Board({ items }: { items: Item[] }) {
-  return <div className={`cm-board ${items.length === 3 ? 'n3' : ''}`}>{items.map((it) => <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>)}</div>
+/** 조합 사진 판: 옷 사진을 한 줄로 붙여 보여 준다 (3벌이면 3칸, 4벌 이상이면 4칸).
+ *  null은 숨긴 옷(내가 비공개로 돌리거나 지운 옷) 자리라 사진 대신 '숨긴 옷'만 적는다 */
+function Board({ items }: { items: (Item | null)[] }) {
+  return <div className={`cm-board ${items.length === 3 ? 'n3' : ''}`}>{items.map((it, i) => it
+    ? <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>
+    : <div key={`h${i}`} className="cm-tile hid"><span>숨긴 옷</span></div>)}</div>
 }
 
 /** 코디 부탁 보기 화면 */
 export default function CommunityAsk() {
   const nav = useNavigate()
   const { id } = useParams()
-  const { asks, items, friends, proposeAsk, updateProposal, chooseProposal, cancelAsk } = useMockStore(useShallow((s) => ({
-    asks: s.asks, items: s.items, friends: s.friends, proposeAsk: s.proposeAsk, updateProposal: s.updateProposal, chooseProposal: s.chooseProposal, cancelAsk: s.cancelAsk,
+  const { asks, items, friends, shared, proposeAsk, updateProposal, chooseProposal, cancelAsk } = useMockStore(useShallow((s) => ({
+    asks: s.asks, items: s.items, friends: s.friends, shared: s.shared, proposeAsk: s.proposeAsk, updateProposal: s.updateProposal, chooseProposal: s.chooseProposal, cancelAsk: s.cancelAsk,
   })))
   const me = useSessionStore((s) => s.me)
-  // 골라 주기에서 종류마다 고른 옷 id와 한마디. 보내기 전까지 이 화면에서만 쓴다
-  const [pick, setPick] = useState<Record<string, number | null>>({})
+  // 골라 주기에서 고른 옷 id(고른 순서)와 한마디. 보내기 전까지 이 화면에서만 쓴다
+  const [pick, setPick] = useState<number[]>([])
   const [say, setSay] = useState('')
   // 보낸 내 조합을 고치는 중인지 (12/3, 정책 #181: 자기 조합은 수정 가능). 고치는 동안 고르기 칸을 다시 보여 준다
   const [fixing, setFixing] = useState(false)
   // 마감을 셀 때 쓰는 지금 시각. 화면을 열 때 한 번 정한다 (그리는 중에 Date.now를 부르지 않게)
   const [now] = useState(() => Date.now())
   const a = asks.find((x) => x.id === Number(id))
-  if (!a) return <Navigate to="/community" replace />
+  const isFriend = (user: string) => friends.some((f) => f.user === user)
+  // 없거나 취소한 부탁, 지금 친구가 아닌 사람의 부탁은 볼 수 없다 (코디 부탁 정책: 취소·친구 해제 뒤에는 직접 링크로도 못 봄)
+  if (!a || a.canceled || (!a.mine && !isFriend(a.user))) return <Navigate to="/community" replace />
   const who = (user: string) => nameOf(user, friends, me)
-  const clothes = (ids: number[]) => ids.map((x) => clothOf(items, x)).filter((it): it is Item => !!it)
+  /** 내 부탁에서 숨길 옷인지 (내가 비공개로 돌리거나 지운 옷). 친구 부탁의 옷은 친구 옷장이라 여기서는 숨기지 않는다 */
+  const hidden = (x: number) => !!a.mine && isHiddenCand(items, shared, x)
+  /** 조합·후보 사진 칸에 놓을 옷. 숨긴 옷은 null(그 자리에 '숨긴 옷') */
+  const clothes = (ids: number[]) => ids.map((x) => (hidden(x) ? null : clothOf(items, x) ?? null))
+  /** 지금 친구가 보낸 조합인지 (내 조합은 늘 보인다). 친구를 끊으면 그 친구의 조합은 보이지 않는다 */
+  const seen = (p: Proposal) => !!p.mine || isFriend(p.user)
   /** 조합 카드 하나. extra는 이름 줄 오른쪽(버튼·표시), cls는 강조(chosen)·흐림(faded) */
   const card = (p: Proposal, extra: ReactNode, cls = '') => (
     <div className={`cm-prop ${cls}`}>
@@ -80,6 +93,8 @@ export default function CommunityAsk() {
   // ── 내 부탁: 받은 조합 보고 정하기 ──
   if (a.mine) {
     const chosen = a.chosen
+    /** 화면에 보일 조합과 원래 순서 (끊은 친구의 조합은 뺀다) */
+    const shown = a.props.map((p, i) => [p, i] as const).filter(([p]) => seen(p))
     // 정했을 때 알림: 오늘이면 '오늘의 코디로', 다른 날이면 '12월 5일 코디로', 입을 날이 없으면 '코디로' (친구에게 알림은 보내지 않는다)
     const decidedToast = !a.date ? '코디로 결정했어요' : a.date === todayDateKey() ? '오늘의 코디로 결정했어요' : `${formatDateKey(a.date)} 코디로 결정했어요`
     return (
@@ -91,11 +106,12 @@ export default function CommunityAsk() {
         </div>
         {head}
         <div className="pad">
-          {chosen != null && <p className="cm-done"><b>{who(a.props[chosen].user)}의 조합</b>을 {!a.date ? '' : a.date === todayDateKey() ? '오늘의 ' : `${wearDayLabel(a.date)} `}코디로 결정했어요</p>}
-          {a.props.length ? (
+          {chosen != null && seen(a.props[chosen]) && <p className="cm-done"><b>{who(a.props[chosen].user)}의 조합</b>을 {!a.date ? '' : a.date === todayDateKey() ? '오늘의 ' : `${wearDayLabel(a.date)} `}코디로 결정했어요</p>}
+          {/* 지금 친구가 보낸 조합만 보여 준다(끊은 친구의 조합은 숨김). 채택·바꾸기에는 원래 순서(i)를 쓴다 */}
+          {shown.length ? (
             <>
-              <p className="cm-label flat">도착한 조합 {a.props.length}</p>
-              {a.props.map((p, i) => <div key={i}>{card(p,
+              <p className="cm-label flat">도착한 조합 {shown.length}</p>
+              {shown.map(([p, i]) => <div key={i}>{card(p,
                 chosen === i ? <span className="cm-pill"><CheckIc />코디로 결정</span>
                   : <button className="link ink" onClick={() => { chooseProposal(a.id, i); toast(decidedToast); askCalendar(a.date) }}>{chosen == null ? '이걸로 입기' : '이걸로 바꾸기'}</button>,
                 chosen === i ? 'chosen' : chosen != null ? 'faded' : '')}</div>)}
@@ -104,7 +120,9 @@ export default function CommunityAsk() {
             <>
               <p className="empty">아직 도착한 조합이 없어요<br />친구가 골라 주면 여기에 모여요</p>
               <p className="cm-label flat">올린 후보</p>
-              <div className="cm-grid">{clothes(a.cands).map((it) => <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>)}</div>
+              <div className="cm-grid">{clothes(a.cands).map((it, k) => it
+                ? <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>
+                : <div key={`h${k}`} className="cm-tile hid"><span>숨긴 옷</span></div>)}</div>
             </>
           )}
           {/* 부탁 취소 (12/3, 정책 이슈 #181): 커뮤니티 글의 '이 글 삭제'(Post.tsx)와 같은 모양의 빨간 글자 링크와 확인 창.
@@ -127,29 +145,30 @@ export default function CommunityAsk() {
   // ── 친구 부탁: 골라 주기 ──
   const mine = a.props.find((p) => p.mine)
   /** 다른 친구가 보낸 조합 (보내기 전 화면 아래쪽 작은 카드에 쓴다) */
-  const others = a.props.filter((p) => !p.mine)
+  const others = a.props.filter((p) => !p.mine && seen(p))
   // 후보를 종류별로 나눈다 (CATS 순서). 종류를 모르는 옷은 건너뛴다
-  const groups = CATS.map((c) => [c, clothes(a.cands).filter((it) => it.cat === c)] as const).filter(([, l]) => l.length)
-  const need = groups.filter(([c]) => !OPTIONAL_CATS.includes(c)).every(([c]) => pick[c])
-  const picked = groups.map(([c]) => pick[c]).filter((x): x is number => !!x)
+  const groups = CATS.map((c) => [c, clothes(a.cands).filter((it): it is Item => !!it && it.cat === c)] as const).filter(([, l]) => l.length)
+  // 한 벌이라도 고르면 보낼 수 있다 (정책: 후보 중 한 벌 이상, 중복 없이)
+  const need = pick.length > 0
+  const picked = pick
   const send = () => {
     // 처음 보내며 쓴 한마디는 이 조합의 첫 댓글이 된다 (정책 #181)
     const first = say.trim()
     proposeAsk(a.id, { user: me.handle, ids: picked, say: '', ago: '방금', mine: true, cmts: first ? [{ u: me.handle, t: first, ago: '방금' }] : [] })
-    setPick({}); setSay(''); toast(`${who(a.user)}에게 보냈어요`)
+    setPick([]); setSay(''); toast(`${who(a.user)}에게 보냈어요`)
   }
   /** 내 조합이 채택됐는지 (채택된 조합은 고칠 수 없다, 정책 #181) */
   const mineChosen = !!mine && a.chosen != null && a.props[a.chosen] === mine
   /** [조합 고치기]: 지금 조합의 옷이 골라진 채로 고르기 칸을 연다 */
   const startFix = () => {
     if (!mine) return
-    setPick(Object.fromEntries(mine.ids.map((x) => [clothOf(items, x)?.cat ?? '', x]).filter(([c]) => c)))
+    setPick([...mine.ids])
     setFixing(true)
   }
   /** [수정하기]: 고른 옷으로 내 조합을 바꾼다 (채택됐거나 마감됐으면 저장소가 막는다) */
   const saveFix = () => {
     if (!updateProposal(a.id, picked)) return toast('이 조합은 고칠 수 없어요')
-    setFixing(false); setPick({}); toast('조합을 고쳤어요')
+    setFixing(false); setPick([]); toast('조합을 고쳤어요')
   }
   return (
     <section className="screen on" id="s-ask">
@@ -162,8 +181,8 @@ export default function CommunityAsk() {
           {card(mine, mineChosen ? <span className="cm-pill"><CheckIc />코디로 결정</span>
             : !closed ? <button className="link ink" onClick={startFix}>조합 고치기</button> : null)}
           <p className="cm-label flat">다른 친구의 조합</p>
-          {a.props.filter((p) => !p.mine).map((p, i) => <div key={i}>{card(p, null)}</div>)}
-          {a.props.every((p) => p.mine) && <p className="empty">아직 없어요</p>}
+          {others.map((p, i) => <div key={i}>{card(p, null)}</div>)}
+          {!others.length && <p className="empty">아직 없어요</p>}
         </div>
       ) : (
         <>
@@ -173,15 +192,15 @@ export default function CommunityAsk() {
             /* 마감된 부탁: 새 제안을 받지 않는다 (정책 #181). 고르기 칸 대신 안내만 */
             <p className="empty">제안 받기가 마감된 부탁이에요<br />다른 친구의 조합은 아래에서 볼 수 있어요</p>
           ) : <>
-          <div className="pad cm-pickhead"><p className="cm-label flat">{fixing ? '내 조합 고치기' : '내 조합 고르기'}</p>{fixing && <button className="link" onClick={() => { setFixing(false); setPick({}) }}>취소</button>}</div>
+          <div className="pad cm-pickhead"><p className="cm-label flat">{fixing ? '내 조합 고치기' : '내 조합 고르기'}</p>{fixing && <button className="link" onClick={() => { setFixing(false); setPick([]) }}>취소</button>}</div>
           {groups.map(([c, list]) => (
             <div key={c} className="cm-lane">
-              <p className="cm-lane-h"><b>{c}</b><span>{OPTIONAL_CATS.includes(c) ? '안 골라도 돼요' : '하나 고르기'}</span></p>
+              <p className="cm-lane-h"><b>{c}</b><span>{list.filter((it) => pick.includes(it.id)).length ? `${list.filter((it) => pick.includes(it.id)).length}벌 골랐어요` : ''}</span></p>
               <div className="cm-lane-scroll">{list.map((it) => {
-                const on = pick[c] === it.id
+                const on = pick.includes(it.id)
                 return (
-                  <button key={it.id} className={`cm-tile sel ${on ? 'on' : pick[c] ? 'mute' : ''}`} aria-pressed={on} aria-label={it.name}
-                    onClick={() => setPick((prev) => ({ ...prev, [c]: prev[c] === it.id ? null : it.id }))}>
+                  <button key={it.id} className={`cm-tile sel ${on ? 'on' : ''}`} aria-pressed={on} aria-label={it.name}
+                    onClick={() => setPick((prev) => (prev.includes(it.id) ? prev.filter((x) => x !== it.id) : [...prev, it.id]))}>
                     {it.img && <img src={it.img} alt="" />}<span className="ck"><CheckIc /></span>
                   </button>
                 )
@@ -197,7 +216,7 @@ export default function CommunityAsk() {
               <p className="cm-label flat">다른 친구의 조합 <em>{others.length}</em></p>
               {others.map((p, i) => (
                 <div key={i} className={`cm-mini ${a.chosen != null && a.props[a.chosen] === p ? 'chosen' : ''}`}>
-                  <div className="mini-thumbs">{clothes(p.ids).map((it) => <span key={it.id}>{it.img && <img src={it.img} alt={it.name} />}</span>)}</div>
+                  <div className="mini-thumbs">{clothes(p.ids).map((it, k) => <span key={it?.id ?? `h${k}`}>{it?.img && <img src={it.img} alt={it.name} />}</span>)}</div>
                   <div className="mini-by">
                     <Face name={who(p.user)} className="cm-av sm" /><b>{who(p.user)}</b>
                     {a.chosen != null && a.props[a.chosen] === p && <span className="cm-pill"><CheckIc />코디로 결정</span>}
@@ -209,7 +228,7 @@ export default function CommunityAsk() {
           )}
           {(!closed || fixing) && (
             <div className="row2 cm-dock cm-tray">
-              <span className="slots">{groups.map(([c]) => { const it = pick[c] ? clothOf(items, pick[c]!) : null; return <span key={c} className={`slot ${it ? 'f' : ''}`}>{it?.img && <img src={it.img} alt="" />}</span> })}</span>
+              <span className="slots">{(pick.length ? pick : [0, 0, 0]).map((x, k) => { const it = x ? clothOf(items, x) : null; return <span key={x || `e${k}`} className={`slot ${it ? 'f' : ''}`}>{it?.img && <img src={it.img} alt="" />}</span> })}</span>
               <button className="btn solid" disabled={!need} onClick={fixing ? saveFix : send}>{fixing ? '수정하기' : '제안하기'}</button>
             </div>
           )}

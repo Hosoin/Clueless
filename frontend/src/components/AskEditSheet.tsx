@@ -8,6 +8,7 @@ import { CheckIc } from './Icons'
 import type { Ask } from '../data/types'
 import { useMockStore } from '../stores/mock'
 import { closeAll, toast } from '../ui'
+import { isHiddenCand } from '../rules'
 
 /** 제목·상황·메모 최대 글자 수 (부탁 쓰기 CommunityAskWrite.tsx와 같은 기준: 정책 #181 제목 100자·메모 200자, 상황은 칩 이름 길이에 맞춘 10자) */
 const TITLE_MAX = 100
@@ -19,14 +20,17 @@ const NOTE_MAX = 200
 export function AskEdit({ ask }: { ask: Ask }) {
   const { items, shared, updateAsk } = useMockStore(useShallow((s) => ({ items: s.items, shared: s.shared, updateAsk: s.updateAsk })))
   const [q, setQ] = useState(ask.q), [sit, setSit] = useState(ask.sit), [note, setNote] = useState(ask.note)
-  const [cands, setCands] = useState(ask.cands)
+  // 숨긴 옷(내가 비공개로 돌리거나 지운 옷)은 고르기 칸에서 빼고, 저장할 때 원래 후보 기록에는 그대로 남긴다
+  // (12/3 코디 부탁 정책: 비공개 옷은 고를 수 없고, 원본 옷의 공개 철회·삭제는 후보 고정의 예외라 정보만 숨긴다)
+  const hiddenCands = ask.cands.filter((x) => isHiddenCand(items, shared, x))
+  const [cands, setCands] = useState(() => ask.cands.filter((x) => !hiddenCands.includes(x)))
   // 조합이 하나라도 왔으면 후보는 고정 (정책 #181)
   const locked = ask.props.length > 0
-  // 후보로 고를 수 있는 옷: 친구에게 보여 줄 옷 + 이미 후보인 옷(나중에 보여 주기를 끈 옷도 빠지지 않게)
-  const pool = items.filter((it) => shared.has(it.id) || ask.cands.includes(it.id))
+  // 후보로 고를 수 있는 옷: 친구에게 보여 줄 옷만 (정책: 비공개 옷은 선택할 수 없음)
+  const pool = items.filter((it) => shared.has(it.id))
   const ok = !!q.trim() && cands.length > 0
   const save = () => {
-    if (!updateAsk(ask.id, { q, sit: sit.trim(), note: note.trim(), ...(locked ? {} : { cands }) })) return toast('부탁을 고치지 못했어요')
+    if (!updateAsk(ask.id, { q, sit: sit.trim(), note: note.trim(), ...(locked ? {} : { cands: [...cands, ...hiddenCands] }) })) return toast('부탁을 고치지 못했어요')
     closeAll(); toast('부탁을 고쳤어요')
   }
   return (
@@ -35,7 +39,7 @@ export function AskEdit({ ask }: { ask: Ask }) {
       <label className="field2"><span>제목</span><input maxLength={TITLE_MAX} value={q} onChange={(e) => setQ(e.target.value)} placeholder="예: 연말 모임, 뭐 입지?" /></label>
       <label className="field2"><span>상황 (선택)</span><input maxLength={SIT_MAX} value={sit} onChange={(e) => setSit(e.target.value)} placeholder="예: 모임, 하객, 면접" /></label>
       <label className="field2"><span>친구에게 한마디 (선택)</span><textarea maxLength={NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 너무 튀지 않게!" /></label>
-      <p className="ae-k">후보 옷 {cands.length}벌</p>
+      <p className="ae-k">후보 옷 {cands.length}벌{hiddenCands.length > 0 && ` · 숨긴 옷 ${hiddenCands.length}벌`}</p>
       {locked ? <p className="ae-note">조합이 도착해서 후보 옷은 바꿀 수 없어요</p> : (
         <div className="cm-grid ae-grid">{pool.map((it) => {
           const on = cands.includes(it.id)

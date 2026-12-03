@@ -101,5 +101,7 @@ export type Ask = {
   q: string; sit: string; date: string; note: string; ago: string
   /** 처음 올린 시각(밀리초). 입을 날이 없는 부탁의 마감(올린 뒤 120시간)을 세는 데 쓴다 (12/3, 정책 #181). 예시 부탁은 모두 입을 날이 있어 비어 있다 */
   at?: number
+  /** 취소한 부탁이면 true (12/3, 정책: 취소는 기록을 지우지 않고 목록·직접 링크에서 숨긴다. 새 제안도 막는다) */
+  canceled?: boolean
   cands: number[]; props: Proposal[]; chosen: number | null
 }

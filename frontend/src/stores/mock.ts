@@ -130,8 +130,8 @@ type MockActions = {
   updateProposal: (id: number, ids: number[]) => boolean
   /** 내 부탁에서 입을 조합을 정한다 (null이면 다시 고르기) */
   chooseProposal: (id: number, index: number | null) => void
-  /** 내 코디 부탁을 취소한다 (12/3, 정책 이슈 #181). 서버에서는 기록을 남기고 새 제안만 막는 취소지만,
-   *  취소한 부탁을 어떻게 보여 줄지는 FE·BE 합의 전이라 가짜 데이터에서는 목록에서 뺀다 */
+  /** 내 코디 부탁을 취소한다 (12/3, 정책 이슈 #181·코디 부탁 정책 문서). 기록은 지우지 않고 canceled 표시만 한다.
+   *  취소한 부탁은 보낸·받은 목록과 직접 링크에서 숨기고 새 제안도 막는다(화면이 canceled를 보고 거른다) */
   cancelAsk: (id: number) => void
   /** 내 부탁을 고친다: 제목·상황·메모, 그리고 첫 조합이 오기 전이면 후보 옷도 (12/3, 정책 #181: 첫 제안이 오면 후보는 고정).
    *  조합이 하나라도 왔는데 후보를 바꾸려 하거나, 제목이 비었거나, 후보가 비면 바꾸지 않는다. 입을 날은 마감 기준이라 고치지 않는다. 결과: 고쳤으면 true */
@@ -265,7 +265,7 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     set((s) => ({ asks: s.asks.map((x) => (x.id === id ? { ...x, ...up, ...(up.q !== undefined ? { q: up.q.trim() } : {}) } : x)) }))
     return true
   },
-  cancelAsk: (id) => set((s) => ({ asks: s.asks.filter((a) => a.id !== id) })),
+  cancelAsk: (id) => set((s) => ({ asks: s.asks.map((a) => (a.id === id ? { ...a, canceled: true } : a)) })),
 
   addItems: (items) => set((s) => ({ items: [...items, ...s.items] })),
   setItemExcluded: (id, on) => set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, ex: on } : it)) })),
