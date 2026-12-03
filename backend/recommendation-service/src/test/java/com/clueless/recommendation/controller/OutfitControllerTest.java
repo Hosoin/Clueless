@@ -23,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -60,6 +61,33 @@ class OutfitControllerTest {
         when(closet.requireUser(any())).thenReturn(42L);
         mvc.perform(post("/api/outfits/recommend").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        verifyNoInteractions(recommendations);
+    }
+
+    @Test
+    void todayUsesAuthenticatedUserAndReturnsTheHistoryContract() throws Exception {
+        when(closet.requireSessionUser(any())).thenReturn(42L);
+        var item = new RecommendationService.Item("42", "니트", "상의", "니트", "블랙", null, null, false);
+        var entry = new RecommendationService.HistoryEntry(REQUEST_ID, "2026-12-03T09:30:00+09:00", null, true,
+                List.of(), List.of(item));
+        when(recommendations.today(42L)).thenReturn(new RecommendationService.Today(5, 4, List.of(entry)));
+        mvc.perform(get("/api/outfits/today").param("userId", "123"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("""
+                        {"limit":5,"remaining":4,"recommendations":[{
+                            "requestId":"ab398179-84d1-484f-afc3-58da0d34e519","recommendedAt":"2026-12-03T09:30:00+09:00",
+                            "style":null,"selected":true,"reasons":[],"items":[{"id":"42","name":"니트","category":"상의",
+                            "sub_category":"니트","color":"블랙","color_hex":null,"preview_url":null,"mock":false}]}]}""",
+                        org.springframework.test.json.JsonCompareMode.STRICT));
+        verify(recommendations).today(42L);
+        verifyNoMoreInteractions(recommendations);
+    }
+
+    @Test
+    void unauthorizedTodayRequestDoesNotReadHistory() throws Exception {
+        when(closet.requireSessionUser(any())).thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        mvc.perform(get("/api/outfits/today")).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH_REQUIRED"));
         verifyNoInteractions(recommendations);
     }
 

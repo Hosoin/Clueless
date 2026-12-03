@@ -73,7 +73,7 @@ class ClosetItemServiceTest {
     void setup(@Autowired WebApplicationContext context, @Autowired FilterChainProxy security) {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
         when(users.findProfileById(OWNER)).thenReturn(Optional.of(
-                new UserRepository.UserProfile(OWNER, "test", null, null, List.of())));
+                new UserRepository.UserProfile(OWNER, "test", null, null, List.of(), null)));
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     }
 

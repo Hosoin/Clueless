@@ -344,6 +344,29 @@
               }
             ],
             "title": "Print"
+          },
+          "photo_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Color"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
           }
         },
         "type": "object",
@@ -1091,6 +1114,7 @@
                 "type": "string",
                 "enum": [
                   "worn",
+                  "cluttered",
                   "low_contrast",
                   "small",
                   "bg_fail"
@@ -1101,6 +1125,17 @@
               }
             ],
             "title": "Retake Reason"
+          },
+          "clutter_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clutter Score"
           },
           "needs_review": {
             "type": "boolean",

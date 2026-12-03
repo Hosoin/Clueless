@@ -28,17 +28,21 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class OpenApiDocs {
 
+    private static final String SESSION = "session";
     private static final String CSRF = "csrf";
 
     @Bean
     OpenAPI outfitsOpenApi() {
         return new OpenAPI()
                 .info(new Info().title("Clueless 코디 추천 API (recommendation-service)").version("dev").description("""
-                        옷장 서비스와 같은 로그인 쿠키(`JSESSIONID`) + `X-CSRF-TOKEN` 헤더가 필요하다 (모든 요청).
+                        옷장 서비스와 같은 로그인 쿠키(`JSESSIONID`)가 필요하다. `X-CSRF-TOKEN` 헤더는 쓰기 요청에만 필요하다.
                         토큰은 옷장 서비스 `GET /api/auth/me` 응답 헤더에서 받아 오른쪽 위 **Authorize**의 `csrf`에 넣는다.
                         오류 본문은 `{"code":"..."}`. 응답 키는 camelCase·snake_case가 섞여 있으니 그대로 쓴다 (OUTFIT_API.md)."""))
-                .components(new Components().addSecuritySchemes(CSRF, new SecurityScheme().type(SecurityScheme.Type.APIKEY)
-                        .in(SecurityScheme.In.HEADER).name("X-CSRF-TOKEN").description("옷장 서비스 GET /api/auth/me 응답 헤더 값")));
+                .components(new Components()
+                        .addSecuritySchemes(SESSION, new SecurityScheme().type(SecurityScheme.Type.APIKEY)
+                                .in(SecurityScheme.In.COOKIE).name("JSESSIONID"))
+                        .addSecuritySchemes(CSRF, new SecurityScheme().type(SecurityScheme.Type.APIKEY)
+                                .in(SecurityScheme.In.HEADER).name("X-CSRF-TOKEN").description("옷장 서비스 GET /api/auth/me 응답 헤더 값")));
     }
 
     @Bean
@@ -71,6 +75,20 @@ public class OpenApiDocs {
                             err("429", "오늘 5번 다 씀", "DAILY_LIMIT_REACHED"),
                             err("502", "ML 응답 이상", "ML_BAD_RESPONSE"),
                             errs("503", "ML·DB 사용 불가", "ML_UNAVAILABLE", "DB_UNAVAILABLE", "INVALID_CLOSET_DATA")));
+            doc(api, "/api/outfits/today", PathItem.HttpMethod.GET, "오늘 추천 목록과 잔여 횟수", """
+                    같은 로그인 세션 쿠키만 필요하다. KST 오늘 본인 추천을 추천 시각 오름차순으로 조회한다.
+                    `selected`는 선택 여부(boolean), `style`은 요청 스타일(미지정 시 null), `reasons`는 미저장 시 빈 배열이다.
+                    `items`는 추천 응답과 같은 형식이다. 숨김·삭제 의류는 빠지지만 추천과 사용한 횟수는 남는다.
+                    011 이전 추천은 옷 ID 순서 뒤에 목업 ID를 붙인다 (원래 순서·목업 상세 복원 불가).""")
+                    .responses(responses(
+                            ok("오늘 추천", """
+                                    {"limit":5,"remaining":4,"recommendations":[{
+                                      "requestId":"123e4567-e89b-42d3-a456-426614174000",
+                                      "recommendedAt":"2026-12-03T09:30:00+09:00","style":null,"selected":false,
+                                      "reasons":[],"items":[{"id":"42","name":"블랙 니트","category":"상의","sub_category":"니트",
+                                        "color":"블랙","color_hex":"#1E2235","preview_url":"/api/closet/preview?id=42","mock":false}]}]}"""),
+                            err("401", "로그인 안 됨", "AUTH_REQUIRED"),
+                            errs("503", "인증 서비스·DB 사용 불가", "SERVICE_UNAVAILABLE", "DB_UNAVAILABLE")));
             doc(api, "/api/outfits/{requestId}/selection", PathItem.HttpMethod.PUT, "오늘 코디로 선택", """
                     본인의 **서울 기준 오늘** 추천만 고를 수 있다. 오늘의 다른 선택은 해제되고, 오늘 캘린더가 이 코디로 바뀐다. 본문 없음.""")
                     .responses(responses(
@@ -127,7 +145,11 @@ public class OpenApiDocs {
         if (op == null) {
             throw new IllegalStateException("문서에 적은 API가 없음: " + method + " " + path);
         }
-        return op.summary(summary).description(description.strip()).addSecurityItem(new SecurityRequirement().addList(CSRF));
+        var security = new SecurityRequirement().addList(SESSION);
+        if (method != PathItem.HttpMethod.GET) {
+            security.addList(CSRF);
+        }
+        return op.summary(summary).description(description.strip()).addSecurityItem(security);
     }
 
     private static ApiResponse ok(String description, String example) {
