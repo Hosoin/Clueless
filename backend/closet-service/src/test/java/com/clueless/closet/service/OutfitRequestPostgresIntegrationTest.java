@@ -476,6 +476,40 @@ class OutfitRequestPostgresIntegrationTest {
         assertThat(requestFields(id)).isEqualTo(original);
     }
 
+    @Test
+    void finalPatchRejectsNewlyStaleNewDateWhileStoredDateIsOpenAndRollsBackChanges() throws Exception {
+        long first = item(owner, "CONFIRMED", "Y", "Y", null);
+        long removed = item(owner, "CONFIRMED", "Y", "Y", null);
+        long second = item(owner, "CONFIRMED", "Y", "Y", null);
+        long added = item(owner, "CONFIRMED", "Y", "Y", null);
+        long id = seedRequest(user(), first, removed, second);
+        var originalFields = requestFields(id);
+        var originalCandidates = candidateRows(id);
+        var newDate = LocalDate.now(KST).plusDays(1);
+        var finalDbDate = newDate.plusDays(1);
+        assertThat(LocalDate.parse((String) originalFields.get("target_date"))).isAfter(finalDbDate);
+        String title = "새 제목";
+        doAnswer(call -> {
+            assertThat(candidateIds(id)).containsExactly(second, first, added);
+            // Simulate midnight only for the final SQL, on this transaction's own connection.
+            db.execute("CREATE SCHEMA patch_deadline_test");
+            db.execute("""
+                    CREATE FUNCTION patch_deadline_test.clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE
+                    AS $$ SELECT TIMESTAMPTZ '%s 00:00:00+09' $$
+                    """.formatted(finalDbDate));
+            db.execute("SET LOCAL search_path TO patch_deadline_test, pg_catalog, public");
+            var updated = call.callRealMethod();
+            db.execute("DROP SCHEMA patch_deadline_test CASCADE");
+            return updated;
+        }).when(requests).patch(id, title, newDate, false, null, false, null);
+
+        mvc.perform(asOwner(patchRequest(id, patchCandidates(second, first, added).put("title", title)
+                        .put("targetDate", newDate.toString()))))
+                .andExpect(status().isConflict());
+        assertThat(candidateRows(id)).isEqualTo(originalCandidates);
+        assertThat(requestFields(id)).isEqualTo(originalFields);
+    }
+
     // Simulate expiry after the service checks by changing only this row inside the in-flight transaction.
     private void closeStoredDate(long id) {
         db.update("""
@@ -514,6 +548,13 @@ class OutfitRequestPostgresIntegrationTest {
 
     private List<Long> candidateIds(long id) {
         return db.queryForList("SELECT closet_item_id FROM public.outfit_request_items WHERE request_id = ? ORDER BY position", Long.class, id);
+    }
+
+    private List<Map<String, Object>> candidateRows(long id) {
+        return db.queryForList("""
+                SELECT request_item_id, closet_item_id, position
+                FROM public.outfit_request_items WHERE request_id = ? ORDER BY position
+                """, id);
     }
 
     private List<Map<String, Object>> proposalRows(long id) {

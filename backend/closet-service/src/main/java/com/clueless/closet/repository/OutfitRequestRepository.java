@@ -181,10 +181,14 @@ public class OutfitRequestRepository {
 
     public boolean patch(long id, String title, LocalDate targetDate, boolean setOccasion, String occasion, boolean setNote, String note) {
         return jdbc.sql("""
+                WITH write_day AS MATERIALIZED (SELECT %s AS seoul_date)
                 UPDATE public.outfit_requests SET title = COALESCE(:title, title), target_date = COALESCE(:targetDate, target_date),
                     occasion = CASE WHEN :setOccasion THEN :occasion ELSE occasion END,
                     note = CASE WHEN :setNote THEN :note ELSE note END, updated_at = statement_timestamp()
-                """ + OPEN_WRITE).param("id", id).param("title", title).param("targetDate", targetDate)
+                FROM write_day
+                WHERE request_id = :id AND target_date >= write_day.seoul_date
+                    AND COALESCE(:targetDate, target_date) >= write_day.seoul_date
+                """.formatted(SEOUL_TODAY)).param("id", id).param("title", title).param("targetDate", targetDate)
                 .param("setOccasion", setOccasion).param("occasion", occasion).param("setNote", setNote).param("note", note).update() == 1;
     }
 
