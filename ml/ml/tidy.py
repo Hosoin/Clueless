@@ -103,10 +103,17 @@ PROMPTS = {"v1": PROMPT_V1, "v2": PROMPT_V2, "v3": PROMPT_V3}
 
 
 def build_prompt(category: str, subcategory: str | None = None, color: str | None = None, sleeve: str | None = None,
-                 print_name: str | None = None, version: str = PROMPT_VERSION) -> tuple[str, str]:
-    """(프롬프트, 옷 설명)."""
+                 print_name: str | None = None, version: str = PROMPT_VERSION, recolor: bool = False) -> tuple[str, str]:
+    """(프롬프트, 옷 설명). recolor: 사용자가 확인 카드에서 사진과 다른 색을 골랐으면 그 색으로 바꿔 그리게 한다."""
     desc = describe(category, subcategory, color, sleeve, print_name)
-    return PROMPTS[version].format(desc=desc, hanger=_hanger(category, subcategory), pose=_pose(category, subcategory)), desc
+    prompt = PROMPTS[version].format(desc=desc, hanger=_hanger(category, subcategory), pose=_pose(category, subcategory))
+    if recolor and COLOR_EN.get(color or ""):
+        c = COLOR_EN[color]
+        prompt = prompt.replace("Preserve exactly: color and shade, ", "Preserve exactly: ") + (
+            f"\nRecolor: the owner says this garment's true color is {c}. Change the garment's main fabric color to {c} "
+            f"(the photo's lighting or camera made it look different). Keep the pattern layout, stitching, labels and all details; "
+            f"only the base fabric color changes to {c}.")
+    return prompt, desc
 
 
 def _pose(category: str, subcategory: str | None) -> str:
@@ -226,6 +233,51 @@ def color_shift(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:
 
 def passed(sim: float, shift: float) -> bool:
     return sim >= MIN_SIMILARITY and shift <= MAX_COLOR_SHIFT
+
+
+def recrop_screenshot(clf, crop: Image.Image) -> Image.Image:
+    """화면 캡처가 통째로 남은 예전 크롭(12/2 #165 전에 올린 옷)이면 분석처럼 다시 자른다: 흰 여백 → 검은 띠 → 배경 제거 → 옷만.
+    검은 띠가 없으면(보통 크롭) 그대로 둔다."""
+    from ml.background import crop_with_fallback, strip_white_padding, trim_screen_bars
+
+    stripped = strip_white_padding(crop.convert("RGB"))
+    trimmed = trim_screen_bars(stripped)
+    if trimmed is stripped:
+        return crop
+    return crop_with_fallback(np.array(trimmed), clf.remover.mask(trimmed))[1]
+
+
+def median_color(clf, image: Image.Image) -> np.ndarray | None:
+    """옷 픽셀(배경 제거 마스크) 중앙값 RGB. 옷을 못 찾으면 None."""
+    image = image.convert("RGB")
+    px = np.array(image)[clf.remover.mask(image)]
+    return np.median(px, axis=0) if len(px) else None
+
+
+def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | None,
+          photo_color: str | None = None) -> tuple[bool, float, float, bool]:
+    """품질 검사 → (통과, 유사도, 색 차이, 사용자가 색을 바꿨는지).
+
+    photo_color: 분석이 사진에서 고른 색(백엔드가 meta_json.color_name에서 보냄), color: 사용자가 확인 카드에서 고른 색.
+    둘이 다르면 사용자가 색을 바꾼 것이고, 정리 프롬프트가 사용자 색으로 그리므로
+    - 색: 결과 색이 원본 사진 색보다 사용자 색(앱 견본)에 더 가까우면 통과
+    - 모양: 색이 바뀌면 FashionCLIP 유사도가 낮아지므로 흑백으로 바꿔 비교 (다른 옷을 지어내면 흑백이어도 낮음)
+    같거나 photo_color가 없으면 지금처럼 원본 크롭과 비교 (유사도 ≥ MIN_SIMILARITY, 색 차이 ≤ MAX_COLOR_SHIFT)."""
+    from ml.vocab import FRONT_COLORS, _lab
+
+    shift = color_shift(clf, crop, garment_on_white)
+    override = bool(photo_color and color in FRONT_COLORS and color != photo_color)
+    if not override:
+        sim = similarity(clf, crop, garment_on_white)
+        return passed(sim, shift), sim, shift, False
+    gray = lambda im: im.convert("L").convert("RGB")  # noqa: E731
+    sim = similarity(clf, gray(crop), gray(garment_on_white))
+    src, out = median_color(clf, crop), median_color(clf, garment_on_white)
+    hex_ = FRONT_COLORS[color]
+    target = _lab([int(hex_[i:i + 2], 16) for i in (1, 3, 5)])
+    # 원본이나 결과에서 옷 색을 못 재면 사용자 색으로 바뀌었는지 알 수 없으니 실패
+    toward_user = out is not None and src is not None and np.linalg.norm(_lab(out) - target) < np.linalg.norm(_lab(out) - _lab(src))
+    return bool(sim >= MIN_SIMILARITY and toward_user), sim, shift, True
 
 
 def similarity(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:

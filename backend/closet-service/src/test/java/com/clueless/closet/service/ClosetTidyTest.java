@@ -37,7 +37,7 @@ class ClosetTidyTest {
     private static final String KEPT = "items/7/42.webp";
     private static final JsonMapper JSON = new JsonMapper();
     private static final java.util.UUID TOKEN = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
-    private static final TidyJob JOB = new TidyJob(ITEM, TOKEN, USER, KEPT, "상의", "니트", "블랙", "긴팔", "무지");
+    private static final TidyJob JOB = new TidyJob(ITEM, TOKEN, USER, KEPT, "상의", "니트", "블랙", "긴팔", "무지", "블랙");
     private static final byte[] WEBP = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA");
     private static final byte[] PNG = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
@@ -109,7 +109,7 @@ class ClosetTidyTest {
         worker.process(JOB);
 
         verify(ml).tidy(new byte[] {1}, "webp",
-                Map.of("category", "상의", "subcategory", "니트", "color", "블랙", "sleeve", "긴팔", "print", "무지"));
+                Map.of("category", "상의", "subcategory", "니트", "color", "블랙", "sleeve", "긴팔", "print", "무지", "photo_color", "블랙"));
         verify(blobs).upload(tidy, display, "image/webp");
         verify(blobs, times(1)).upload(any(), any(), any()); // 아바타용 사진은 저장하지 않는다
         verify(items).finishTidy(ITEM, TOKEN, true, tidy);

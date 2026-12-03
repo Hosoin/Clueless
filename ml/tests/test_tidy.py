@@ -1,3 +1,4 @@
+import numpy as np
 """옷 사진 정리: 옷 설명·프롬프트, 설정 없음, API(가짜 생성·유사도). 실제 Azure는 부르지 않는다. 실행: uv run python -m tests.test_tidy"""
 
 import base64
@@ -8,7 +9,7 @@ for k in ("AOAI_ENDPOINT", "AOAI_KEY", "AOAI_DEPLOYMENT"):
     os.environ[k] = ""  # 테스트는 Azure를 부르지 않게
 
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from ml import api, tidy
 
@@ -53,6 +54,60 @@ assert "{" not in tidy.build_prompt("원피스", version="v1")[0]
 # 품질 기준: 유사도 0.75 이상 + 색 차이 25 이하 (12/1 실측: 정상 0.766·색 차이 9 이하, 색 바꿈 63 이상)
 assert tidy.passed(0.766, 9.1) and not tidy.passed(0.85, 63) and not tidy.passed(0.70, 3)
 
+# 사용자가 색을 바꾼 옷 (사진 블랙 → 사용자 그레이): 결과가 그레이면 통과, 원본처럼 블랙이면 실패. 색을 안 바꿨으면 지금 기준 그대로
+class _Mask:
+    def mask(self, im):
+        return np.ones((im.size[1], im.size[0]), bool)
+
+
+class _Clf:
+    remover = _Mask()
+
+    def embed(self, im):  # 모양(밝기 배치)만 보는 가짜 임베딩
+        return np.asarray(im.convert("L").resize((8, 8)), float).ravel() / 255 + np.linspace(0, 1, 64)
+
+
+def shirt(rgb):
+    im = Image.new("RGB", (64, 64), rgb)
+    ImageDraw.Draw(im).rectangle([20, 10, 44, 60], fill=tuple(max(0, c - 40) for c in rgb))
+    return im
+
+
+black, gray = shirt((30, 34, 53)), shirt((166, 163, 155))
+ok, _, shift, recolored = tidy.judge(_Clf(), black, gray, "그레이", "블랙")
+assert ok and recolored and shift > tidy.MAX_COLOR_SHIFT  # 원본과는 색이 달라도 사용자 색으로 바뀌었으면 통과
+assert not tidy.judge(_Clf(), black, black, "그레이", "블랙")[0]  # 사용자 색으로 안 바뀌었으면 실패
+assert not tidy.judge(_Clf(), black, gray, "블랙", "블랙")[0]  # 색을 안 바꿨는데 결과 색이 바뀌면 실패 (지금 기준)
+assert not tidy.judge(_Clf(), black, gray, "그레이")[3]  # 분석 색을 모르면(백엔드 배포 전) 지금 기준
+assert tidy.judge(_Clf(), black, black, "블랙", "블랙")[0]
+
+
+class _EmptyMask:  # 원본에서 옷을 못 찾음 (마스크가 빔)
+    def mask(self, im):
+        return np.zeros((im.size[1], im.size[0]), bool)
+
+
+class _ClfNoSrc(_Clf):
+    remover = _EmptyMask()
+
+
+_orig_median = tidy.median_color
+tidy.median_color = lambda clf, im: None if im is black else _orig_median(_Clf(), im)
+assert not tidy.judge(_ClfNoSrc(), black, shirt((200, 40, 40)), "그레이", "블랙")[0]  # 원본 색을 못 재면 결과가 빨강이어도 통과시키지 않음
+tidy.median_color = _orig_median
+
+# 사용자가 색을 바꿨으면 프롬프트에 그 색으로 바꾸라고 (원래 색 보존 문구는 뺌)
+p_recolor = tidy.build_prompt("상의", "니트", "그레이", recolor=True)[0]
+assert "Change the garment's main fabric color to grey" in p_recolor and "color and shade" not in p_recolor
+assert "color and shade" in tidy.build_prompt("상의", "니트", "그레이")[0]
+
+# 예전 캡처 크롭(흰 여백 안에 검은 띠가 있는 휴대폰 화면)은 다시 자르고, 보통 크롭은 그대로
+plain = Image.new("RGB", (100, 100), "white"); ImageDraw.Draw(plain).rectangle([30, 20, 70, 80], fill=(200, 60, 60))
+assert tidy.recrop_screenshot(_Clf(), plain) is plain
+screen = Image.new("RGB", (100, 220), (0, 0, 0)); screen.paste(Image.new("RGB", (100, 120), (200, 60, 60)), (0, 50))
+padded = Image.new("RGB", (220, 220), "white"); padded.paste(screen, (60, 0))
+assert tidy.recrop_screenshot(_Clf(), padded) is not padded
+
 # 설정이 없으면 503 (백엔드는 크롭 그대로 쓰기)
 try:
     tidy.generate(b"x", "p")
@@ -75,6 +130,7 @@ calls = {}
 tidy.generate = lambda image, prompt: (calls.setdefault("prompt", prompt) and png("beige"), {"input_tokens_details": {"image_tokens": 1500}, "output_tokens": 343})
 tidy.similarity = lambda clf, crop, out: 0.91
 tidy.color_shift = lambda clf, crop, out: 4.0
+tidy.median_color = lambda clf, im: None  # 색을 안 바꾼 옷으로 (지금 기준)
 tidy.postprocess = lambda clf, png_bytes, category: (Image.new("RGBA", (64, 64)), Image.new("RGB", (64, 64), "beige"), Image.new("RGB", (64, 64), "white"))
 api.app.dependency_overrides[api.get_classifier] = lambda: object()
 client = TestClient(api.app)
