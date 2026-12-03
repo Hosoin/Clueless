@@ -16,8 +16,7 @@ import { CameraIc, CheckIc, HangerIc, NextIc, PeopleIc, Plus } from '../componen
 import { Face } from '../components/Face'
 import { PostCard } from '../components/PostCard'
 import type { Ask } from '../data/types'
-import { askLeftLabel, clothOf, nameOf, wearDayLabel } from '../rules'
-import { todayDateKey } from '../data/dates'
+import { askLeftLabel, clothOf, isHiddenCand, nameOf, wearDayLabel } from '../rules'
 import { go, toLogin } from '../nav'
 import { useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
@@ -44,24 +43,27 @@ export default function Community() {
   const nav = useNavigate()
   // 부탁 마감을 셀 지금 시각 (화면을 열 때 한 번 정한다. 그리는 중에 Date.now를 부르지 않게)
   const [now] = useState(() => Date.now())
-  const { posts, items, liked, friends, friendIn, asks } = useMockStore(useShallow((s) => ({
-    posts: s.posts, items: s.items, liked: s.liked, friends: s.friends, friendIn: s.friendIn, asks: s.asks,
+  const { posts, items, liked, friends, friendIn, asks, shared } = useMockStore(useShallow((s) => ({
+    posts: s.posts, items: s.items, liked: s.liked, friends: s.friends, friendIn: s.friendIn, asks: s.asks, shared: s.shared,
   })))
   const loggedIn = useSessionStore((s) => s.loggedIn)
   const me = useSessionStore((s) => s.me)
   const who = (user: string) => nameOf(user, friends, me)
   // 오늘의 친구들: 친구 글과 내 글만, 최근에 올린 글부터 (min은 올린 지 몇 분)
   const feed = posts.filter((p) => p.mine || friends.some((f) => f.user === p.user)).sort((a, b) => a.min - b.min)
-  // 골라 달라는 부탁: 입는 날이 오늘이거나 앞날인 친구 부탁 (YYYY-MM-DD라 글자 비교로 날짜 순서가 맞다)
-  const today = todayDateKey()
-  const toMe = asks.filter((a) => !a.mine && a.date >= today)
+  // 받은 부탁: 지금 친구가 보낸 것만, 취소된 것은 뺀다 (코디 부탁 정책: 친구를 끊으면 그 친구의 부탁이 사라지고, 취소한 부탁은 목록에서 숨긴다).
+  // 입을 날은 선택이라 날짜로 거르지 않는다 (예전에는 '입을 날 ≥ 오늘'로 걸러 입을 날 없는 부탁이 보이지 않았다). 마감은 '마감'으로 보여 준다
+  const toMe = asks.filter((a) => !a.mine && !a.canceled && friends.some((f) => f.user === a.user))
   /** 친구 부탁의 오른쪽 상태: 내 조합이 골라짐 / 보냄 / 아직 안 고름 */
   const askState = (a: Ask) => {
     const i = a.props.findIndex((p) => p.mine)
     return i < 0 ? 'todo' : a.chosen === i ? 'chosen' : 'sent'
   }
-  const mine = asks.filter((a) => a.mine)
-  const status = (a: Ask) => a.chosen != null ? `${who(a.props[a.chosen].user)}의 조합으로 결정` : a.props.length ? `제안 ${a.props.length}개 도착` : '제안을 기다리는 중'
+  const mine = asks.filter((a) => a.mine && !a.canceled)
+  /** 내 부탁에서 보여 줄 조합: 지금 친구가 보낸 것만 (정책: 친구를 끊으면 그 친구의 조합은 작성자에게도 보이지 않는다) */
+  const seenProps = (a: Ask) => a.props.filter((p) => friends.some((f) => f.user === p.user))
+  const status = (a: Ask) => { const c = a.chosen != null ? a.props[a.chosen] : null, n = seenProps(a).length
+    return c && seenProps(a).includes(c) ? `${who(c.user)}의 조합으로 결정` : n ? `제안 ${n}개 도착` : '제안을 기다리는 중' }
   /** 로그인해야 하는 버튼: 로그인 안 했으면 로그인 화면으로 보내고(끝나면 커뮤니티로 돌아옴) true */
   const needLogin = () => { if (loggedIn) return false; toLogin('/community'); return true }
   return (
@@ -103,7 +105,7 @@ export default function Community() {
               <p className="cm-label">내 부탁</p>
               {mine.map((a) => (
                 <button key={a.id} className="cm-row" onClick={() => nav(`/community/ask/${a.id}`)}>
-                  <span className="cm-stack">{a.cands.slice(0, 3).map((id) => <img key={id} src={clothOf(items, id)?.img} alt="" />)}</span>
+                  <span className="cm-stack">{a.cands.filter((id) => !isHiddenCand(items, shared, id)).slice(0, 3).map((id) => <img key={id} src={clothOf(items, id)?.img} alt="" />)}</span>
                   <span className="mid"><b>{a.q}</b><small>{[status(a), askLeftLabel(a, now)].filter(Boolean).join(' · ')}</small></span>
                   <span className="end"><NextIc /></span>
                 </button>

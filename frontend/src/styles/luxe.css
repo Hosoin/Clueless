@@ -765,6 +765,9 @@ html.winscroll .cm-fab{bottom:calc(var(--navh) + 10px)}
 .cm-thread .th-edit{display:flex;align-items:center;gap:10px}
 .cm-thread .th-edit input{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font:inherit;font-size:14px;color:var(--ink)}
 .cm-thread.sm .th-row p{font-size:13px}
+/* 숨긴 옷 칸 (12/3, 코디 부탁 정책): 내가 비공개로 돌리거나 지운 옷은 후보·조합에서 사진 대신 점선 칸에 '숨긴 옷'만 */
+.cm-tile.hid{display:flex;align-items:center;justify-content:center;background:var(--ph2);border:1px dashed var(--line);aspect-ratio:3/4}
+.cm-tile.hid span{font-size:11px;color:var(--soft)}
 /* 부탁 고치기 창 (12/3, 정책 #181): 후보 옷 개수 제목, 후보가 고정됐을 때 안내, 후보 격자는 창 안에서 조금 작게 */
 .ae-k{margin:16px 0 0;font-size:12px;letter-spacing:.06em;color:var(--soft)}
 .ae-note{margin:8px 0 0;font-size:13px;color:var(--muted)}
