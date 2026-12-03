@@ -117,6 +117,7 @@ frontend/
 │  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 탭 무늬 이미지
 ├─ public/                빌드에 그대로 복사되는 파일 (avatar.js, 아이콘, 아바타 원본 이미지, 홈 화면 설치용 manifest.webmanifest·icons/)
 ├─ docs/                  LIBRARIES.md(사용 라이브러리), API_CONVENTION.md(백엔드 통신 규칙 초안), STATE_MANAGEMENT.md(상태관리 구조와 단계)
+│  └─ knowledge/          작업 전에 읽는 지식 베이스: INDEX.md(목차·읽을 때) + playbooks/(규칙·API 계약·결정·문제 해결)
 ├─ nginx/                 Docker 이미지의 nginx 설정 템플릿 (정적 파일 서빙, /api 전달)
 ├─ Dockerfile             웹 배포용 이미지 (아래 Docker로 띄우기)
 ├─ CLAUDE.md              작업 규칙, 용어 사전, 재사용 목록
