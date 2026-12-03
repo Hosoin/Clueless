@@ -36,11 +36,11 @@ class FittingControllerTest {
         var pending = new FittingService.Status(JOB.toString(), "PENDING", null, null, null, 3000, OffsetDateTime.now(), null);
         when(fittings.request(eq(42L), any(), any())).thenReturn(pending);
         mvc.perform(post("/api/outfits/fitting").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"items\":[{\"id\":\"42\",\"slot\":\"top\"},{\"id\":\"mock:bottom/denim_black\"}],\"avatar\":\"male\"}"))
+                        .content("{\"items\":[{\"id\":\"42\",\"slot\":\"top\",\"role\":\"겉\"},{\"id\":\"mock:bottom/denim_black\"}],\"avatar\":\"male\"}"))
                 .andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING")).andExpect(jsonPath("$.pollAfterMs").value(3000));
-        var expected = new LinkedHashMap<String, String>();
-        expected.put("42", "top");
-        expected.put("mock:bottom/denim_black", null);
+        var expected = new LinkedHashMap<String, FittingService.Spec>();
+        expected.put("42", new FittingService.Spec("top", "겉"));
+        expected.put("mock:bottom/denim_black", new FittingService.Spec(null, null));
         verify(fittings).request(42L, expected, "male");
 
         var done = new FittingService.Status(JOB.toString(), "DONE", "/api/outfits/fitting/" + JOB + "/image", null, null, null, null, null);
@@ -52,7 +52,7 @@ class FittingControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"items\":[]}", "{\"items\":[{\"id\":\"0\"}]}", "{\"items\":[{\"id\":\"mock:shoes/sneaker_black\"}]}",
             "{\"items\":[{\"id\":\"1\"},{\"id\":\"1\"}]}", "{\"items\":[{\"id\":\"1\",\"slot\":\"hat\"}]}", "{\"items\":[{\"id\":\"1\"}],\"avatar\":\"kid\"}",
-            "{\"items\":[{\"id\":\"1\"}],\"x\":1}", "{\"items\":[{\"id\":\"1\",\"color\":\"red\"}]}",
+            "{\"items\":[{\"id\":\"1\"}],\"x\":1}", "{\"items\":[{\"id\":\"1\",\"color\":\"red\"}]}", "{\"items\":[{\"id\":\"1\",\"role\":\"안\"}]}", "{\"items\":[{\"id\":\"1\",\"role\":1}]}",
             "{\"items\":[{\"id\":1},{\"id\":2},{\"id\":3},{\"id\":4},{\"id\":5},{\"id\":6}]}"})
     void rejectsInvalidBodiesBeforeService(String body) throws Exception {
         mvc.perform(post("/api/outfits/fitting").contentType(MediaType.APPLICATION_JSON).content(body))

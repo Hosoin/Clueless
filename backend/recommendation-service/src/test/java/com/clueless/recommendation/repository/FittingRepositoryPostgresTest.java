@@ -45,19 +45,27 @@ class FittingRepositoryPostgresTest {
         assertThat(repo.waitingForTidy(job)).isFalse();
         var second = repo.claim(3, 300, 300).orElseThrow();
         assertThat(second.attempts()).isEqualTo(1);
-        assertThat(repo.finish(job, first.token(), true, null, "fittings/x.webp", true)).isFalse(); // 늦게 끝난 앞 시도
-        assertThat(repo.finish(job, second.token(), true, null, "fittings/" + user + "/" + job + ".webp", true)).isTrue();
+        assertThat(repo.finish(job, first.token(), true, null, "fittings/x.webp", true, "f3")).isFalse(); // 늦게 끝난 앞 시도
+        assertThat(repo.finish(job, second.token(), true, null, "fittings/" + user + "/" + job + ".webp", true, "f3")).isTrue();
         assertThat(repo.find(user, job)).map(FittingRepository.Job::status).contains("DONE");
         assertThat(repo.find(user + 1, job)).isEmpty();
         assertThat(repo.active(user)).isEmpty();
         assertThat(repo.cachedImage(user, "k1")).contains("fittings/" + user + "/" + job + ".webp");
         assertThat(repo.cachedImage(user + 1, "k1")).isEmpty();
 
+        // ML 프롬프트가 바뀌어(가장 최근에 새로 만든 사진이 f4) 예전 버전(f3) 사진은 다시 쓰지 않음
+        var newer = UUID.randomUUID();
+        repo.insert(newer, user, "male", "[]", "k-other", null);
+        sql.sql("UPDATE public.outfit_fittings SET status = 'DONE', passed = true, image_blob = 'fittings/n.webp', prompt_version = 'f4', finished_at = clock_timestamp() + interval '1 second' WHERE job_id = ?").param(newer).update();
+        assertThat(repo.cachedImage(user, "k1")).isEmpty();
+        assertThat(repo.cachedImage(user, "k-other")).contains("fittings/n.webp");
+        sql.sql("UPDATE public.outfit_fittings SET prompt_version = 'f4' WHERE job_id = ?").param(job).update();
+
         // 같은 코디를 저장 사진으로 → DONE, 한도에 안 셈
         var again = UUID.randomUUID();
         repo.insert(again, user, "male", "[]", "k1", "fittings/" + user + "/" + job + ".webp");
         assertThat(repo.find(user, again)).map(FittingRepository.Job::status).contains("DONE");
-        assertThat(repo.usedToday(user)).isEqualTo(1);
+        assertThat(repo.usedToday(user)).isEqualTo(2);
 
         // 시도를 다 쓴 작업은 FAILED(마지막 오류), 실패는 한도에 안 셈
         var failing = UUID.randomUUID();
@@ -65,7 +73,7 @@ class FittingRepositoryPostgresTest {
         sql.sql("UPDATE public.outfit_fittings SET attempts = 3, error_code = 'TIMEOUT' WHERE job_id = ?").param(failing).update();
         assertThat(repo.failExpired(3, 300, 600)).isEqualTo(1);
         assertThat(repo.find(user, failing)).map(FittingRepository.Job::errorCode).contains("TIMEOUT");
-        assertThat(repo.usedToday(user)).isEqualTo(1);
+        assertThat(repo.usedToday(user)).isEqualTo(2);
     }
 
     private long item(long user, String category, String tidy) {

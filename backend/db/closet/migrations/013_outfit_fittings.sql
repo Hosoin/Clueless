@@ -15,6 +15,7 @@ CREATE TABLE public.outfit_fittings (
     token uuid,                                 -- 지금 처리 중인 시도 (멈춘 작업을 다시 가져가면 바뀜)
     image_blob text,                            -- closet-images 안 경로 (fittings/{user}/{job}-{token}.webp)
     passed boolean,                             -- ML 색 검사 통과 (통과한 사진만 다시 씀)
+    prompt_version text,                        -- 만들 때 ML 피팅 프롬프트 버전 (가장 최근 버전과 같을 때만 다시 씀)
     created_at timestamptz NOT NULL DEFAULT now(),
     started_at timestamptz,
     finished_at timestamptz,

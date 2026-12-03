@@ -63,12 +63,18 @@ public class FittingRepository {
                 """).param(userId).query(Integer.class).single();
     }
 
-    /** 같은 조합으로 만들어 색 검사를 통과한 사진. */
+    /**
+     * 같은 조합으로 만들어 색 검사를 통과한 사진. 단 ML 프롬프트 버전이 가장 최근에 새로 만든 사진의 버전과 같을 때만
+     * (ML 프롬프트가 바뀌면 그다음부터 같은 코디도 다시 만든다).
+     */
     public Optional<String> cachedImage(long userId, String cacheKey) {
         return jdbc.sql("""
-                SELECT image_blob FROM public.outfit_fittings
-                WHERE user_id = ? AND cache_key = ? AND status = 'DONE' AND passed AND image_blob IS NOT NULL
-                ORDER BY finished_at DESC LIMIT 1
+                SELECT f.image_blob FROM public.outfit_fittings f
+                WHERE f.user_id = ? AND f.cache_key = ? AND f.status = 'DONE' AND f.passed AND f.image_blob IS NOT NULL
+                  AND f.prompt_version IS NOT DISTINCT FROM (
+                      SELECT l.prompt_version FROM public.outfit_fittings l
+                      WHERE l.status = 'DONE' AND NOT l.cached ORDER BY l.finished_at DESC LIMIT 1)
+                ORDER BY f.finished_at DESC LIMIT 1
                 """).params(userId, cacheKey).query(String.class).optional();
     }
 
@@ -111,14 +117,15 @@ public class FittingRepository {
     }
 
     /** 결과를 쓴다. 지금 시도(token)가 아니면 아무것도 바꾸지 않고 false. */
-    public boolean finish(UUID jobId, UUID token, boolean done, String errorCode, String imageBlob, Boolean passed) {
+    public boolean finish(UUID jobId, UUID token, boolean done, String errorCode, String imageBlob, Boolean passed, String promptVersion) {
         return jdbc.sql("""
                 UPDATE public.outfit_fittings
-                SET status = :status, error_code = :error, image_blob = :image, passed = :passed, finished_at = clock_timestamp(), token = NULL
+                SET status = :status, error_code = :error, image_blob = :image, passed = :passed, prompt_version = :version,
+                    finished_at = clock_timestamp(), token = NULL
                 WHERE job_id = :id AND status = 'RUNNING' AND token = :token
                 """)
                 .param("status", done ? "DONE" : "FAILED").param("error", errorCode, Types.VARCHAR).param("image", imageBlob, Types.VARCHAR)
-                .param("passed", passed, Types.BOOLEAN).param("id", jobId).param("token", token)
+                .param("passed", passed, Types.BOOLEAN).param("version", promptVersion, Types.VARCHAR).param("id", jobId).param("token", token)
                 .update() == 1;
     }
 

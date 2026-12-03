@@ -32,6 +32,9 @@ public class FittingService {
     public static final int DAILY_LIMIT = 5;
     public static final int MAX_ITEMS = 5;
     public static final Set<String> SLOTS = Set.of("top", "mid", "jacket", "outer", "bottom");
+    public static final Set<String> ROLES = Set.of("이너", "겉"); // 추천 응답 roles 값
+    public static final Set<String> ITEM_KEYS = Set.of("id", "slot", "role");
+    private static final Set<String> BASE = Set.of("상의", "하의", "원피스"); // 칸 겹침을 ML이 직접 나누는 종류
     static final int POLL_AFTER_MS = 3000;
     private final FittingRepository fittings;
     private final FittingBlobs blobs;
@@ -43,9 +46,9 @@ public class FittingService {
         this.mapper = mapper;
     }
 
-    /** items: 옷 id(숫자 문자열 또는 "mock:…" 기본 옷) → 칸(null 가능), 요청 순서대로. avatar: "female"·"male" 또는 null(프로필 성별). */
+    /** items: 옷 id(숫자 문자열 또는 "mock:…" 기본 옷) → 칸·역할(둘 다 null 가능), 요청 순서대로. avatar: "female"·"male" 또는 null(프로필 성별). */
     @Transactional
-    public Status request(long userId, LinkedHashMap<String, String> items, String avatar) {
+    public Status request(long userId, LinkedHashMap<String, Spec> items, String avatar) {
         if (!blobs.enabled()) {
             throw new ResponseStatusException(SERVICE_UNAVAILABLE, "FITTING_UNAVAILABLE");
         }
@@ -63,22 +66,21 @@ public class FittingService {
         if (resolved.values().stream().anyMatch(item -> item.image() == null)) {
             throw new ResponseStatusException(UNPROCESSABLE_CONTENT, "NO_IMAGE");
         }
-        // ML이 400으로 거절하는 구성은 여기서 막는다 (안 막으면 세 번 다시 시도한 뒤 GENERATION_FAILED로 보인다)
-        long bottoms = resolved.values().stream().filter(item -> "하의".equals(item.category())).count();
-        long dresses = resolved.values().stream().filter(item -> "원피스".equals(item.category())).count();
-        var slots = items.values().stream().filter(java.util.Objects::nonNull).toList();
-        if (bottoms + dresses == 0 || bottoms > 1 || dresses > 1 || Set.copyOf(slots).size() != slots.size()) {
-            throw new ResponseStatusException(BAD_REQUEST, "INVALID_REQUEST"); // 하의나 원피스가 꼭 있고 각각 1벌까지, 같은 칸은 한 번만
+        if (!acceptedByMl(items, resolved)) { // ML이 400으로 거절할 구성은 요청 때 막는다 (요금·한도 없이)
+            throw new ResponseStatusException(BAD_REQUEST, "INVALID_REQUEST");
         }
         String gender = avatar != null ? avatar : fittings.sex(userId).map(s -> "MALE".equals(s) ? "male" : "female")
                 .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "SEX_REQUIRED"));
         var parts = new ArrayList<String>();
         var saved = new ArrayList<Map<String, Object>>();
-        items.forEach((id, slot) -> {
-            parts.add(id + ":" + (slot == null ? "" : slot) + ":" + resolved.get(id).image());
+        items.forEach((id, spec) -> {
+            // 같은 옷이라도 역할(원피스 안에 받친 셔츠 / 위에 걸친 셔츠)에 따라 사진이 다르다
+            parts.add(id + ":" + (spec.slot() == null ? "" : spec.slot()) + ":" + (spec.role() == null ? "" : spec.role())
+                    + ":" + resolved.get(id).image());
             var item = new LinkedHashMap<String, Object>();
             item.put("id", id);
-            item.put("slot", slot);
+            item.put("slot", spec.slot());
+            item.put("role", spec.role());
             saved.add(item);
         });
         parts.sort(null);
@@ -136,6 +138,23 @@ public class FittingService {
                 "FAILED".equals(job.status()) ? job.errorCode() : null, waiting, pending ? POLL_AFTER_MS : null,
                 job.createdAt(), job.finishedAt());
     }
+
+    /**
+     * ML(#212)과 같은 기준: 하의나 원피스가 꼭 있고 각각 1벌까지, 상의는 2벌(이너+겉)까지,
+     * 상의·하의·원피스가 아닌 옷(덧입기·아우터)끼리는 같은 칸 금지. 상의끼리 같은 칸은 허용(ML이 role·세부 종류로 나눔), 하의·원피스 칸은 안 봄.
+     */
+    static boolean acceptedByMl(LinkedHashMap<String, Spec> items, LinkedHashMap<String, FittingRepository.Item> resolved) {
+        long bottoms = resolved.values().stream().filter(item -> "하의".equals(item.category())).count();
+        long dresses = resolved.values().stream().filter(item -> "원피스".equals(item.category())).count();
+        long tops = resolved.values().stream().filter(item -> "상의".equals(item.category())).count();
+        var layerSlots = items.entrySet().stream()
+                .filter(e -> e.getValue().slot() != null && !BASE.contains(resolved.get(e.getKey()).category()))
+                .map(e -> e.getValue().slot()).toList();
+        return bottoms + dresses > 0 && bottoms <= 1 && dresses <= 1 && tops <= 2 && Set.copyOf(layerSlots).size() == layerSlots.size();
+    }
+
+    /** 요청 옷 하나의 칸(top·mid·jacket·outer·bottom)과 역할(이너·겉). 둘 다 선택. */
+    public record Spec(String slot, String role) { }
 
     static String cacheKey(String text) {
         try {

@@ -45,7 +45,7 @@ public class FittingController {
     }
 
     /**
-     * {"items":[{"id":"42","slot":"top"},…], "avatar":"female"|"male"(선택)}. 같은 코디를 전에 만들었으면 200 DONE, 아니면 202.
+     * {"items":[{"id":"42","slot":"top","role":"겉"},…], "avatar":"female"|"male"(선택)}. role: 추천 응답 roles 값(이너·겉, 선택). 같은 코디를 전에 만들었으면 200 DONE, 아니면 202.
      */
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<FittingService.Status> request(HttpServletRequest request) throws IOException {
@@ -76,9 +76,9 @@ public class FittingController {
         if (!itemsNode.isArray() || itemsNode.isEmpty() || itemsNode.size() > FittingService.MAX_ITEMS) {
             throw OutfitController.invalid();
         }
-        var items = new LinkedHashMap<String, String>();
+        var items = new LinkedHashMap<String, FittingService.Spec>();
         for (var item : itemsNode) {
-            if (!item.isObject() || item.properties().stream().anyMatch(e -> !e.getKey().equals("id") && !e.getKey().equals("slot"))) {
+            if (!item.isObject() || item.properties().stream().anyMatch(e -> !FittingService.ITEM_KEYS.contains(e.getKey()))) {
                 throw OutfitController.invalid();
             }
             String id = id(item.path("id"));
@@ -93,7 +93,15 @@ public class FittingController {
             if (items.containsKey(id)) {
                 throw OutfitController.invalid(); // 같은 옷 두 번
             }
-            items.put(id, slot);
+            var roleNode = item.path("role");
+            String role = null;
+            if (!roleNode.isMissingNode() && !roleNode.isNull()) {
+                if (!roleNode.isString() || !FittingService.ROLES.contains(roleNode.stringValue())) {
+                    throw OutfitController.invalid();
+                }
+                role = roleNode.stringValue();
+            }
+            items.put(id, new FittingService.Spec(slot, role));
         }
         var status = fittings.request(userId, items, avatar);
         return ResponseEntity.status(status.done() ? OK : ACCEPTED).cacheControl(CacheControl.noStore()).body(status);

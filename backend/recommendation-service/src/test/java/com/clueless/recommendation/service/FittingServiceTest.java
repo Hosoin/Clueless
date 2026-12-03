@@ -27,6 +27,10 @@ class FittingServiceTest {
     private static final long USER = 7;
     private static final String MOCK = "mock:bottom/denim_black";
     private static final Item TOP = new Item(42, "상의", "니트", "블랙", "긴팔", "무지", "items/7/tidy/42-a.webp", "DONE");
+    private static final Item SHIRT = new Item(50, "상의", "셔츠", "화이트", "긴팔", null, "items/7/50.webp", "DONE");
+    private static final Item KNIT = new Item(51, "상의", "니트", "그레이", "긴팔", null, "items/7/51.webp", "DONE");
+    private static final Item JACKET = new Item(52, "아우터", "재킷", "블랙", "긴팔", null, "items/7/52.webp", "DONE");
+    private static final Item COAT = new Item(53, "아우터", "코트", "카멜", "긴팔", null, "items/7/53.webp", "DONE");
     private static final Item PANTS = new Item(43, "하의", "슬랙스", "블랙", null, null, "closet-drafts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp", null);
     private static final FittingBlobs.Mockup DENIM = new FittingBlobs.Mockup(MOCK, "mockups/v1/bottom/denim_black.webp", "하의", "데님", "블랙", null);
     private final JsonMapper json = new JsonMapper();
@@ -41,14 +45,25 @@ class FittingServiceTest {
         when(repo.lockUser(USER)).thenReturn(true);
         when(repo.items(eq(USER), any())).thenAnswer(i -> List.<Item>of(TOP, PANTS).stream()
                 .filter(it -> i.<List<Long>>getArgument(1).contains(it.id())).toList());
+        when(repo.items(eq(USER), argThat(ids -> ids != null && ids.stream().anyMatch(id -> id >= 50))))
+                .thenAnswer(i -> List.<Item>of(TOP, PANTS, SHIRT, KNIT, JACKET, COAT).stream()
+                        .filter(it -> i.<List<Long>>getArgument(1).contains(it.id())).toList());
         when(blobs.mockup(MOCK)).thenReturn(Optional.of(DENIM));
         when(repo.find(eq(USER), any())).thenAnswer(i -> Optional.of(new Job(i.getArgument(1), "PENDING", null, null, OffsetDateTime.now(), null)));
     }
 
-    private static LinkedHashMap<String, String> items(String... idSlot) {
-        var map = new LinkedHashMap<String, String>();
+    private static LinkedHashMap<String, FittingService.Spec> items(String... idSlot) {
+        var map = new LinkedHashMap<String, FittingService.Spec>();
         for (int i = 0; i < idSlot.length; i += 2) {
-            map.put(idSlot[i], idSlot[i + 1]);
+            map.put(idSlot[i], new FittingService.Spec(idSlot[i + 1], null));
+        }
+        return map;
+    }
+
+    private static LinkedHashMap<String, FittingService.Spec> roles(String... idSlotRole) {
+        var map = new LinkedHashMap<String, FittingService.Spec>();
+        for (int i = 0; i < idSlotRole.length; i += 3) {
+            map.put(idSlotRole[i], new FittingService.Spec(idSlotRole[i + 1], idSlotRole[i + 2]));
         }
         return map;
     }
@@ -96,7 +111,9 @@ class FittingServiceTest {
         fails(() -> service.request(USER, items("42", null, "mock:bottom/skirt_black", null), "female"), HttpStatus.NOT_FOUND, "ITEM_NOT_FOUND");
         fails(() -> service.request(USER, items("42", null), "female"), HttpStatus.BAD_REQUEST, "INVALID_REQUEST"); // 하의·원피스 없음
         fails(() -> service.request(USER, items("43", null, MOCK, null), "female"), HttpStatus.BAD_REQUEST, "INVALID_REQUEST"); // 하의 2벌
-        fails(() -> service.request(USER, items("42", "top", "43", "top"), "female"), HttpStatus.BAD_REQUEST, "INVALID_REQUEST"); // 같은 칸 두 번
+        // ML(#212) 기준 칸 검사: 상의 3벌 이상·덧입기·아우터끼리 같은 칸은 400, 상의끼리 같은 칸·하의 칸은 허용
+        fails(() -> service.request(USER, items("42", "top", "50", "top", "51", "top", "43", "bottom"), "female"), HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
+        fails(() -> service.request(USER, items("42", "top", "52", "outer", "53", "outer", "43", "bottom"), "female"), HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
         verify(repo, never()).insert(any(), anyLong(), any(), any(), any(), any());
         when(repo.sex(USER)).thenReturn(Optional.empty());
         fails(() -> service.request(USER, items("42", null, "43", null), null), HttpStatus.BAD_REQUEST, "SEX_REQUIRED");
@@ -120,10 +137,10 @@ class FittingServiceTest {
     void workerSendsOwnAndDefaultClothesAndStoresTheResult() {
         when(blobs.readLink(any())).thenAnswer(i -> Optional.of("https://blob/" + i.getArgument(0) + "?sas"));
         byte[] webp = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA");
-        when(ml.fitting(any())).thenReturn(json.readTree("{\"image_webp_base64\":\"" + Base64.getEncoder().encodeToString(webp) + "\",\"passed\":true}"));
+        when(ml.fitting(any())).thenReturn(json.readTree("{\"image_webp_base64\":\"" + Base64.getEncoder().encodeToString(webp) + "\",\"passed\":true,\"prompt_version\":\"f3\"}"));
         String key = "fittings/7/" + JOB_ID + "-" + TOKEN + ".webp";
         when(blobs.saveResult(USER, JOB_ID.toString(), TOKEN.toString(), webp)).thenReturn(key);
-        when(repo.finish(JOB_ID, TOKEN, true, null, key, true)).thenReturn(true);
+        when(repo.finish(JOB_ID, TOKEN, true, null, key, true, "f3")).thenReturn(true);
 
         worker.process(job(1));
 
@@ -134,7 +151,7 @@ class FittingServiceTest {
                   {"id":"42","category":"상의","image_url":"https://blob/items/7/tidy/42-a.webp?sas","slot":"top","subcategory":"니트","color":"블랙","sleeve":"긴팔","print":"무지"},
                   {"id":"mock:bottom/denim_black","category":"하의","image_url":"https://blob/mockups/v1/bottom/denim_black.webp?sas","slot":"bottom","subcategory":"데님","color":"블랙"}]}
                 """).toString());
-        verify(repo).finish(JOB_ID, TOKEN, true, null, key, true);
+        verify(repo).finish(JOB_ID, TOKEN, true, null, key, true, "f3");
         verify(blobs, never()).deleteQuietly(any());
     }
 
@@ -146,7 +163,7 @@ class FittingServiceTest {
         var old = UUID.fromString("00000000-0000-4000-8000-000000000099");
         String oldKey = "fittings/7/" + JOB_ID + "-" + old + ".webp";
         when(blobs.saveResult(USER, JOB_ID.toString(), old.toString(), webp)).thenReturn(oldKey);
-        when(repo.finish(eq(JOB_ID), eq(old), anyBoolean(), any(), any(), any())).thenReturn(false); // 새 시도가 이미 끝냄
+        when(repo.finish(eq(JOB_ID), eq(old), anyBoolean(), any(), any(), any(), any())).thenReturn(false); // 새 시도가 이미 끝냄
 
         worker.process(new Claimed(JOB_ID, old, 1, USER, "male", ITEMS));
 
@@ -166,15 +183,46 @@ class FittingServiceTest {
         worker.process(job(2));
         verify(repo).retry(JOB_ID, TOKEN, false, "TIMEOUT");
         worker.process(job(3));
-        verify(repo).finish(JOB_ID, TOKEN, false, "TIMEOUT", null, null);
+        verify(repo).finish(JOB_ID, TOKEN, false, "TIMEOUT", null, null, null);
         assertThat(FittingWorker.MAX_ATTEMPTS).isEqualTo(3);
+    }
+
+    @Test
+    void topsCanShareASlotAndRoleTravelsToTheKeyAndToMl() {
+        when(repo.cachedImage(eq(USER), any())).thenReturn(Optional.empty());
+        // 니트 위 걸친 셔츠: 상의 2벌 같은 칸 허용, role은 저장·같은 코디 키에 들어감
+        service.request(USER, roles("51", "top", null, "50", "top", "겉", "43", "bottom", null), "female");
+        service.request(USER, roles("51", "top", null, "50", "top", "이너", "43", "bottom", null), "female");
+        var keys = org.mockito.ArgumentCaptor.forClass(String.class);
+        var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(repo, times(2)).insert(any(), eq(USER), eq("female"), saved.capture(), keys.capture(), isNull());
+        assertThat(keys.getAllValues().get(0)).isNotEqualTo(keys.getAllValues().get(1)); // 역할이 다르면 다른 사진
+        assertThat(saved.getAllValues().get(0)).contains("\"role\":\"겉\"");
+
+        // 작업자는 role을 ML 요청에 그대로
+        when(blobs.readLink(any())).thenReturn(Optional.of("https://blob/x?sas"));
+        when(ml.fitting(any())).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ML_BUSY"));
+        worker.process(new Claimed(JOB_ID, TOKEN, 1, USER, "female", saved.getAllValues().get(0)));
+        var sent = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
+        verify(ml).fitting(sent.capture());
+        assertThat(sent.getValue().path("items").get(1).path("role").asString()).isEqualTo("겉");
+        assertThat(sent.getValue().path("items").get(0).has("role")).isFalse();
+    }
+
+    @Test
+    void mlRejectionFailsAtOnceWithoutRetrying() {
+        when(blobs.readLink(any())).thenReturn(Optional.of("https://blob/x?sas"));
+        when(ml.fitting(any())).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "ML_REJECTED"));
+        worker.process(job(1)); // 첫 시도라도 400은 다시 해도 같음
+        verify(repo).finish(JOB_ID, TOKEN, false, "GENERATION_FAILED", null, null, null);
+        verify(repo, never()).retry(any(), any(), anyBoolean(), any());
     }
 
     @Test
     void deletedClothesFailTheJobWithoutCallingMl() {
         when(repo.items(eq(USER), any())).thenReturn(List.of());
         worker.process(job(1));
-        verify(repo).finish(JOB_ID, TOKEN, false, "GENERATION_FAILED", null, null);
+        verify(repo).finish(JOB_ID, TOKEN, false, "GENERATION_FAILED", null, null, null);
         verifyNoInteractions(ml);
     }
 

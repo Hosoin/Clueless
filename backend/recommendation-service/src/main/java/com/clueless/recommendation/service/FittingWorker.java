@@ -56,12 +56,14 @@ public class FittingWorker {
 
     void process(Claimed job) {
         var slots = new LinkedHashMap<String, String>();
+        var roles = new LinkedHashMap<String, String>();
         for (JsonNode item : mapper.readTree(job.itemsJson())) {
             slots.put(item.path("id").asString(), item.path("slot").isString() ? item.path("slot").stringValue() : null);
+            roles.put(item.path("id").asString(), item.path("role").isString() ? item.path("role").stringValue() : null);
         }
         var rows = FittingService.resolve(fittings, blobs, job.userId(), slots.keySet());
         if (rows == null || rows.values().stream().anyMatch(r -> r.image() == null)) {
-            fittings.finish(job.jobId(), job.token(), false, "GENERATION_FAILED", null, null); // 그사이 옷을 지웠음
+            fittings.finish(job.jobId(), job.token(), false, "GENERATION_FAILED", null, null, null); // 그사이 옷을 지웠음
             return;
         }
         var payload = mapper.createObjectNode().put("avatar", job.avatar());
@@ -70,12 +72,13 @@ public class FittingWorker {
             var row = entry.getValue();
             var link = blobs.readLink(row.image());
             if (link.isEmpty()) {
-                fittings.finish(job.jobId(), job.token(), false, "GENERATION_FAILED", null, null);
+                fittings.finish(job.jobId(), job.token(), false, "GENERATION_FAILED", null, null, null);
                 return;
             }
             var item = array.addObject().put("id", entry.getKey()).put("category", row.category())
                     .put("image_url", link.get());
             put(item, "slot", slots.get(entry.getKey()));
+            put(item, "role", roles.get(entry.getKey()));
             put(item, "subcategory", row.subcategory());
             put(item, "color", row.color());
             put(item, "sleeve", row.sleeve());
@@ -88,7 +91,8 @@ public class FittingWorker {
                 throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY, "ML_BAD_RESPONSE");
             }
             String key = blobs.saveResult(job.userId(), job.jobId().toString(), job.token().toString(), webp);
-            if (!fittings.finish(job.jobId(), job.token(), true, null, key, result.path("passed").asBoolean(false))) {
+            String promptVersion = result.path("prompt_version").isString() ? result.path("prompt_version").stringValue() : null;
+            if (!fittings.finish(job.jobId(), job.token(), true, null, key, result.path("passed").asBoolean(false), promptVersion)) {
                 blobs.deleteQuietly(key); // 이미 다른 시도가 맡았거나 끝냄 → 내 사진은 버린다 (DB의 사진은 그대로)
             }
         } catch (ResponseStatusException ex) {
@@ -96,13 +100,14 @@ public class FittingWorker {
             boolean busy = "ML_BUSY".equals(reason);
             String code = busy ? "BUSY" : "ML_TIMEOUT".equals(reason) ? "TIMEOUT" : "GENERATION_FAILED";
             log.info("fitting {} not done: {}", job.jobId(), reason);
-            if (busy || job.attempts() < MAX_ATTEMPTS) {
+            boolean rejected = "ML_REJECTED".equals(reason); // ML 400: 다시 해도 같으므로 바로 실패
+            if (busy || !rejected && job.attempts() < MAX_ATTEMPTS) {
                 fittings.retry(job.jobId(), job.token(), busy, code);
             } else {
-                fittings.finish(job.jobId(), job.token(), false, code, null, null);
+                fittings.finish(job.jobId(), job.token(), false, code, null, null, null);
             }
         } catch (IllegalArgumentException ex) { // base64 오류
-            fittings.finish(job.jobId(), job.token(), false, "GENERATION_FAILED", null, null);
+            fittings.finish(job.jobId(), job.token(), false, "GENERATION_FAILED", null, null, null);
         }
     }
 
