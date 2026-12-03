@@ -84,6 +84,23 @@ class ClosetBridgeTest {
     }
 
     @Test
+    void getSessionChecksOnlyCookieWithExistingAuthMeAndRejectsStaleSession() {
+        respond(200, "{\"id\":\"42\",\"email\":null,\"preferredStyles\":[\"캐주얼\"]}");
+        var request = request(null);
+        assertThat(bridge.requireSessionUser(request)).isEqualTo(42L);
+        request.addHeader("X-CSRF-TOKEN", "not forwarded");
+        assertThat(bridge.requireSessionUser(request)).isEqualTo(42L);
+        var call = received.get();
+        assertThat(call.method()).isEqualTo("GET");
+        assertThat(call.uri()).isEqualTo("/api/auth/me");
+        assertThat(call.headers().get("Cookie")).containsExactly("JSESSIONID=" + SESSION);
+        assertThat(call.headers()).doesNotContainKey("X-CSRF-TOKEN");
+        respond(401, "private profile");
+        assertThatThrownBy(() -> bridge.requireSessionUser(request)).isInstanceOfSatisfying(ResponseStatusException.class,
+                error -> assertThat(error.getStatusCode().value()).isEqualTo(401));
+    }
+
+    @Test
     void rejectsMissingAndAmbiguousCredentialsWithoutSendingAnything() {
         var missingCookie = new MockHttpServletRequest();
         missingCookie.addHeader("X-CSRF-TOKEN", CSRF);

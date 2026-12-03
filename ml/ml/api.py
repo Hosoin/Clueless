@@ -154,7 +154,8 @@ class GarmentAnalysis(BaseModel):
     print: Print | None = None  # 프린트. meta_json에 보관, 표시 이름·비슷한 옷 구분용
     mask_ratio: float  # 사진에서 옷이 차지하는 비율
     retake: bool  # true면 "다시 찍어 주세요" 안내 (옷이 너무 작거나 배경 제거 실패)
-    retake_reason: Literal["worn", "low_contrast", "small", "bg_fail"] | None = None  # worn: 사람이 입고 찍음 → "옷만 펴 놓거나 걸어서 찍어 주세요", low_contrast: 옷을 거의 못 찾음 → "옷 전체가 보이게, 옷과 다른 색 바닥에서", small: 옷이 너무 작음, bg_fail: 배경 제거 실패
+    retake_reason: Literal["worn", "cluttered", "low_contrast", "small", "bg_fail"] | None = None  # worn: 사람이 입고 찍음 → "옷만 펴 놓거나 걸어서 찍어 주세요", cluttered: 의자·가구에 걸치거나 다른 물건과 섞임 → "옷만 바닥에 펴 놓거나 옷걸이에 걸어, 다른 물건 없이", low_contrast: 옷을 거의 못 찾음 → "옷 전체가 보이게, 옷과 다른 색 바닥에서", small: 옷이 너무 작음, bg_fail: 배경 제거 실패
+    clutter_score: float | None = None  # 의자·물건과 섞인 정도 (CLUTTER_MARGIN 0.03 넘으면 cluttered). 기준 조정용으로 meta_json에 남는다
     needs_review: bool  # true면 카테고리를 사용자에게 고르게 한다
     crop_blob: str | None = None  # 흰 배경 정사각 크롭 WebP의 Blob 경로 "closet-drafts/<id>.webp" (1일 뒤 자동 삭제, 저장 확정 때 백엔드가 확정 컨테이너로 복사)
     crop_png_base64: str | None = None  # Blob 설정이 없을 때만(로컬 개발·테스트) 크롭 PNG를 base64로
@@ -198,7 +199,7 @@ def analyze(image: UploadFile, clf: GarmentClassifier = Depends(get_classifier))
     with _lock:
         result, crop, emb = clf.analyze(img)
     log_event(event="analyze", ms=round((time.perf_counter() - start) * 1000), category=result["category"]["name"],
-              category_prob=result["category"]["prob"], needs_review=result["needs_review"], retake=result["retake"], retake_reason=result.get("retake_reason"), worn_score=result.get("worn_score"),
+              category_prob=result["category"]["prob"], needs_review=result["needs_review"], retake=result["retake"], retake_reason=result.get("retake_reason"), worn_score=result.get("worn_score"), clutter_score=result.get("clutter_score"),
               color_review=(result.get("color_name") or {}).get("needs_review"), sleeve_review=(result.get("sleeve") or {}).get("needs_review"))
     buf = io.BytesIO()
     crop_blob = crop_b64 = None
@@ -360,25 +361,35 @@ class TidyResult(BaseModel):
 @v1.post("/garments/tidy", response_model=TidyResult)
 def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str | None = Form(None), color: str | None = Form(None),
                  sleeve: str | None = Form(None), print_name: str | None = Form(None, alias="print"),
+                 photo_color: str | None = Form(None),  # 분석이 사진에서 고른 색 (사용자가 색을 바꿨는지 판단, 없으면 지금 기준)
+                 item_id: str | None = Form(None, max_length=64),  # 옷 id (선택). 로그에만 남김: 정리가 실패한 옷을 찾기 위해
                  clf: GarmentClassifier = Depends(get_classifier)) -> TidyResult:
     """크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진 + 아바타용 투명 PNG. 20초 안팎, 1장 약 $0.023.
     백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기."""
     crop = read_image(image).convert("RGB")
-    prompt, desc = tidy.build_prompt(category, subcategory, color, sleeve, print_name)
+    size = crop.size
+    with _lock:
+        crop = tidy.recrop_screenshot(clf, crop)  # 예전 캡처 크롭이면 다시 자름 (보통 크롭은 그대로)
+    # 로그용 옷 정보 (사진·링크·키는 남기지 않음). 없는 값은 뺀다
+    item = {k: v for k, v in {"item_id": item_id, "category": category, "subcategory": subcategory, "color": color, "photo_color": photo_color,
+                              "sleeve": sleeve, "print": print_name}.items() if v is not None}
+    item["recropped"] = crop.size != size
+    recolor = bool(photo_color and color and color != photo_color)  # 사용자가 사진과 다른 색을 고름 → 그 색으로
+    prompt, desc = tidy.build_prompt(category, subcategory, color, sleeve, print_name, recolor=recolor)
     start = time.perf_counter()
     try:
         png, usage = tidy.generate(tidy.to_png(crop), prompt)  # 모델 잠금 밖에서 (20초 동안 분석을 막지 않게)
     except tidy.TidyError as e:
-        log_event(event="tidy_failed", status=e.status)
+        log_event(event="tidy_failed", status=e.status, error=type(e.__cause__).__name__ if e.__cause__ else None, **item)
         raise HTTPException(e.status, str(e)) from e
     with _lock:
         garment, shown, white = tidy.postprocess(clf, png, category)
-        sim, shift = tidy.similarity(clf, crop, white), tidy.color_shift(clf, crop, white)
+        ok, sim, shift, recolored = tidy.judge(clf, crop, white, color, photo_color)  # 사용자가 색을 바꿨으면 그 색 기준
     cost = tidy.cost_usd(usage)
-    log_event(event="tidy", ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), color_shift=round(shift, 1), cost_usd=cost,
+    log_event(event="tidy", **item, recolored=recolored, passed=ok, reasons=tidy.fail_reasons(ok, sim, shift, recolored), ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), color_shift=round(shift, 1), cost_usd=cost,
               prompt_version=tidy.PROMPT_VERSION)
     return TidyResult(image_webp_base64=base64.b64encode(tidy.to_webp(shown)).decode(),
-                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=tidy.passed(sim, shift), color_shift=round(shift, 1),
+                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=ok, color_shift=round(shift, 1),
                       similarity=round(sim, 3), description=desc, prompt_version=tidy.PROMPT_VERSION, cost_usd=cost)
 
 
@@ -466,7 +477,7 @@ def fetch_image(url: str, item_id: str) -> Image.Image:
 
 @v1.post("/outfits/fitting", response_model=FittingResult)
 def fit_outfit(req: FittingRequest, clf: GarmentClassifier = Depends(get_classifier)) -> FittingResult:
-    """코디(옷 1~5벌) → 마네킹에 입힌 사진. 15~20초, 1장 약 $0.03~0.05 (남성 마네킹·옷이 많을수록 조금 더).
+    """코디(옷 1~5벌) → 마네킹에 입힌 사진. 15~20초, 1장 약 $0.04~0.05 (남성 마네킹·옷이 많을수록 조금 더).
     백엔드가 사용자가 아바타에서 "입혀 보기"를 누를 때 부르고, 같은 cache_key면 다시 부르지 않는다.
     오류: 400 옷 구성·사진 링크, 413 사진 크기, 422 형식, 429 생성 한도(잠시 뒤 다시), 502 생성 실패, 503 설정·마네킹·저장소."""
     specs = req.items
@@ -489,7 +500,7 @@ def fit_outfit(req: FittingRequest, clf: GarmentClassifier = Depends(get_classif
     try:
         result, info = fitting.fit(garments, mannequin, retries=fitting.RETRIES)  # 모델 잠금 밖에서 (15초 동안 분석을 막지 않게)
     except tidy.TidyError as e:
-        log_event(event="fitting_failed", status=e.status)
+        log_event(event="fitting_failed", status=e.status, error=type(e.__cause__).__name__ if e.__cause__ else None)
         raise HTTPException(e.status, str(e)) from e
     log_event(event="fitting", ms=info["ms"], cost_usd=info["cost_usd"], passed=info["passed"], tries=info["tries"], items=len(specs),
               avatar=req.avatar, prompt_version=info["prompt_version"])
