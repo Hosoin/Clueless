@@ -13,6 +13,7 @@
 //   가짜 데이터 상태(VITE_MOCK_CLOSET=true)면 올린 사진도 api/items.ts 안의 가짜 결과를 받는다.
 //   분석은 사진마다 순서·진행 상태를 직접 다뤄야 해서 TanStack Query 훅이 아니라 요청 함수를 그대로 부른다
 // - 결과는 사진마다 다르다: 정리됨(AI 값이 채워짐), 다시 찍기(서버가 retake를 줌), 실패(서버 오류·연결 안 됨 등).
+//   다시 찍기는 서버가 준 이유(Tile.retakeReason)에 따라 확인 창의 안내가 다르다: 옷과 배경이 구분되지 않으면(bg_fail) 배경을 바꿔 찍게 한다.
 //   다시 찍기·실패한 사진은 확인 창에서 빼거나 다시 찍고/다시 시도할 수 있고, 옷장에 넣을 때는 넣지 않는다.
 // - 분석은 이 화면이 열려 있을 때만 다음 사진으로 넘어간다: 화면을 나가면 보내던 한 장만 끝내고 멈추고,
 //   돌아오면 남은 사진을 이어서 분석한다.
@@ -94,7 +95,7 @@ const isPending = (b: Tile) => b.status === 'resizing' || b.status === 'waiting'
 /**
  * 사진 한 장을 분석해 결과를 넣는다. i는 묶음 안의 순서로, 예시 사진의 가짜 결과를 고를 때 쓴다.
  * - 예시 사진(file 없음): 잠깐 기다렸다 DEMO_PREDS에서 같은 순서의 결과를 넣는다
- * - 올린 사진: 서버에 보내고, 다시 찍기면 retake, 실패하면 failed와 보여 줄 문구를 넣는다.
+ * - 올린 사진: 서버에 보내고, 다시 찍기면 retake와 그 이유(retakeReason), 실패하면 failed와 보여 줄 문구를 넣는다.
  *   서버가 준 previewImg(잘라 낸 사진)는 5분만 열리는 주소라 쓰지 않고, 미리보기는 내 기기의 사진(img)을 그대로 쓴다
  */
 async function analyzeTile(id: number, i: number) {
@@ -106,7 +107,7 @@ async function analyzeTile(id: number, i: number) {
   }
   try {
     const r = await analyzeItemPhoto(file)
-    if (r.retake) { patch(id, { status: 'retake', error: null }); return }
+    if (r.retake) { patch(id, { status: 'retake', error: null, retakeReason: r.reason }); return }
     patch(id, { ...filled({ name: r.name, cat: r.cat, sub: r.sub, color: r.color, material: null }), draftId: r.draftId })
   } catch (e) {
     // 서버 오류(5xx)는 '잠시 후 다시 시도해 주세요'처럼 일반 문구로 바뀐다
@@ -150,6 +151,25 @@ function stopRest(cause: Tile) {
     batch: s.batch.map((t) => (t.status === 'waiting' ? { ...t, status: 'failed', error: cause.error, failKind: cause.failKind } : t)),
   }))
 }
+
+/**
+ * 확인 창에서 다시 찍을 사진의 안내: 제목(title), 설명(desc), 찍는 방법(tips).
+ * - 기본: 이유를 모르거나(null) 따로 안내하지 않는 이유(worn·small)
+ * - bg_fail: 옷과 바닥 색이 비슷해 배경을 지우지 못한 사진. 같은 곳에서 다시 찍으면 또 실패하므로
+ *   찍는 방법 맨 앞에 '색이 다른 바닥에서' 찍으라고 알린다 (12/3 요청). 사진 칸의 띠는 기본과 같이 '다시 찍기'로 둔다
+ * - tips 한 항목 안의 줄바꿈(\n)은 화면에서도 줄을 바꿔 보여 준다 (luxe.css .one-tip-line의 white-space: pre-line)
+ */
+const RETAKE_GUIDE_DEFAULT = {
+  title: '이 사진은 다시 찍어야 해요',
+  desc: ['옷이 잘 보이지 않았어요.', '옷이 화면에 꽉 차게 찍어 주세요'],
+  tips: ['옷 한 벌만 보이게 펼쳐서', '밝은 곳에서, 그림자 없이', '옷 전체가 화면 안에 들어오게'],
+}
+const RETAKE_GUIDE_BG = {
+  title: '배경을 바꿔서 다시 찍어 주세요',
+  desc: ['옷과 바닥 색이 비슷해서', '옷 모양을 알아보기 어려워요'],
+  tips: ['옷과 색이 다른 바닥이나 천 위에 펼쳐서\n(밝은 옷은 어두운 바닥, 어두운 옷은 밝은 바닥)', '밝은 곳에서, 그림자 없이', '옷 전체가 화면 안에 들어오게'],
+}
+const retakeGuide = (b: Tile) => (b.retakeReason === 'bg_fail' ? RETAKE_GUIDE_BG : RETAKE_GUIDE_DEFAULT)
 
 /** 확인 창에서 실패한 사진의 제목. 아래 문구(b.error)는 api/items.ts가 상태 코드별로 정한 것이다 */
 const FAIL_TITLE: Record<AnalyzeFailKind, string> = {
@@ -236,7 +256,7 @@ async function startBatch(files: FileList | Blob[] | null) {
   const { uid, batchSeq } = st(), seq = batchSeq + 1
   const tiles: Tile[] = list.map((f, i) => ({
     id: uid + i + 1, img: f ? null : photo(DEMO_IDS[i % DEMO_IDS.length]) || null, file: null,
-    status: f ? 'resizing' : 'waiting', error: null, failKind: null, draftId: null, // 예시 사진은 줄일 것이 없어서 바로 차례를 기다린다
+    status: f ? 'resizing' : 'waiting', error: null, failKind: null, retakeReason: null, draftId: null, // 예시 사진은 줄일 것이 없어서 바로 차례를 기다린다
     name: null, cat: null, sub: null, color: null, material: null, hex: null, isNamed: false, memo: '',
   }))
   useUploadStore.setState({ batch: tiles, cur: 0, autoOpened: false, batchSeq: seq, uid: uid + tiles.length })
@@ -534,7 +554,7 @@ function ColorTable({ id }: { id: number }) {
  * - 위: 몇 번째 옷인지(cur+1 / 전체), 남은 옷 수, 진행 막대
  * - 아래: '이전'(첫 옷에서는 막힘)과 '다음 옷'. 마지막 옷에서는 '옷장에 N벌 넣기'
  * - 이 사진이 아직 분석 중이면 고르는 칸 대신 기다림 표시를 보여 주고, 분석이 끝나면 저장소가 바뀌어 다시 그려져 칸이 나타난다
- * - 다시 찍기: 찍는 방법 안내와 '목록에서 빼기'·'다시 찍기'. 실패: 실패 문구와 '다시 시도'·'목록에서 빼기'.
+ * - 다시 찍기: 찍는 방법 안내(이유별로 다름, retakeGuide)와 '목록에서 빼기'·'다시 찍기'. 실패: 실패 문구와 '다시 시도'·'목록에서 빼기'.
  *   두 경우 모두 옷장에 넣지 않으므로, 고칠 것 없이 '다음 옷'으로 건너뛸 수 있다
  * - 종류·색이 비어 있으면(서버가 색을 고르지 못해 color가 null로 온 경우) 다음으로 넘어가지 못하게 막고, 색을 고르라고 알린다
  */
@@ -546,6 +566,8 @@ function Confirm() {
   const setCount = batch.filter(isSet).length
   // 다음으로 갈 수 있는지: 정리가 끝났거나(종류·세부 종류·색 있음) 다시 해야 하는 사진(건너뜀). 마지막 옷에서는 넣을 옷이 한 벌은 있어야 한다
   const canNext = isSet(b) || needsRedo(b)
+  // 다시 찍을 사진의 안내 문구 (서버가 준 이유에 따라 다름). 다시 찍기가 아니면 쓰지 않는다
+  const guide = retakeGuide(b)
   return (
     <>
       <div className="one-top"><b>{cur + 1} / {n}</b><span>{last ? '마지막 옷이에요' : `남은 옷 ${rest}벌`}</span></div>
@@ -556,7 +578,7 @@ function Confirm() {
           {b.status === 'retake' && <span className="band">다시 찍기</span>}
           {b.status === 'failed' && <span className="band bad">{b.failKind === 'login' ? '로그인' : '실패'}</span>}
         </div>
-        {b.status === 'retake' ? <div><h3>이 사진은 다시 찍어야 해요</h3><p>옷이 잘 보이지 않았어요.<br />옷이 화면에 꽉 차게 찍어 주세요</p></div>
+        {b.status === 'retake' ? <div><h3>{guide.title}</h3><p>{guide.desc[0]}<br />{guide.desc[1]}</p></div>
           : b.status === 'failed' ? <div><h3>{FAIL_TITLE[b.failKind ?? 'retry']}</h3><p>{b.error}</p></div>
           : <div><h3>이 옷이 맞나요?</h3><p>사진을 보고 골라 뒀어요.<br />다른 곳만 눌러서 바꿔 주세요</p></div>}
       </div>
@@ -564,7 +586,7 @@ function Confirm() {
         <div className="one-wait"><span className="spin" /><p>이 사진은 아직 확인 중이에요</p></div>
       ) : b.status === 'retake' ? (
         <div className="one-redo">
-          <div className="one-tip"><b>이렇게 찍으면 잘 알아봐요</b><p>· 옷 한 벌만 보이게 펼쳐서<br />· 밝은 곳에서, 그림자 없이<br />· 옷 전체가 화면 안에 들어오게</p></div>
+          <div className="one-tip"><b>이렇게 찍으면 잘 알아봐요</b><p>{guide.tips.map((t, i) => <span key={i} className="one-tip-line">· {t}</span>)}</p></div>
           <div className="row2">
             <button className="btn" onClick={() => removeTile(b.id)}>목록에서 빼기</button>
             <button className="btn solid" onClick={() => retakeTile(b.id)}>다시 찍기</button>

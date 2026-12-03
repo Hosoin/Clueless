@@ -2,7 +2,7 @@
 // 요청 함수: 옷 사진 분석(analyzeItemPhoto), 옷장 목록(getItems), 옷 상세(getItem), 옷 삭제(deleteItem), 옷 수정(updateItem), 옷 확정 저장(createItem, 옷 등록의 마지막 단계).
 // 목록·상세·삭제·수정·확정 저장은 이 파일 맨 아래 "옷장 목록·상세·삭제" 구역에 있다. 옷 사진 분석은 아래 설명 그대로다.
 //  - 요청: multipart/form-data, 'image' 칸에 사진 파일 1개. JPEG·PNG·WebP, 최대 10 MiB. 세션 쿠키와 CSRF 헤더가 필요하다
-//  - 응답: 200 { retake: true } (다시 찍기, 서버에 저장 안 함)
+//  - 응답: 200 { retake: true, retake_reason } (다시 찍기, 서버에 저장 안 함. retake_reason은 아래 RetakeReason)
 //          또는 200 { id, previewImg, category, sub_category, color, hex, styles, name, retake: false } (DRAFT로 저장됨)
 //  - 실패: 본문 없이 상태 코드만 온다. 400 잘못된 multipart, 413 크기 초과, 415 형식 불일치, 422 ML이 사진을 읽지 못함,
 //          502·503·504 ML 연동 오류. 401 로그인 안 됨, 403 CSRF 토큰 없음·틀림
@@ -17,13 +17,13 @@ import { CLOSET_URL, MOCK, closetFetch, mock } from './client'
 import { ApiError } from './error'
 
 /** 가짜 데이터 상태(VITE_MOCK_CLOSET=true)에서 돌려줄 분석 결과. 부를 때마다 다음 것을 돌려준다.
- *  서버에서 올 수 있는 경우를 모두 볼 수 있게 섞었다: 보통 결과, 세부 종류·색을 못 고른 결과(null), 다시 찍기.
+ *  서버에서 올 수 있는 경우를 모두 볼 수 있게 섞었다: 보통 결과, 세부 종류·색을 못 고른 결과(null), 다시 찍기(배경과 옷이 구분되지 않음).
  *  실패(4xx·5xx·연결 안 됨)는 가짜로 만들지 않았다. 확인하려면 가짜 데이터를 끄고 서버를 끈 채 올려 본다 */
 const MOCK_ANALYSES: ItemPhotoAnalysis[] = [
   { retake: false, draftId: 'mock-1', previewImg: '', name: '화이트 반팔 티셔츠', cat: '상의', sub: '티셔츠', color: '화이트', hex: null, styles: ['미니멀'] },
   { retake: false, draftId: 'mock-2', previewImg: '', name: '하의', cat: '하의', sub: null, color: null, hex: null, styles: [] },
   { retake: false, draftId: 'mock-3', previewImg: '', name: '카멜 롱 코트', cat: '아우터', sub: '코트', color: '카멜', hex: null, styles: ['클래식'] },
-  { retake: true },
+  { retake: true, reason: 'bg_fail' },
   { retake: false, draftId: 'mock-5', previewImg: '', name: '네이비 셔츠', cat: '상의', sub: '셔츠', color: '네이비', hex: null, styles: [] },
 ]
 /** 다음에 돌려줄 가짜 결과의 순서 */
@@ -100,8 +100,18 @@ export function analyzeFailKind(e: unknown): AnalyzeFailKind {
 }
 
 /**
+ * 다시 찍어야 하는 이유. 서버(ML)가 정해서 retake_reason으로 준다 (backend/README.md 사진 분석)
+ * - worn: 사람이 입고 찍음 / small: 옷이 너무 작게 찍힘
+ * - bg_fail: 배경과 옷이 구분되지 않음. 옷과 바닥 색이 비슷하면 배경을 지운 결과가 조각만 남아 이렇게 온다
+ * 화면은 지금 bg_fail만 따로 안내하고(배경을 바꿔 찍게), 나머지는 기본 안내를 보여 준다
+ */
+export type RetakeReason = 'worn' | 'small' | 'bg_fail'
+const RETAKE_REASONS: readonly unknown[] = ['worn', 'small', 'bg_fail'] satisfies RetakeReason[]
+
+/**
  * 사진 분석 결과. retake로 두 경우를 나눈다.
- * - { retake: true }: 옷이 잘 보이지 않아 다시 찍어야 한다. 서버에 저장되지 않았고 id도 없다
+ * - { retake: true, reason }: 옷이 잘 보이지 않아 다시 찍어야 한다. 서버에 저장되지 않았고 id도 없다.
+ *   reason은 다시 찍어야 하는 이유(RetakeReason). 서버가 이유를 모르거나 모르는 값을 주면 null
  * - { retake: false, ... }: 서버에 DRAFT(확정 전 임시 저장)로 저장된 옷과 AI가 고른 값
  *   - draftId: 서버가 정한 옷 id(문자열). 확정 저장(POST /api/closet/items/{id}/confirm)에 그대로 쓴다.
  *     서버 id는 큰 숫자(bigint)라 Number로 바꾸면 값이 틀어질 수 있고, Item.id(숫자)와 맞출지는 팀 확인 전이라 문자열로 둔다
@@ -112,7 +122,7 @@ export function analyzeFailKind(e: unknown): AnalyzeFailKind {
  *   - styles: 어울리는 스타일 (미니멀·클래식 등, 겹치지 않음). 없으면 빈 배열
  */
 export type ItemPhotoAnalysis =
-  | { retake: true }
+  | { retake: true; reason: RetakeReason | null }
   | {
     retake: false; draftId: string; previewImg: string; name: string
     cat: Category; sub: string | null; color: string | null; hex: string | null; styles: string[]
@@ -120,7 +130,7 @@ export type ItemPhotoAnalysis =
 
 /** 서버가 주는 분석 응답 모양 (필드 이름은 서버 그대로). 이 파일 밖으로 내보내지 않는다 */
 type AnalyzeResponse = {
-  retake?: unknown; id?: unknown; previewImg?: unknown; category?: unknown; sub_category?: unknown
+  retake?: unknown; retake_reason?: unknown; id?: unknown; previewImg?: unknown; category?: unknown; sub_category?: unknown
   color?: unknown; hex?: unknown; styles?: unknown; name?: unknown
 }
 
@@ -137,7 +147,8 @@ const STYLE_NAMES = STYLES.map(([name]) => name)
  *   색은 BE가 FE의 COLORS 18색으로 맞춰 주기로 했지만(FE_API_HANDOFF 5장 색상 계약), 아직 배포 전이라 한 번 더 거른다
  */
 function toAnalysis(raw: AnalyzeResponse): ItemPhotoAnalysis {
-  if (raw.retake === true) return { retake: true }
+  // 이유는 비어도 되는 값이라, 모르는 값이 와도 실패로 보지 않고 null(기본 안내)로 둔다
+  if (raw.retake === true) return { retake: true, reason: RETAKE_REASONS.includes(raw.retake_reason) ? raw.retake_reason as RetakeReason : null }
   if (raw.retake !== false || !isText(raw.id) || !isText(raw.previewImg) || !isCategory(raw.category)) {
     throw new ApiError(502, 'BAD_RESPONSE', '사진을 확인하지 못했어요. 잠시 후 다시 시도해 주세요')
   }
