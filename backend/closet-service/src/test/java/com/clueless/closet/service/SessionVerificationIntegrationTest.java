@@ -55,7 +55,7 @@ class SessionVerificationIntegrationTest {
     @Test
     void authenticatesWithEitherOfTwoMaskedRepresentationsFromMeButNotAnotherSessionsToken() throws Exception {
         when(users.findProfileById(USER_ID)).thenReturn(Optional.of(
-                new UserRepository.UserProfile(USER_ID, "synthetic", "nickname", "synthetic@example.invalid", List.of())));
+                new UserRepository.UserProfile(USER_ID, "synthetic", "nickname", "synthetic@example.invalid", List.of(), null)));
         try (var client = HttpClient.newHttpClient()) {
             var member = create(client, "member");
             var firstMask = tokenFromMe(client, member.cookie());

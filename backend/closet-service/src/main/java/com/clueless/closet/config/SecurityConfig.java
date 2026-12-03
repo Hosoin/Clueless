@@ -66,7 +66,10 @@ class SecurityConfig {
             @Value("${closet.security.google.client-id:}") String clientId,
             @Value("${closet.security.google.client-secret:}") String clientSecret,
             @Value("${closet.security.google.success-url}") String successUrl) {
-        var profilePatch = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/auth/me");
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var profilePatch = paths.matcher(HttpMethod.PATCH, "/api/auth/me");
+        var friendsApi = paths.matcher("/api/friends/**");
+        var friendRequestsApi = paths.matcher("/api/friend-requests/**");
         var trustResolver = new AuthenticationTrustResolverImpl();
         var unauthorized = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
         var forbidden = new AccessDeniedHandlerImpl();
@@ -85,7 +88,8 @@ class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler((request, response, denied) -> {
                             // CSRF runs before authorization, so distinguish a missing login here.
-                            if (profilePatch.matches(request) && !trustResolver.isAuthenticated(
+                            if ((profilePatch.matches(request) || friendsApi.matches(request) || friendRequestsApi.matches(request))
+                                    && !trustResolver.isAuthenticated(
                                     SecurityContextHolder.getContext().getAuthentication())) {
                                 unauthorized.commence(request, response, null);
                             } else {

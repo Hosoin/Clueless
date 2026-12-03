@@ -163,7 +163,7 @@
     "/v1/outfits/fitting": {
       "post": {
         "summary": "Fit Outfit",
-        "description": "코디(옷 1~5벌) → 마네킹에 입힌 사진. 15~20초, 1장 약 $0.03~0.05 (남성 마네킹·옷이 많을수록 조금 더).\n백엔드가 사용자가 아바타에서 \"입혀 보기\"를 누를 때 부르고, 같은 cache_key면 다시 부르지 않는다.\n오류: 400 옷 구성·사진 링크, 413 사진 크기, 422 형식, 429 생성 한도(잠시 뒤 다시), 502 생성 실패, 503 설정·마네킹·저장소.",
+        "description": "코디(옷 1~5벌) → 마네킹에 입힌 사진. 15~20초, 1장 약 $0.04~0.05 (남성 마네킹·옷이 많을수록 조금 더).\n백엔드가 사용자가 아바타에서 \"입혀 보기\"를 누를 때 부르고, 같은 cache_key면 다시 부르지 않는다.\n오류: 400 옷 구성·사진 링크, 413 사진 크기, 422 형식, 429 생성 한도(잠시 뒤 다시), 502 생성 실패, 503 설정·마네킹·저장소.",
         "operationId": "fit_outfit_v1_outfits_fitting_post",
         "parameters": [
           {
@@ -344,6 +344,29 @@
               }
             ],
             "title": "Print"
+          },
+          "photo_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Color"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
           }
         },
         "type": "object",
@@ -1091,6 +1114,7 @@
                 "type": "string",
                 "enum": [
                   "worn",
+                  "cluttered",
                   "low_contrast",
                   "small",
                   "bg_fail"
@@ -1101,6 +1125,17 @@
               }
             ],
             "title": "Retake Reason"
+          },
+          "clutter_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clutter Score"
           },
           "needs_review": {
             "type": "boolean",
