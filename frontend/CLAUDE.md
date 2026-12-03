@@ -70,8 +70,8 @@
 | 유행 | `Trend`, `TRENDS`, `trendOf` | 트렌드 키워드와 옷의 `tags`를 비교 |
 | 글 | `Post` | 커뮤니티에 올린 코디 글 |
 | 따라 입기 | `setCombo` | 커뮤니티 글의 옷 조합을 홈 화면 줄에 맞춤 |
-| 친구 | `Friend`, `friends` (`useMockStore`) | 커뮤니티에서 서로 수락한 사람. `user`(아이디, 글의 `Post.user`와 같음), `nick`, `code`(닉네임이 겹쳐서 `닉네임#코드`로 찾음), `shared`(나에게 보여 주는 옷) |
-| 친구 요청 | `FriendReq`, `friendIn`·`friendOut` | 받은 요청(수락·거절), 보낸 요청(취소) |
+| 친구 | `FriendView`, `useFriends` (`queries/friends.ts`) | 커뮤니티에서 서로 수락한 사람. 서버 친구 목록(`GET /api/friends`)을 화면용으로 바꾼 것: `user`(상대 회원 id = `friendId`, 글의 `Post.user`와 같은 칸), `nick`, `sharedCount`(친구가 공개한 옷 수). 커뮤니티 전체의 '누가 친구인지' 기준. 친구는 8자리 친구 코드(`friendTag`, `/api/auth/me`)로 찾음. `useMockStore`의 `friends`(`Friend`)는 12/3부터 화면에서 쓰지 않음 |
+| 친구 요청 | `FriendRequest`, `useFriendRequests('incoming'·'outgoing')` | 받은 요청(수락·거절), 보낸 요청(취소). `relationId`(신청 id)로 처리. `useMockStore`의 `friendIn`·`friendOut`은 12/3부터 화면에서 쓰지 않음 |
 | 친구에게 보여 줄 옷 | `shared` | 내 옷 중 친구가 볼 수 있는 옷(서버 `closet_items.share_yn`). 친구가 돼도 자동으로 공개하지 않고, 새 옷도 비공개로 시작 |
 | 오늘 코디 올리기 (OOTD) | `CommunityOotd.tsx`, `createPost` | 착용 사진 한 장(필수)과 한 줄로 친구들에게 올리는 글. 입은 옷은 넣지 않음(서버 `ootd_posts`: 사진·본문) |
 | 코디 부탁 | `Ask`, `asks`, `createAsk` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글. 후보는 친구에게 보여 줄 옷(`shared`)에서만 고름. `mine`이면 내 부탁 |
@@ -87,6 +87,7 @@
 | 위치 | 이름 | 용도 |
 | --- | --- | --- |
 | `src/queries/` | `useItems`, `useCalendarMonth`, `useSavedOutfits`, `useWeather` 등 | 서버 데이터 읽기 (TanStack Query). 같은 쿼리 키면 요청은 한 번만 간다 (`docs/STATE_MANAGEMENT.md`) |
+| | `useFriends`, `useFriendRequests`, `useMyFriendTag` | 친구 목록·받은/보낸 요청·내 친구 코드 (`queries/friends.ts`). 친구 여부를 따지는 화면은 목록을 불러온 뒤에 판단한다 |
 | | `useDeleteItem`, `useUpdateItem`, `useSetExcluded`, `useSetCalendarDay`, `useRecommend` 등 | 서버 데이터 바꾸기 (`useMutation`). 성공하면 관련 캐시를 무효화해 다시 받는다 |
 | | `itemChangeFailed`, `EXCLUDE_TOAST` | 서버 옷 변경 실패 알림(404면 창 닫기), 추천 제외 알림 문구 (`queries/items.ts`) |
 | `src/stores/` | `useViewStore`, `useHomeStore`, `useSessionStore`, `useSettingsStore`, `useUploadStore`, `useClockStore`, `useUiStore` | 화면 상태 저장소 (Zustand). 필요한 값만 골라 읽는다: `useViewStore((s) => s.cTab)` |
@@ -96,7 +97,7 @@
 | `src/rules.ts` | `findItem`, `hexOf` | 옷 찾기, 옷 색 |
 | | `nameOf`, `clothOf` | 커뮤니티에 보일 이름(내 닉네임·친구 닉네임), 코디 부탁·친구 옷장의 옷(내 옷, 없으면 예시 옷 `exampleItem`) |
 | | `worn`, `wornNote`, `dayLabel`, `daysSince` | "어제 입음" 같은 날짜 문구, 오늘까지 며칠 지났는지 |
-| | `eun`, `iga`, `eulreul`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
+| | `eun`, `iga`, `eulreul`, `wagwa`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 과/와, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
 | | `matchText`, `fit`, `isPast` | 코디가 어울리는지 판단, 최근 입은 옷인지 |
 | `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창. 창 내용은 컴포넌트로 그려져서 안에서 훅을 쓸 수 있다 |
 | | `askPermission` | 사진·카메라·위치 접근 권한 묻기 |
@@ -130,7 +131,7 @@
 - `HashRouter`(`src/main.tsx`)와 `base: './'`(`vite.config.ts`)는 Capacitor 앱과 배포에서 화면 이동·파일 경로를 맞추려고 쓴 것이라 바꾸지 않습니다.
 - 이미지는 `/`로 시작하는 절대 경로 대신 `import`(또는 `seed.ts`의 `photo`, `cpic`)로 불러옵니다.
 - 카메라는 https(또는 localhost)에서만 동작합니다. 폰에서 확인할 때는 `npm run dev:phone`을 씁니다.
-- API 연동 방식은 백엔드 팀과 정하는 중입니다. 지금은 로그인(`src/api/auth.ts`)과 옷 사진 분석 요청(`src/api/items.ts`), 날씨(`src/api/weather.ts`), 코디 추천·선택(`src/api/outfits.ts`), 캘린더·저장한 코디(`src/api/calendar.ts`, 둘 다 12/1 BE 명세 기준. 홈 추천 버튼과 캘린더 화면이 부름), 그리고 BE가 아닌 카카오 지도로 내 지역을 불러오는 `src/api/region.ts`만 있습니다. 그 밖의 `fetch` 코드나 API 주소는 BE 명세를 받고 사용자가 연동을 요청한 API만 추가합니다. `fetch`는 화면에서 직접 부르지 않고 `src/api/`의 함수로만 부릅니다. (`docs/API_CONVENTION.md`)
+- API 연동 방식은 백엔드 팀과 정하는 중입니다. 지금은 로그인(`src/api/auth.ts`)과 옷 사진 분석 요청(`src/api/items.ts`), 날씨(`src/api/weather.ts`), 코디 추천·선택(`src/api/outfits.ts`), 캘린더·저장한 코디(`src/api/calendar.ts`, 둘 다 12/1 BE 명세 기준. 홈 추천 버튼과 캘린더 화면이 부름), 친구(`src/api/friends.ts`, 12/3 BE 친구 API 명세 #177. 친구 화면·친구 프로필·커뮤니티·MY가 부름), 그리고 BE가 아닌 카카오 지도로 내 지역을 불러오는 `src/api/region.ts`만 있습니다. 그 밖의 `fetch` 코드나 API 주소는 BE 명세를 받고 사용자가 연동을 요청한 API만 추가합니다. `fetch`는 화면에서 직접 부르지 않고 `src/api/`의 함수로만 부릅니다. (`docs/API_CONVENTION.md`)
 
 ## 확인 방법
 

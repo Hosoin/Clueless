@@ -1,23 +1,37 @@
-// 커뮤니티 친구: 닉네임#코드로 찾아 친구 요청, 받은 요청 수락·거절, 친구 목록, 보낸 요청 취소, 친구에게 보여 줄 옷 (담당: C)
-// - 닉네임은 다른 사람과 겹칠 수 있어서(서버도 중복 허용) '닉네임#코드'로 찾는다. 내 코드는 위쪽에 보여 준다
-// - 아직 친구 API가 없어 찾기는 입력한 닉네임·코드로 가짜 사람을 만들어 요청을 보낸다 (useMockStore의 friendOut)
+// 커뮤니티 친구: 친구 코드로 찾아 친구 요청, 받은 요청 수락·거절, 친구 목록, 보낸 요청 취소 (담당: C)
+// - 12/3 친구 API(#177) 연결: 모두 서버(closet-service)에 요청한다 (queries/friends.ts, api/friends.ts). 예전의 가짜 친구(useMockStore)는 쓰지 않는다
+//   1) 찾기: 친구 코드(영문·숫자 8자리, 대소문자 구분)를 넣고 [찾기] → POST /api/friends/lookup. 닉네임과 관계를 보여 준다
+//      관계 없음이면 [친구 요청](POST /api/friend-requests), 내가 보낸 신청이 대기 중이면 '요청 보냄', 상대가 보낸 신청이 있으면
+//      '받은 요청에서 수락해 주세요', 이미 친구면 '친구'. 없는 코드는 '그 친구 코드를 가진 사람이 없어요'
+//   2) 받은 요청: GET /api/friend-requests?direction=incoming. [수락]·[거절] → PATCH /api/friend-requests/{relationId}
+//   3) 친구 목록: GET /api/friends. 닉네임과 친구가 공개한 옷 수
+//   4) 보낸 요청: GET /api/friend-requests?direction=outgoing. [취소] → DELETE /api/friend-requests/{relationId}
+// - 내 친구 코드는 /api/auth/me의 friendTag로 위쪽에 보여 준다 (닉네임은 겹칠 수 있어 코드로만 찾는다)
 // - 두 곳에서 연다: 커뮤니티 위쪽 친구 버튼(/community/friends)과 MY의 '친구' 숫자(/my/friends, 12/2). MY에서 열면 하단 탭은 MY 그대로이고
 //   뒤로 가기·친구 프로필도 MY 안(/my/friends/:user)에서 열린다. 어느 쪽인지는 주소 앞부분(base)으로 정한다
-// - 친구 줄을 누르면 친구 프로필(CommunityFriend.tsx). 친구에게 보여 줄 옷은 커뮤니티 첫 화면 위쪽의 옷걸이 버튼으로 간다(12/2, 이 화면 맨 아래 줄은 뺌)
+// - 친구 줄을 누르면 친구 프로필(CommunityFriend.tsx). 친구에게 보여 줄 옷은 커뮤니티 첫 화면 위쪽의 옷걸이 버튼으로 간다
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { useShallow } from 'zustand/react/shallow'
 import { Back, NextIc, SearchIc } from '../components/Icons'
 import { Face } from '../components/Face'
-import { MY_CODE } from '../data/seed'
-import { useMockStore } from '../stores/mock'
-import { useSessionStore } from '../stores/session'
+import { isFriendTag } from '../api/friends'
+import type { FriendLookup } from '../api/friends'
+import { errorText } from '../api/error'
+import { useAnswerFriendRequest, useCancelFriendRequest, useFriendRequests, useFriends, useLookupFriend, useMyFriendTag, useSendFriendRequest } from '../queries/friends'
+import { wagwa } from '../rules'
 import { toast } from '../ui'
 
-/** 찾기 칸의 글자를 닉네임과 코드로 나눈다. '지우#4821' → ['지우', '4821']. 코드가 없거나 4자리 숫자가 아니면 code는 '' */
-const parseQuery = (q: string) => {
-  const [nick = '', code = ''] = q.split('#').map((x) => x.trim())
-  return { nick, code: /^\d{4}$/.test(code) ? code : '' }
+/** 신청 시각(UTC)을 '방금'·'3시간 전'·'2일 전'처럼 짧게 */
+const agoText = (iso: string, now: number) => {
+  const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000))
+  return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`
+}
+
+/** 목록을 불러오는 중·실패했을 때 한 줄 안내 (실패하면 [다시 불러오기]) */
+function LoadNote({ query }: { query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown } }) {
+  if (query.isPending) return <p className="note">불러오는 중이에요</p>
+  if (query.isError) return <div className="empty">{errorText(query.error)}<br /><button className="btn mt8" onClick={() => void query.refetch()}>다시 불러오기</button></div>
+  return null
 }
 
 /** 친구 화면 */
@@ -26,70 +40,84 @@ export default function CommunityFriends() {
   // MY에서 열었는지 (주소가 /my/friends). 돌아갈 곳과 친구 프로필 주소 앞부분이 달라진다
   const fromMy = useLocation().pathname.startsWith('/my')
   const base = fromMy ? '/my' : '/community'
-  const { friends, friendIn, friendOut, acceptFriend, rejectFriend, sendFriendReq, cancelFriendReq } = useMockStore(useShallow((s) => ({
-    friends: s.friends, friendIn: s.friendIn, friendOut: s.friendOut,
-    acceptFriend: s.acceptFriend, rejectFriend: s.rejectFriend, sendFriendReq: s.sendFriendReq, cancelFriendReq: s.cancelFriendReq,
-  })))
-  const myNick = useSessionStore((s) => s.me.nick)
+  const friends = useFriends(), incoming = useFriendRequests('incoming'), outgoing = useFriendRequests('outgoing')
+  const myTag = useMyFriendTag().data
+  const lookup = useLookupFriend(), send = useSendFriendRequest(), answer = useAnswerFriendRequest(), cancel = useCancelFriendRequest()
   const [q, setQ] = useState('')
-  const { nick, code } = parseQuery(q)
-  // 찾은 사람이 이미 친구이거나 요청을 보낸 사람인지 (닉네임·코드가 같으면 같은 사람으로 본다)
-  const known = [...friends, ...friendOut].find((f) => f.nick === nick && f.code === code)
-  /** 찾은 사람에게 친구 요청을 보낸다. 가짜 아이디는 '닉네임.코드'로 만든다 (진짜 API가 생기면 서버가 준 아이디를 쓴다) */
-  const request = () => {
-    if (!sendFriendReq({ user: `${nick}.${code}`, nick, code, why: '' })) return toast('이미 친구이거나 요청을 보낸 사람이에요')
-    setQ(''); toast(`${nick}에게 친구 요청을 보냈어요`)
+  // 신청 시각을 '3시간 전'으로 셀 지금 시각 (화면을 열 때 한 번. 그리는 중에 Date.now를 부르지 않게)
+  const [now] = useState(() => Date.now())
+  // 찾은 사람 (찾은 코드와 결과). 코드를 바꾸면 결과를 지운다
+  const [found, setFound] = useState<{ tag: string; who: FriendLookup } | null>(null)
+  const tag = q.trim()
+  const busy = lookup.isPending || send.isPending || answer.isPending || cancel.isPending
+  /** [찾기]: 형식이 맞을 때만 서버에 묻는다. 없는 코드(404)·형식 오류(400)는 알림으로 */
+  const find = () => {
+    if (!isFriendTag(tag)) return toast('친구 코드는 영문·숫자 8자리예요')
+    if (tag === myTag) return toast('내 친구 코드예요')
+    lookup.mutate(tag, { onSuccess: (who) => setFound({ tag, who }), onError: (e) => { setFound(null); toast(errorText(e)) } })
   }
+  /** [친구 요청]: 보낸 뒤 찾은 결과를 '요청 보냄'으로 바꾼다 (요청함은 훅이 다시 받는다) */
+  const request = () => {
+    if (!found) return
+    const nick = found.who.nickName ?? '이름 없음'
+    send.mutate(found.tag, { onSuccess: () => { setFound({ ...found, who: { ...found.who, relationStatus: 'OUTGOING_PENDING' } }); toast(`${nick}에게 친구 요청을 보냈어요`) } })
+  }
+  const flist = friends.data ?? [], inList = incoming.data ?? [], outList = outgoing.data ?? []
   return (
     <section className="screen on" id="s-friends">
       <button className="backrow" onClick={() => nav(base)}><Back />{fromMy ? 'MY' : '커뮤니티'}</button>
       <div className="head pt4"><h1>Fri<i>ends</i></h1></div>
       <div className="pad">
-        <label className="cm-search"><SearchIc /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="닉네임#코드" aria-label="닉네임#코드로 친구 찾기" /></label>
-        <p className="cm-note">내 코드 <b>{myNick}#{MY_CODE}</b> · 닉네임은 겹칠 수 있어서 코드로 찾아요</p>
-        {/* 찾기 결과: 코드까지 적어야 한 사람으로 정해진다 */}
-        {q.trim() && (code && nick ? (
+        <form className="cm-search" onSubmit={(e) => { e.preventDefault(); find() }}>
+          <SearchIc />
+          <input value={q} maxLength={8} onChange={(e) => { setQ(e.target.value); setFound(null) }} placeholder="친구 코드 8자리" aria-label="친구 코드로 친구 찾기" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <button type="submit" className="link ink" disabled={busy || !tag}>찾기</button>
+        </form>
+        <p className="cm-note">내 코드 <b>{myTag ?? '아직 없어요'}</b> · 친구 코드는 대소문자를 구분해요</p>
+        {/* 찾기 결과: 관계에 따라 버튼·안내가 다르다 */}
+        {found && found.tag === tag && (
           <div className="cm-row static">
-            <Face name={nick} className="cm-av" />
-            <span className="mid"><b>{nick}</b><small>#{code}</small></span>
-            {known ? <span className="end">{friends.some((f) => f.user === known.user) ? '친구' : '요청 보냄'}</span>
-              : <button className="end ink" onClick={request}>친구 요청</button>}
+            <Face name={found.who.nickName ?? '?'} className="cm-av" />
+            <span className="mid"><b>{found.who.nickName ?? '이름 없음'}</b><small>{found.tag}</small></span>
+            {found.who.relationStatus === 'NONE' ? <button className="end ink" disabled={busy} onClick={request}>친구 요청</button>
+              : <span className="end">{found.who.relationStatus === 'FRIENDS' ? '친구' : found.who.relationStatus === 'OUTGOING_PENDING' ? '요청 보냄' : '받은 요청에 있어요'}</span>}
           </div>
-        ) : <p className="cm-note">#과 숫자 4자리 코드까지 입력해 주세요</p>)}
+        )}
       </div>
-      {friendIn.length > 0 && (
+      {inList.length > 0 && (
         <div className="cm-block">
           <p className="cm-label">받은 요청</p>
-          {friendIn.map((r) => (
-            <div key={r.user} className="cm-row static">
-              <Face name={r.nick} className="cm-av" />
-              <span className="mid"><b>{r.nick}</b><small>{r.why}</small></span>
+          {inList.map((r) => (
+            <div key={r.relationId} className="cm-row static">
+              <Face name={r.nickName ?? '?'} className="cm-av" />
+              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>{agoText(r.requestedAt, now)}</small></span>
               <span className="cm-acts">
-                <button onClick={() => { rejectFriend(r.user); toast('요청을 거절했어요') }}>거절</button>
-                <button className="ink" onClick={() => { acceptFriend(r.user); toast(`${r.nick}와 친구가 됐어요`) }}>수락</button>
+                <button disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'reject' }, { onSuccess: () => toast('요청을 거절했어요') })}>거절</button>
+                <button className="ink" disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'accept' }, { onSuccess: () => { const n = r.nickName ?? '친구'; toast(`${n}${wagwa(n)} 친구가 됐어요`) } })}>수락</button>
               </span>
             </div>
           ))}
         </div>
       )}
       <div className="cm-block">
-        <p className="cm-label">친구 {friends.length}</p>
-        {friends.length ? friends.map((f) => (
-          <button key={f.user} className="cm-row" onClick={() => nav(`${base}/friends/${encodeURIComponent(f.user)}`)}>
-            <Face name={f.nick} className="cm-av" />
-            <span className="mid"><b>{f.nick}</b><small>{f.shared.length ? `옷 ${f.shared.length}벌 공개` : '공개한 옷 없음'}</small></span>
-            <span className="end"><NextIc /></span>
-          </button>
-        )) : <p className="empty">아직 친구가 없어요. 위에서 닉네임#코드로 찾아 보세요</p>}
+        <p className="cm-label">친구 {flist.length}</p>
+        {!friends.data ? <div className="pad"><LoadNote query={friends} /></div>
+          : flist.length ? flist.map((f) => (
+            <button key={f.user} className="cm-row" onClick={() => nav(`${base}/friends/${encodeURIComponent(f.user)}`)}>
+              <Face name={f.nick} className="cm-av" />
+              <span className="mid"><b>{f.nick}</b><small>{f.sharedCount ? `옷 ${f.sharedCount}벌 공개` : '공개한 옷 없음'}</small></span>
+              <span className="end"><NextIc /></span>
+            </button>
+          )) : <p className="empty">아직 친구가 없어요. 위에서 친구 코드로 찾아 보세요</p>}
       </div>
-      {friendOut.length > 0 && (
+      {outList.length > 0 && (
         <div className="cm-block">
           <p className="cm-label">보낸 요청</p>
-          {friendOut.map((r) => (
-            <div key={r.user} className="cm-row static">
-              <Face name={r.nick} className="cm-av" />
-              <span className="mid"><b>{r.nick}</b><small>수락을 기다리는 중</small></span>
-              <span className="cm-acts"><button onClick={() => { cancelFriendReq(r.user); toast('친구 요청을 취소했어요') }}>취소</button></span>
+          {outList.map((r) => (
+            <div key={r.relationId} className="cm-row static">
+              <Face name={r.nickName ?? '?'} className="cm-av" />
+              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>수락을 기다리는 중 · {agoText(r.requestedAt, now)}</small></span>
+              <span className="cm-acts"><button disabled={busy} onClick={() => cancel.mutate(r.relationId, { onSuccess: () => toast('친구 요청을 취소했어요') })}>취소</button></span>
             </div>
           ))}
         </div>

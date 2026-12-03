@@ -1,6 +1,6 @@
 // 커뮤니티 글 보기: 사진·설명·좋아요, 댓글·답글·댓글 좋아요 (담당: C)
 // 댓글도 친구끼리만 주고받는다. 이름은 친구 닉네임으로 보여 주고, 모양은 커뮤니티 목업의 댓글(동그라미·이름·@상대·시간·좋아요·답글 달기·하트)을 따른다 (12/2)
-// 12/2 친구 개편: 친구 글과 내 글만 볼 수 있다(친구가 아닌 사람의 글 주소로 오면 커뮤니티로 돌려보냄).
+// 12/2 친구 개편: 친구 글과 내 글만 볼 수 있다(친구가 아닌 사람의 글 주소로 오면 커뮤니티로 돌려보냄). 12/3부터 친구는 서버 친구 목록(useFriends)
 // 팔로우·글 저장 버튼과 챌린지 표시, 내 글의 공개 범위 표시는 없앴다.
 // '이 코디의 옷 · 내 옷장과 비교' 목록도 뺐다: 커뮤니티 테이블 초안(ootd_posts)에 글과 옷을 잇는 칸이 없다 (12/2)
 // 12/3 팀 정책(이슈 #180): 내 댓글은 [수정]·[삭제], 내 글이면 친구 댓글도 [삭제]할 수 있다(수정은 안 됨). 댓글은 100자, 공백만은 안 된다.
@@ -15,6 +15,8 @@ import { go, toLogin } from '../nav'
 import { deleteMyPost } from '../actions'
 import { nameOf } from '../rules'
 import { useMockStore } from '../stores/mock'
+import { useFriends } from '../queries/friends'
+import { errorText } from '../api/error'
 import { useSessionStore } from '../stores/session'
 import { useViewStore } from '../stores/view'
 import { closeAll, openModal, showIn, toast } from '../ui'
@@ -25,8 +27,11 @@ export default function Post() {
   const nav = useNavigate()
   const { id } = useParams()
   // toggleCommentLike(댓글 좋아요)는 댓글 하트를 숨기면서(12/3) 쓰지 않아 빼 두었다. 하트를 되살리면 여기에도 다시 넣는다
-  const { posts, liked, friends, addComment, deleteComment, editComment, setReplyTo, toggleLike } = useMockStore()
+  const { posts, liked, addComment, deleteComment, editComment, setReplyTo, toggleLike } = useMockStore()
   const { loggedIn, me } = useSessionStore()
+  // 서버 친구 목록 (12/3 친구 API #177). 친구 글인지·쓴 사람 이름은 이것으로 정한다. 글·댓글은 아직 가짜 데이터다
+  const friendList = useFriends()
+  const friends = friendList.data ?? []
   const postFrom = useViewStore((s) => s.postFrom)
   const p = posts.find((x) => x.id === Number(id))
   const input = useRef<HTMLInputElement>(null)
@@ -40,6 +45,12 @@ export default function Post() {
   const [editText, setEditText] = useState('')
   useEffect(() => { if (focusIn) { showIn(input.current); input.current?.focus({ preventScroll: true }) } }, [focusIn])
   if (!p) return <Navigate to={postFrom} replace />
+  // 친구 글인데 친구 목록을 아직 불러오는 중(또는 실패)이면 돌려보내지 않고 기다린다 (목록 없이 판단하면 친구 글도 쫓겨난다)
+  if (!p.mine && !friendList.data) {
+    return <section className="screen on" id="s-post"><div className="pad">{friendList.isError
+      ? <div className="empty">{errorText(friendList.error)}<br /><button className="btn mt8" onClick={() => void friendList.refetch()}>다시 불러오기</button></div>
+      : <p className="note">불러오는 중이에요</p>}</div></section>
+  }
   // 친구 글·내 글이 아니면 볼 수 없다 (커뮤니티는 친구끼리만). 주소를 직접 쳐서 들어온 경우를 막는다
   if (!p.mine && !friends.some((f) => f.user === p.user)) return <Navigate to="/community" replace />
   const mine = !!p.mine

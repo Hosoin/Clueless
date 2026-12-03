@@ -63,6 +63,7 @@ src/rules.ts: 상태가 없는 규칙·계산 (조사, 날짜 문구, 홈 줄 �
 | `client.ts` | 캐시 하나(`queryClient`)와 기본 규칙. `main.tsx`가 `QueryClientProvider`로 앱을 감쌈 | — |
 | `items.ts` | 옷장 목록·상세, 수정·추천 제외·삭제, 실패 알림(`itemChangeFailed`) | `['items', 'list', 필터]`, `['items', 'detail', id]`, `['items', 'by-category']` |
 | `calendar.ts` | 달·하루·저장한 코디, 쓰기 요청 4개, 쓰는 중인지(`useCalendarBusy`) | `['calendar', 'month', 달]`, `['calendar', 'day', 날짜]`, `['saved-outfits']` |
+| `friends.ts` | 친구 목록(`useFriends`), 받은·보낸 요청(`useFriendRequests`), 내 친구 코드(`useMyFriendTag`), 찾기·신청·수락/거절·취소·끊기 | `['friends', 'list']`, `['friends', 'requests', 방향]`, `['friends', 'my-tag']` |
 | `outfits.ts` | 코디 추천 받기·고르기 (둘 다 `useMutation`), 진행 중인지(`useOutfitsBusy`, 추천만 `useRecommendBusy`) | — |
 | `weather.ts` | 내 지역 날씨 (`useWeather`) | `['weather', nx, ny]` |
 

@@ -1,19 +1,19 @@
 // MY: 내 프로필(닉네임#코드·소개), 친구 수, 내가 올린 오늘 코디(OOTD) (담당: C)
 // 12/2 개편 (MY 시안 v2): 친구끼리만 쓰는 커뮤니티에 맞춰 나에 대한 것만 남겼다.
 // - 뺀 것: 팔로워·팔로잉 숫자, [저장한 글] 탭(글 저장 기능 없앰), @아이디, 내 글의 공개 범위 표시, 탭 줄
-// - 닉네임 아래에 친구 코드('닉네임#코드')와 [복사]: 친구가 커뮤니티 친구 화면에서 이 값으로 나를 찾는다
-// - 숫자: 친구(누르면 MY 탭 안에서 친구 화면 /my/friends, 12/2) · 내 OOTD. 아래는 내가 올린 코디 격자(하트 수), 누르면 글 보기
+// - 닉네임 아래에 친구 코드와 [복사]: 친구가 커뮤니티 친구 화면에서 이 값으로 나를 찾는다.
+//   12/3 친구 API(#177)부터 서버가 발급한 8자리 코드(/api/auth/me의 friendTag). 예전에는 '닉네임#4자리 가짜 코드'였다
+// - 숫자: 친구(서버 친구 목록 수, 불러오기 전에는 '-'. 누르면 MY 탭 안에서 친구 화면 /my/friends, 12/2) · 내 OOTD. 아래는 내가 올린 코디 격자(하트 수), 누르면 글 보기
 // - 친구에게 보낸 조합의 결과는 MY가 아니라 커뮤니티 첫 화면의 '골라 달라는 부탁' 상태로 본다
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useShallow } from 'zustand/react/shallow'
 import { Gear, Heart } from '../components/Icons'
 import { Face } from '../components/Face'
-import { MY_CODE } from '../data/seed'
 import { JPEG_QUALITY, PROFILE_SIDE, resizeImage } from '../image'
 import { openPost, toLogin } from '../nav'
 import { updateMyProfile } from '../actions'
 import { useMockStore } from '../stores/mock'
+import { useFriends, useMyFriendTag } from '../queries/friends'
 import { useSessionStore } from '../stores/session'
 import { askPermission, closeAll, openSheet, toast } from '../ui'
 
@@ -25,12 +25,14 @@ async function copyCode(code: string) {
 /** MY 화면. 로그인하지 않았으면 로그인 안내 */
 export default function My() {
   const nav = useNavigate()
-  const { posts, friends } = useMockStore(useShallow((s) => ({ posts: s.posts, friends: s.friends })))
+  const posts = useMockStore((s) => s.posts)
+  // 친구 수(서버 친구 목록)와 내 친구 코드(/api/auth/me의 friendTag), 12/3 친구 API #177
+  const friendCount = useFriends().data?.length
+  const code = useMyFriendTag().data
   const loggedIn = useSessionStore((s) => s.loggedIn)
   const me = useSessionStore((s) => s.me)
   // 내 OOTD: 최근에 올린 글부터 (min은 올린 지 몇 분)
   const mine = posts.filter((p) => p.mine).sort((a, b) => a.min - b.min)
-  const code = `${me.nick}#${MY_CODE}`
   return (
     <section className="screen on" id="s-my">
       <div className="head"><div className="h1row"><h1>My <i>Page</i></h1><button className="gear" onClick={() => nav('/settings')}><Gear />설정</button></div></div>
@@ -45,13 +47,14 @@ export default function My() {
             <Face mine name={me.nick} className="avatar my-av" />
             <div className="mid">
               <p className="nm">{me.nick}</p>
-              <p className="my-code"><span>{code}</span><button onClick={() => { void copyCode(code) }}>복사</button></p>
+              {/* 친구 코드가 아직 발급되지 않았으면(null) 복사 버튼 없이 안내만 */}
+              <p className="my-code"><span>{code ?? '친구 코드 없음'}</span>{code && <button onClick={() => { void copyCode(code) }}>복사</button>}</p>
               {me.bio && <p className="bio">{me.bio}</p>}
             </div>
           </div>
           <button className="my-edit" onClick={() => openSheet(() => <Profile />)}>프로필 편집</button>
           <div className="my-stats">
-            <button onClick={() => nav('/my/friends')}><b>{friends.length}</b><span>친구</span></button>
+            <button onClick={() => nav('/my/friends')}><b>{friendCount ?? '-'}</b><span>친구</span></button>
             <div><b>{mine.length}</b><span>내 OOTD</span></div>
           </div>
           <p className="cm-label my-sec">내 OOTD</p>
@@ -100,8 +103,9 @@ function Profile() {
         }} />
       </div>
       <label className="field2"><span>닉네임</span>
-        <span className="my-nick"><input maxLength={12} value={nick} onChange={(e) => setNick(e.target.value)} /><i>#{MY_CODE}</i></span>
-        <em>{err || '코드는 바뀌지 않아요. 친구는 닉네임#코드로 나를 찾아요'}</em></label>
+        {/* 12/3 친구 API부터 친구는 닉네임이 아니라 8자리 친구 코드로 찾아서, 닉네임 뒤의 '#코드'를 뺐다 */}
+        <span className="my-nick"><input maxLength={12} value={nick} onChange={(e) => setNick(e.target.value)} /></span>
+        <em>{err || '닉네임을 바꿔도 친구 코드는 그대로예요'}</em></label>
       <label className="field2"><span>소개</span><textarea maxLength={60} value={bio} onChange={(e) => setBio(e.target.value)} /></label>
       <button className="btn solid full" onClick={() => {
         const n = nick.trim()
