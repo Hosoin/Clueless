@@ -39,6 +39,7 @@ import {
 import { sidoEnglish } from '../api/region'
 import { autoLocate, loadGrid, locateNow } from '../locate'
 import { closeAll, closeModal, openModal, openSheet, showIn, toast } from '../ui'
+import { go } from '../nav'
 import { scrollToTop } from '../scrollMode'
 import { RECOMMEND_STYLES } from '../api/outfits'
 import type { Recommendation, RecommendStyle } from '../api/outfits'
@@ -46,7 +47,7 @@ import { ApiError, errorText } from '../api/error'
 import { isUnauthorized } from '../queries/client'
 import { useOutfitsBusy, useRecommend, useRecommendBusy, useSelectOutfit } from '../queries/outfits'
 import { useCalendarBusy, useSaveRecommendation } from '../queries/calendar'
-import { useIsDeletedItem } from '../queries/items'
+import { useClosetCount, useIsDeletedItem } from '../queries/items'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
 import { useHomeCombo, useHomeStore } from '../stores/home'
@@ -108,6 +109,18 @@ function GenderAsk({ enter }: { enter: () => void }) {
       </div>
     </>
   )
+}
+/** 옷장이 비었을 때 [코디 추천받기]를 누르면 여는 창 (12/3). 추천 서버를 부르지 않고 바로 옷 등록으로 안내한다 */
+function askAddClothes() {
+  openModal(() => (
+    <>
+      <h3>옷장에 옷을 등록해 주세요</h3><p className="sub">옷장에 옷을 등록하면 코디를 추천받을 수 있어요</p>
+      <div className="row2 mt18">
+        <button className="btn" onClick={closeModal}>닫기</button>
+        <button className="btn solid" onClick={() => { closeAll(); go('/upload') }}>옷 등록하러 가기</button>
+      </div>
+    </>
+  ))
 }
 /**
  * 기본 옷(목업)과 내 옷 구분 (12/3).
@@ -177,6 +190,8 @@ export default function Home() {
   const today = useClockStore((s) => s.today)
   const weather = useWeather()
   const recommend = useRecommend(), busy = useOutfitsBusy()
+  // 내 옷 수: 홈에 들어오면 옷장 목록을 받는다(앱을 열 때 Layout.tsx가 미리 받아 두면 캐시를 그대로 씀). 로그인 전에는 부르지 않는다
+  const closetCount = useClosetCount(useSessionStore((s) => s.loggedIn))
   // 추천을 받는 중인지 (하단 버튼·빈 카드의 '맞추는 중'용). busy는 고르기·저장까지 포함해 버튼 연타를 막는 데 쓴다
   const receiving = useRecommendBusy()
   const scrRef = useRef<HTMLElement>(null)
@@ -296,6 +311,8 @@ export default function Home() {
   /**
    * [코디 추천받기]를 눌렀을 때 (하단 고정 줄). 오늘 남은 횟수가 없으면 아무것도 하지 않는다 (버튼도 꺼짐).
    * 서버에 코디 추천을 하나 받는다 (queries/outfits.ts의 useRecommend). 내 지역 격자와 고른 스타일('추천'이면 보내지 않음)을 보낸다.
+   * - 옷장이 비었으면(0벌) 추천 서버를 부르지 않고 옷 등록을 안내한다 (12/3, askAddClothes). 서버까지 갔다 오지 않고 앱에서 바로 끊는다.
+   *   옷 수를 아직 모르면(받는 중·실패) 막지 않고 서버에 맡긴다 (서버도 빈 옷장이면 EMPTY_CLOSET으로 알려 줌)
    * - 내 지역을 모르면(격자 없음) 보내지 않고 위치를 켜 달라고 알린다 (명세: location 필수)
    * - 누르면 '다음 코디' 빈 카드로 넘어가 '맞추는 중'을 보여 주고, 받으면 그 자리에 코디 카드가 나온다 (12/3: 사진 돌리기 애니메이션 없앰)
    * - 실패하면 빈 카드에 그대로 머문다(이유는 useRecommend가 알림). 자동으로 다시 보내지 않는다 (다시 보내면 새 추천·횟수 소비)
@@ -303,6 +320,7 @@ export default function Home() {
   const nextRec = () => {
     setStyleOpen(false)
     if (busy || done) return
+    if (closetCount === 0) return askAddClothes()
     const grid = loadGrid()
     if (!grid) return toast('위치를 켜면 오늘 날씨에 맞는 코디를 추천받을 수 있어요')
     const style = (RECOMMEND_STYLES as readonly string[]).includes(pickedStyle ?? '') ? pickedStyle as RecommendStyle : null

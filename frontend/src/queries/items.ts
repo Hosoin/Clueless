@@ -50,6 +50,24 @@ export function itemChangeFailed(e: unknown) {
 export const useItems = (filter: ClosetFilter) => useQuery({ queryKey: itemKeys.list(filter), queryFn: () => itemsApi.getItems(filter) })
 
 /**
+ * 내 옷장 전체 목록 (GET /api/closet/items, 필터 없음). 옷장 화면의 기본 목록('최근 넣은 순')과 같은 캐시 키라
+ * 아래 여러 곳(옷 개수, 지운 옷 확인)과 옷장 화면이 같이 써도 요청은 한 번만 간다
+ */
+const closetAll = { queryKey: itemKeys.list({}), queryFn: () => itemsApi.getItems({}) }
+
+/** 내 옷장 목록을 미리 받아 둔다 (12/3). 앱을 열어 로그인 확인이 끝나면 Layout.tsx가 부른다.
+ *  홈에 닿기 전에 받아 두면 [코디 추천받기]를 누를 때 옷이 있는지 바로 알 수 있다. 실패해도 알리지 않는다(홈이 다시 받음) */
+export const prefetchCloset = () => queryClient.prefetchQuery(closetAll)
+
+/**
+ * 내 옷장에 든 옷 수 (12/3). 홈에 들어오면 부른다. 옷이 0벌이면 홈이 추천 서버를 부르지 않고 바로 옷 등록을 안내한다.
+ * - 추천에서 뺀 옷도 센다 (필터 없는 목록). 확정 전 옷(DRAFT)은 목록에 없어 세지 않는다
+ * - 아직 못 받았거나 실패하면 undefined. 이때는 판단하지 않고 지금처럼 추천 서버에 맡긴다
+ * - enabled: 로그인 전(둘러보기)에는 부르지 않는다. 부르면 401이 나서 로그인 화면으로 끌려가기 때문이다
+ */
+export const useClosetCount = (enabled = true) => useQuery({ ...closetAll, select: (d) => d.totalCount, enabled }).data
+
+/**
  * 지운 옷인지 알려 주는 함수를 돌려준다 (12/3). 오늘의 추천 코디·달력의 입은/입을 코디·저장한 코디에서
  * 나중에 옷장에서 지운 옷은 사진 자리에 '옷장에서 삭제된 옷입니다.'를 보여 주려고 쓴다.
  * - 서버는 옷을 지워도 실제로 없애지 않고 숨김 처리만 해서(closet_items.disp_yn = 'N'), 캘린더·저장한 코디 응답에
@@ -62,7 +80,7 @@ export const useItems = (filter: ClosetFilter) => useQuery({ queryKey: itemKeys.
  * - shortcut: BE가 응답에 지운 옷 표시를 넣어 주면 이 비교 없이 그 값을 쓰면 된다
  */
 export function useIsDeletedItem(): (id: string) => boolean {
-  const ids = useQuery({ queryKey: itemKeys.list({}), queryFn: () => itemsApi.getItems({}), select: (d) => new Set(d.items.map((i) => i.id)) }).data
+  const ids = useQuery({ ...closetAll, select: (d) => new Set(d.items.map((i) => i.id)) }).data
   return (id) => !!ids && /^\d+$/.test(id) && !ids.has(id)
 }
 
