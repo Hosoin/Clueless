@@ -694,6 +694,8 @@ html.winscroll .cm-fab{bottom:calc(var(--navh) + 10px)}
 .cm-prof .nm{margin:14px 0 0;font-size:20px;font-weight:500}
 .cm-prof .sub{margin:4px 0 0}
 .cm-prof .btn{margin-top:20px;width:200px;border-radius:14px}
+/* 친구 프로필의 '친구 끊기' 글씨 버튼: [코디 골라 달라고 하기] 아래에 작게 (CommunityFriend.tsx) */
+.cm-prof .cm-unfriend{margin-top:10px;min-height:32px;font-size:12px}
 .cm-tabs{justify-content:center;gap:40px;margin-top:0}
 .cm-tabs.left{justify-content:flex-start;gap:20px;padding:0 22px;overflow-x:auto;scrollbar-width:none}
 .cm-tabs button em{font-style:normal;font-size:11px;margin-left:3px;color:var(--soft)}
