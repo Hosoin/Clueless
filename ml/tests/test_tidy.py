@@ -2,8 +2,10 @@ import numpy as np
 """옷 사진 정리: 옷 설명·프롬프트, 설정 없음, API(가짜 생성·유사도). 실제 Azure는 부르지 않는다. 실행: uv run python -m tests.test_tidy"""
 
 import base64
+import http.client
 import io
 import os
+import urllib.request
 
 for k in ("AOAI_ENDPOINT", "AOAI_KEY", "AOAI_DEPLOYMENT"):
     os.environ[k] = ""  # 테스트는 Azure를 부르지 않게
@@ -125,6 +127,25 @@ def png(color: str = "navy") -> bytes:
     return buf.getvalue()
 
 
+# Azure가 응답 없이 연결을 끊으면(RemoteDisconnected) 500이 아니라 502
+def dropped(req, timeout=0):
+    raise http.client.RemoteDisconnected("Remote end closed connection without response")
+
+
+real_urlopen = urllib.request.urlopen
+urllib.request.urlopen = dropped
+for k, v in {"AOAI_ENDPOINT": "https://aoai.example.com", "AOAI_KEY": "x", "AOAI_DEPLOYMENT": "x"}.items():
+    os.environ[k] = v
+try:
+    tidy.generate(png(), "p")
+    raise AssertionError("끊김은 오류여야 함")
+except tidy.TidyError as e:
+    assert e.status == 502 and isinstance(e.__cause__, http.client.RemoteDisconnected)
+finally:
+    urllib.request.urlopen = real_urlopen
+    for k in ("AOAI_ENDPOINT", "AOAI_KEY", "AOAI_DEPLOYMENT"):
+        os.environ[k] = ""
+
 # API: 가짜 생성·유사도로 응답 모양, 유사도 기준, Azure 오류 전달
 calls = {}
 tidy.generate = lambda image, prompt: (calls.setdefault("prompt", prompt) and png("beige"), {"input_tokens_details": {"image_tokens": 1500}, "output_tokens": 343})
@@ -143,7 +164,19 @@ assert Image.open(io.BytesIO(base64.b64decode(j["avatar_png_base64"]))).mode == 
 assert Image.open(io.BytesIO(base64.b64decode(j["image_webp_base64"]))).format == "WEBP" and j["cost_usd"] > 0
 assert "knit sweater" in calls["prompt"]
 tidy.similarity = lambda clf, crop, out: 0.5
-assert client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data=form).json()["passed"] is False
+events = []
+_log_event = api.log_event
+api.log_event = lambda **f: events.append(f)
+assert client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data={**form, "item_id": "77"}).json()["passed"] is False
+# 실패하면 로그에 어떤 옷인지·왜 실패했는지 (사진·링크는 남기지 않음)
+ev = [e for e in events if e.get("event") == "tidy"][-1]
+assert ev["passed"] is False and ev["reasons"] == ["similarity"] and ev["item_id"] == "77" and ev["category"] == "상의"
+assert ev["subcategory"] == "니트" and ev["color"] == "블랙" and ev["recropped"] is False and "photo_color" not in ev
+assert not any(isinstance(v, str) and ("http" in v or "base64" in v) for v in ev.values())
+assert client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data={**form, "item_id": "x" * 65}).status_code == 422
+assert tidy.fail_reasons(True, 0.5, 40.0, False) == []
+assert tidy.fail_reasons(False, 0.9, 40.0, False) == ["color"] and tidy.fail_reasons(False, 0.5, 40.0, False) == ["similarity", "color"]
+assert tidy.fail_reasons(False, 0.9, 40.0, True) == ["recolor"] and tidy.fail_reasons(False, 0.5, 40.0, True) == ["similarity"]
 
 
 def busy(image, prompt):
@@ -152,5 +185,18 @@ def busy(image, prompt):
 
 tidy.generate = busy
 assert client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data=form).status_code == 429
+ev = [e for e in events if e.get("event") == "tidy_failed"][-1]
+assert ev["status"] == 429 and ev["category"] == "상의" and ev["subcategory"] == "니트"
+
+
+def dropped_generate(image, prompt):
+    raise tidy.TidyError(502, "이미지 생성 서비스에 연결하지 못했습니다") from http.client.RemoteDisconnected("closed")
+
+
+tidy.generate = dropped_generate
+assert client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data=form).status_code == 502
+ev = [e for e in events if e.get("event") == "tidy_failed"][-1]
+assert ev["status"] == 502 and ev["error"] == "RemoteDisconnected" and ev["category"] == "상의"  # 끊김도 로그에 원인과 옷 정보
+api.log_event = _log_event
 assert client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data={}).status_code == 422  # category 필수
 print("test_tidy OK")

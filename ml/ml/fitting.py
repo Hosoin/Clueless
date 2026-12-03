@@ -22,6 +22,7 @@
 import argparse
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -364,7 +365,7 @@ def generate(images: list[bytes], prompt: str, quality: str = QUALITY, deploymen
                 fields.pop("output_compression")
                 continue
             raise tidy.TidyError(429 if e.code == 429 else 502, f"이미지 생성 실패 ({e.code})") from e
-        except (urllib.error.URLError, TimeoutError) as e:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:  # 응답 없이 끊김(RemoteDisconnected) 포함 → 502
             raise tidy.TidyError(502, "이미지 생성 서비스에 연결하지 못했습니다") from e
     raise tidy.TidyError(502, "이미지 생성 실패")
 

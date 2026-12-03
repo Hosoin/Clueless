@@ -14,6 +14,7 @@
 
 import argparse
 import base64
+import http.client
 import io
 import json
 import os
@@ -207,7 +208,7 @@ def generate(image_png: bytes, prompt: str, size: str = SIZE, quality: str = QUA
             res = json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise TidyError(429 if e.code == 429 else 502, f"이미지 생성 실패 ({e.code})") from e
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:  # 연결 실패·시간 초과·응답 없이 끊김(RemoteDisconnected) → 502 (예전엔 끊김이 500으로 샜다)
         raise TidyError(502, "이미지 생성 서비스에 연결하지 못했습니다") from e
     return base64.b64decode(res["data"][0]["b64_json"]), res.get("usage", {})
 
@@ -278,6 +279,17 @@ def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | No
     # 원본이나 결과에서 옷 색을 못 재면 사용자 색으로 바뀌었는지 알 수 없으니 실패
     toward_user = out is not None and src is not None and np.linalg.norm(_lab(out) - target) < np.linalg.norm(_lab(out) - _lab(src))
     return bool(sim >= MIN_SIMILARITY and toward_user), sim, shift, True
+
+
+def fail_reasons(ok: bool, sim: float, shift: float, recolored: bool) -> list[str]:
+    """품질 검사 실패 이유 (로그용, 통과면 빈 목록). similarity: 모양이 원본과 다름(다른 옷을 지어냄),
+    color: 색이 원본과 다름, recolor: 사용자가 고른 색으로 바뀌지 않음 (judge의 기준과 같게)."""
+    if ok:
+        return []
+    out = ["similarity"] if sim < MIN_SIMILARITY else []
+    if recolored:
+        return out or ["recolor"]
+    return out + (["color"] if shift > MAX_COLOR_SHIFT else [])
 
 
 def similarity(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:

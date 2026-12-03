@@ -122,6 +122,8 @@ API의 모든 이름은 **프론트 `frontend/src/data/seed.ts`와 같아요**: 
 **옷 사진 정리 `POST /v1/garments/tidy` — 사용자가 고른 색 (12/3)**
 - 요청에 `photo_color`(분석이 사진에서 고른 색, `closet_items.meta_json.color_name.name`)를 함께 보내면, `color`(사용자가 확인 카드에서 고른 색)와 다를 때 **그 색으로 바꿔 그리고**(프롬프트에 색 바꾸기) **그 색 기준으로 검사**: 흑백 모양 유사도 ≥ 0.75 + 결과 색이 원본 사진 색보다 사용자 색(앱 견본)에 더 가까움. 같거나 `photo_color`가 없으면 지금 기준(원본 크롭과 유사도 ≥ 0.75, 색 차이 ≤ 25)
 - 응답 모양은 그대로 (`passed`가 위 기준). 로그 `tidy` 이벤트에 `recolored`
+- 실패 원인 기록 (12/3): 요청에 `item_id`(옷 id, 선택, 64자 이하)를 함께 보내면 로그에만 남김. 로그 `tidy`·`tidy_failed` 이벤트에 옷 정보(`item_id`·`category`·`subcategory`·`color`·`photo_color`·`sleeve`·`print`, 예전 캡처를 다시 잘랐는지 `recropped`)와 실패 이유 `reasons`(`similarity` 모양이 다름, `color` 색이 다름, `recolor` 고른 색으로 안 바뀜, 통과면 빈 목록)를 남김. 사진·링크·키는 남기지 않음. **백엔드 할 일(선택):** 정리 요청에 `item_id` 추가
+- Azure 연결 끊김 (12/3): Azure가 응답 없이 연결을 끊으면(RemoteDisconnected 등) 옷 정리·피팅 모두 **500이 아니라 502** (전엔 500이 나고 로그도 안 남았음). 로그 `tidy_failed`·`fitting_failed`에 원인 이름 `error`(예: `RemoteDisconnected`, `HTTPError`, `URLError`). 백엔드는 지금처럼 502면 잠시 뒤 다시
 
 **목업 채우기 (`fill_mockups: true`, 이슈 #154)**
 - 목업: Blob `closet-images/mockups/v1/{top|bottom|outer|dress|layer}/{세부}_{white|black}.webp` (24종 × 화이트 `#FFFDF7`·블랙 `#222222`, 목록은 같은 폴더 `manifest.json` = `ml/mockups.py`). 덧입기 목업은 채우기에 쓰지 않음
