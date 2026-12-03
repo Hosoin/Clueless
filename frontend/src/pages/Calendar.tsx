@@ -16,7 +16,7 @@ import type { CalendarDetail, OutfitPiece } from '../api/calendar'
 import { errorText } from '../api/error'
 import { Arrow } from '../components/Icons'
 import { useCalendarBusy, useCalendarDay, useCalendarMonth, useDeleteCalendarDay, useDeleteSavedOutfit, useSaveDayAsOutfit, useSavedOutfits, useSetCalendarDay } from '../queries/calendar'
-import { useItemsByCategory } from '../queries/items'
+import { useIsDeletedItem, useItemsByCategory } from '../queries/items'
 import { agoOf, dateOf, dayLabel, dkey } from '../rules'
 import { useClockStore } from '../stores/clock'
 import { useViewStore } from '../stores/view'
@@ -26,23 +26,32 @@ import { closeAll, closeModal, openModal, openSheet, slideToEnd, toast } from '.
 const WD = ['일', '월', '화', '수', '목', '금', '토']
 
 // ---- 그리기 부품 ----
-/** 옷 사진 두 칸 이상을 나란히 (예전 PhPair와 같은 모양). 사진이 없거나 숨긴 옷이면 종류 글자만 */
+/** 지운 옷 안내 문구. 옷장에서 지운 옷은 사진 자리에 이 문구만 두고, 이름은 그대로 보여 준다 (12/3, queries/items.ts useIsDeletedItem) */
+const GONE = '옷장에서 삭제된 옷입니다.'
+/** 옷 사진 두 칸 이상을 나란히 (예전 PhPair와 같은 모양). 사진이 없거나 숨긴 옷이면 종류 글자만, 지운 옷이면 점선 칸에 안내 */
 function PiecePair({ items, caption }: { items: OutfitPiece[]; caption: (p: OutfitPiece) => string }) {
+  const gone = useIsDeletedItem()
   return (
     <div className="pair">
       {items.map((p) => (
         <div className="slot" key={p.id}>
-          <span className="ph">{p.previewUrl ? <img src={p.previewUrl} alt="" /> : <p className="lbl">{p.category}</p>}</span>
+          {gone(p.id) ? <span className="ph gone">{GONE}</span>
+            : <span className="ph">{p.previewUrl ? <img src={p.previewUrl} alt="" /> : <p className="lbl">{p.category}</p>}</span>}
           <p className="cap">{caption(p)}</p>
         </div>
       ))}
     </div>
   )
 }
-/** 작은 사진 묶음 (예전 Thumbs와 같은 모양) */
-const PieceThumbs = ({ items }: { items: OutfitPiece[] }) => (
-  <span className="thumbs">{items.map((p) => <span className="ph" key={p.id}>{p.previewUrl && <img src={p.previewUrl} alt="" />}</span>)}</span>
-)
+/** 작은 사진 묶음 (예전 Thumbs와 같은 모양). 칸이 작아 안내 문장이 들어가지 않아서, 지운 옷은 빈 점선 칸에 안내를 읽어 주는 이름만 단다 */
+function PieceThumbs({ items }: { items: OutfitPiece[] }) {
+  const gone = useIsDeletedItem()
+  return (
+    <span className="thumbs">{items.map((p) => gone(p.id)
+      ? <span className="ph gone" key={p.id} role="img" aria-label={GONE} title={GONE} />
+      : <span className="ph" key={p.id}>{p.previewUrl && <img src={p.previewUrl} alt="" />}</span>)}</span>
+  )
+}
 /** 불러오는 중·실패 안내. 실패하면 다시 불러오기 버튼. query는 useQuery의 결과 (받은 값이 있으면 아무것도 그리지 않음) */
 const LoadNote = ({ query }: { query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown } }) =>
   query.isPending ? <p className="note">불러오는 중이에요</p>
@@ -246,12 +255,13 @@ function EditDay({ rec }: { rec: CalendarDetail }) {
     ? setDay.mutate({ date, input: { closetItemIds: pieces.map((p) => p.id) } }, { onSuccess: () => { closeAll(); toast('입은 기록을 고쳤어요') } })
     : del.mutate(date, { onSuccess: () => { closeAll(); toast('입은 기록을 지웠어요') } })
   const has = new Set(pieces.map((p) => p.id))
+  const gone = useIsDeletedItem()
   return (
     <>
       <h3>입은 기록 고치기</h3><p>{dayLabel(date)} 입은 옷이에요. 안 입은 옷은 빼 주세요</p>
       <div className="list" style={{ marginBottom: 14 }}>
         {pieces.length ? pieces.map((p) => (
-          <div className="erow" key={p.id}><span className="ph">{p.previewUrl && <img src={p.previewUrl} alt="" />}</span><p>{nameOf(p)}<span>{p.category}</span></p>
+          <div className="erow" key={p.id}>{gone(p.id) ? <span className="ph gone" role="img" aria-label={GONE} title={GONE} /> : <span className="ph">{p.previewUrl && <img src={p.previewUrl} alt="" />}</span>}<p>{nameOf(p)}<span>{p.category}</span></p>
             <button className="btn" onClick={() => setPieces(pieces.filter((x) => x.id !== p.id))}>빼기</button></div>
         )) : <p className="note" style={{ padding: '12px 0' }}>남은 옷이 없어요. 저장하면 이 기록이 지워져요</p>}
       </div>
