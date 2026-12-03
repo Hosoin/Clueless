@@ -209,53 +209,27 @@ public class ClosetItemRepository {
                     ORDER BY tidy_at NULLS FIRST, id
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
-                RETURNING id, tidy_token, tidy_attempts, user_id, image_blob, category, subcategory, color,
+                RETURNING id, tidy_token, user_id, image_blob, category, subcategory, color,
                           meta_json -> 'sleeve' ->> 'name' AS sleeve, meta_json -> 'print' ->> 'name' AS print
                 """)
                 .param("max", maxAttempts).param("stale", staleSeconds)
-                .query((rs, row) -> new TidyJob(rs.getLong("id"), rs.getObject("tidy_token", UUID.class), rs.getInt("tidy_attempts"), rs.getLong("user_id"), rs.getString("image_blob"),
+                .query((rs, row) -> new TidyJob(rs.getLong("id"), rs.getObject("tidy_token", UUID.class), rs.getLong("user_id"), rs.getString("image_blob"),
                         rs.getString("category"), rs.getString("subcategory"), rs.getString("color"),
                         rs.getString("sleeve"), rs.getString("print")))
                 .optional();
     }
 
-    /** 시도 횟수를 다 쓴 대기·멈춘 작업은 FAILED. 원래 크롭을 남기도록 옷을 돌려준다 (작업자가 옮김). */
-    public List<KeepImage> failExhaustedTidy(int maxAttempts, int staleSeconds) {
+    /** 시도 횟수를 다 쓴 대기·멈춘 작업은 FAILED (원래 크롭을 계속 쓴다). */
+    public int failExhaustedTidy(int maxAttempts, int staleSeconds) {
         return jdbc.sql("""
-                UPDATE public.closet_items SET tidy_status = 'FAILED', tidy_at = clock_timestamp(), tidy_token = NULL
+                UPDATE public.closet_items SET tidy_status = 'FAILED', tidy_at = clock_timestamp()
                 WHERE tidy_attempts >= :max
                   AND (tidy_status = 'PENDING'
                        OR tidy_status = 'RUNNING' AND tidy_at < clock_timestamp() - make_interval(secs => :stale))
-                RETURNING id, user_id, image_blob
                 """)
                 .param("max", maxAttempts).param("stale", staleSeconds)
-                .query((rs, row) -> new KeepImage(rs.getLong("id"), rs.getLong("user_id"), rs.getString("image_blob")))
-                .list();
+                .update();
     }
-
-    /**
-     * 정리 사진이 아직 없는데 임시 크롭(closet-drafts, 만든 지 1일 뒤 자동 삭제)이 곧 지워질 옷.
-     * 분석 때 행이 생기므로 created_at이 크롭을 올린 시각과 같다.
-     */
-    public List<KeepImage> findExpiringDrafts(int hours, int limit) {
-        return jdbc.sql("""
-                SELECT id, user_id, image_blob FROM public.closet_items
-                WHERE status = 'CONFIRMED' AND disp_yn = 'Y' AND tidy_status <> 'DONE'
-                  AND image_blob LIKE 'closet-drafts/%' AND created_at < clock_timestamp() - make_interval(hours => :hours)
-                ORDER BY created_at LIMIT :limit
-                """)
-                .param("hours", hours).param("limit", limit)
-                .query((rs, row) -> new KeepImage(rs.getLong("id"), rs.getLong("user_id"), rs.getString("image_blob")))
-                .list();
-    }
-
-    /** 옮긴 원본으로 사진 경로를 바꾼다 (그사이 바뀌지 않았을 때만). */
-    public boolean replaceImageBlob(long itemId, String from, String to) {
-        return jdbc.sql("UPDATE public.closet_items SET image_blob = :to WHERE id = :id AND image_blob = :from")
-                .param("to", to).param("id", itemId).param("from", from).update() == 1;
-    }
-
-    public record KeepImage(long id, long userId, String imageBlob) { }
 
     /** 다시 대기열 뒤로. refund면 이번 시도를 횟수에서 뺀다 (ML 처리량 한도 429처럼 옷 탓이 아닌 경우). 지금 시도(token)일 때만. */
     public boolean retryTidy(long itemId, UUID token, boolean refund) {
@@ -281,6 +255,6 @@ public class ClosetItemRepository {
                 .update() == 1;
     }
 
-    public record TidyJob(long id, UUID token, int attempts, long userId, String imageBlob, String category, String subcategory, String color,
+    public record TidyJob(long id, UUID token, long userId, String imageBlob, String category, String subcategory, String color,
             String sleeve, String print) { }
 }
