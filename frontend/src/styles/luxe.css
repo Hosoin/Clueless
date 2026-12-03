@@ -745,6 +745,12 @@ html.winscroll .cm-fab{bottom:calc(var(--navh) + 10px)}
 .cm-ask .sub{margin:8px 0 0}
 .cm-askby{display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:13px;color:var(--soft)}
 .cm-quote{margin:14px 0 0;padding-left:12px;border-left:2px solid var(--line);font-size:14px;line-height:1.55;color:var(--muted)}
+/* 코디 부탁 마감 표시 (12/3, 정책 #181): 머리글 아래 작은 글자. 마감되면 흐리게 */
+.cm-due{margin:12px 0 0;font-size:12px;color:var(--ink);font-weight:500}
+.cm-due.off{color:var(--soft);font-weight:400}
+/* '내 조합 고치기' 제목 줄: 오른쪽에 [취소] */
+.cm-pickhead{display:flex;align-items:center;justify-content:space-between}
+.cm-pickhead .link{min-height:0;padding:0;font-size:13px}
 .cm-toprow{display:flex;justify-content:space-between;align-items:center;padding-right:22px}
 .cm-done{margin:16px 0 0;padding:14px 16px;border-radius:14px;background:var(--ph2);font-size:13px;line-height:1.6;color:var(--muted)}
 .cm-done b{font-weight:500;color:var(--ink)}

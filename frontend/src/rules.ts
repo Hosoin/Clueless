@@ -168,5 +168,20 @@ export const wearDayLabel = (date: string) =>
 /** 코디 부탁의 입을 날 짧은 문구 (칩·묻는 말에 씀): 오늘·내일, 그 밖에는 '12월 9일 (화)' */
 export const wearDayShort = (date: string) =>
   date === todayDateKey() ? '오늘' : date === dateKeyDaysAgo(-1) ? '내일' : `${formatDateKey(date)} (${'일월화수목금토'[dateOf(date).getDay()]})`
+/** 코디 부탁의 마감 시각(밀리초) (12/3, 팀 정책 이슈 #181).
+ *  입을 날이 있으면 그날까지(한국 시간 다음 날 0시에 마감), 없으면 처음 올린 시각 + 120시간. 둘 다 모르면 null(마감 없음).
+ *  수정 시각은 기준으로 쓰지 않는다 (정책: 고쳐도 마감이 늘어나지 않음) */
+export const askDeadline = (a: { date: string; at?: number }): number | null =>
+  a.date ? new Date(`${a.date}T00:00:00+09:00`).getTime() + 24 * 3600 * 1000 : a.at != null ? a.at + 120 * 3600 * 1000 : null
+/** 마감까지 남은 때를 짧은 글로 ('3일 남음', '5시간 남음', '마감'). now는 지금 시각(밀리초). 마감이 없으면 '' */
+export const askLeftLabel = (a: { date: string; at?: number }, now: number) => {
+  const dl = askDeadline(a)
+  if (dl == null) return ''
+  const left = dl - now
+  if (left <= 0) return '마감'
+  const h = Math.ceil(left / 3600000)
+  // 하루가 넘으면 날 수는 내림한다: 입을 날이 4일 뒤면(마감은 그다음 날 0시) '4일 남음'으로 보여 날짜와 헷갈리지 않게
+  return h < 24 ? `${h}시간 남음` : `${Math.floor(h / 24)}일 남음`
+}
 /** 코디 부탁에서 안 골라도 되는 종류. 상의·하의(또는 원피스)만 있으면 한 벌이 되므로 덧입기·아우터는 고르지 않아도 제안할 수 있다 */
 export const OPTIONAL_CATS: readonly string[] = ['덧입기', '아우터']

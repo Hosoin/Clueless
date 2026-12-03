@@ -11,6 +11,8 @@
 // - 내 부탁은 맨 아래 '부탁 취소'로 내린다 (12/3). 팀 정책(GitHub 이슈 #181)상 작성자는 부탁을 '취소'할 수 있고,
 //   취소하면 친구들이 더는 조합을 보낼 수 없다. 서버에서는 기록을 지우지 않는 취소다(DELETE /outfit-requests/{id}, 물리 삭제 아님).
 //   확인 창을 거쳐 취소하고 커뮤니티로 돌아간다. 취소한 기록을 화면에 어떻게 보여 줄지는 FE·BE가 아직 합의 전이라 지금은 목록에서 뺀다
+// - 마감·조합 고치기·캘린더 묻기 (12/3, 정책 #181): 머리에 마감까지 남은 때를 보이고, 마감된 친구 부탁은 새 제안을 받지 않는다.
+//   보낸 내 조합은 [조합 고치기]로 옷을 바꿀 수 있다(채택됐거나 마감되면 막음). 채택하면 캘린더에 넣을지 묻는다(askCalendar)
 // 아직 API가 없어 useMockStore의 asks를 바꾼다 (proposeAsk, chooseProposal, cancelAsk). 커뮤니티 API가 생기면 취소는 서버 요청으로 바꾼다
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -20,7 +22,7 @@ import { Back, CheckIc } from '../components/Icons'
 import { Face } from '../components/Face'
 import { CATS } from '../data/seed'
 import type { Item, Proposal } from '../data/types'
-import { OPTIONAL_CATS, clothOf, nameOf, wearDayLabel } from '../rules'
+import { OPTIONAL_CATS, askDeadline, askLeftLabel, clothOf, nameOf, wearDayLabel } from '../rules'
 import { useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
 import { formatDateKey, todayDateKey } from '../data/dates'
@@ -36,13 +38,17 @@ function Board({ items }: { items: Item[] }) {
 export default function CommunityAsk() {
   const nav = useNavigate()
   const { id } = useParams()
-  const { asks, items, friends, proposeAsk, chooseProposal, cancelAsk } = useMockStore(useShallow((s) => ({
-    asks: s.asks, items: s.items, friends: s.friends, proposeAsk: s.proposeAsk, chooseProposal: s.chooseProposal, cancelAsk: s.cancelAsk,
+  const { asks, items, friends, proposeAsk, updateProposal, chooseProposal, cancelAsk } = useMockStore(useShallow((s) => ({
+    asks: s.asks, items: s.items, friends: s.friends, proposeAsk: s.proposeAsk, updateProposal: s.updateProposal, chooseProposal: s.chooseProposal, cancelAsk: s.cancelAsk,
   })))
   const me = useSessionStore((s) => s.me)
   // 골라 주기에서 종류마다 고른 옷 id와 한마디. 보내기 전까지 이 화면에서만 쓴다
   const [pick, setPick] = useState<Record<string, number | null>>({})
   const [say, setSay] = useState('')
+  // 보낸 내 조합을 고치는 중인지 (12/3, 정책 #181: 자기 조합은 수정 가능). 고치는 동안 고르기 칸을 다시 보여 준다
+  const [fixing, setFixing] = useState(false)
+  // 마감을 셀 때 쓰는 지금 시각. 화면을 열 때 한 번 정한다 (그리는 중에 Date.now를 부르지 않게)
+  const [now] = useState(() => Date.now())
   const a = asks.find((x) => x.id === Number(id))
   if (!a) return <Navigate to="/community" replace />
   const who = (user: string) => nameOf(user, friends, me)
@@ -55,6 +61,7 @@ export default function CommunityAsk() {
       {p.say && <p className="say">{p.say}</p>}
     </div>
   )
+  const dl = askDeadline(a), closed = dl != null && now >= dl, left = askLeftLabel(a, now)
   const head = (
     <div className="cm-ask">
       {!a.mine && <p className="cm-askby"><Face name={who(a.user)} className="cm-av sm" />{who(a.user)} · {a.ago}</p>}
@@ -62,6 +69,8 @@ export default function CommunityAsk() {
       {/* 상황·입을 날은 선택이라(정책 #181) 있는 것만 잇는다 */}
       <p className="sub">{[a.sit, a.date && wearDayLabel(a.date), a.mine && `${a.to.map(who).join(', ')}에게`].filter(Boolean).join(' · ')}</p>
       {a.note && <p className="cm-quote">{a.note}</p>}
+      {/* 마감 (정책 #181): 입을 날까지, 없으면 올린 뒤 120시간. '3일 남음'·'마감' */}
+      {left && <p className={`cm-due ${closed ? 'off' : ''}`}>{closed ? '제안 받기가 마감됐어요' : `제안 마감까지 ${left}`}</p>}
     </div>
   )
 
@@ -83,7 +92,7 @@ export default function CommunityAsk() {
               <p className="cm-label flat">도착한 조합 {a.props.length}</p>
               {a.props.map((p, i) => <div key={i}>{card(p,
                 chosen === i ? <span className="cm-pill"><CheckIc />코디로 결정</span>
-                  : <button className="link ink" onClick={() => { chooseProposal(a.id, i); toast(decidedToast) }}>{chosen == null ? '이걸로 입기' : '이걸로 바꾸기'}</button>,
+                  : <button className="link ink" onClick={() => { chooseProposal(a.id, i); toast(decidedToast); askCalendar(a.date) }}>{chosen == null ? '이걸로 입기' : '이걸로 바꾸기'}</button>,
                 chosen === i ? 'chosen' : chosen != null ? 'faded' : '')}</div>)}
             </>
           ) : (
@@ -122,15 +131,29 @@ export default function CommunityAsk() {
     proposeAsk(a.id, { user: me.handle, ids: picked, say: say.trim(), ago: '방금', mine: true })
     setPick({}); setSay(''); toast(`${who(a.user)}에게 보냈어요`)
   }
+  /** 내 조합이 채택됐는지 (채택된 조합은 고칠 수 없다, 정책 #181) */
+  const mineChosen = !!mine && a.chosen != null && a.props[a.chosen] === mine
+  /** [조합 고치기]: 지금 조합의 옷이 골라진 채로 고르기 칸을 연다 */
+  const startFix = () => {
+    if (!mine) return
+    setPick(Object.fromEntries(mine.ids.map((x) => [clothOf(items, x)?.cat ?? '', x]).filter(([c]) => c)))
+    setFixing(true)
+  }
+  /** [수정하기]: 고른 옷으로 내 조합을 바꾼다 (채택됐거나 마감됐으면 저장소가 막는다) */
+  const saveFix = () => {
+    if (!updateProposal(a.id, picked)) return toast('이 조합은 고칠 수 없어요')
+    setFixing(false); setPick({}); toast('조합을 고쳤어요')
+  }
   return (
     <section className="screen on" id="s-ask">
       <button className="backrow" onClick={() => nav(-1)}><Back />뒤로</button>
       {head}
-      {mine ? (
+      {mine && !fixing ? (
         <div className="pad">
           <p className="cm-label flat">내가 보낸 조합</p>
           {/* 친구가 내 조합으로 정했으면 표시 (알림 대신 여기와 커뮤니티 첫 화면에서 확인) */}
-          {card(mine, a.chosen != null && a.props[a.chosen] === mine ? <span className="cm-pill"><CheckIc />코디로 결정</span> : null)}
+          {card(mine, mineChosen ? <span className="cm-pill"><CheckIc />코디로 결정</span>
+            : !closed ? <button className="link ink" onClick={startFix}>조합 고치기</button> : null)}
           <p className="cm-label flat">다른 친구의 조합</p>
           {a.props.filter((p) => !p.mine).map((p, i) => <div key={i}>{card(p, null)}</div>)}
           {a.props.every((p) => p.mine) && <p className="empty">아직 없어요</p>}
@@ -139,7 +162,11 @@ export default function CommunityAsk() {
         <>
           {/* 내가 할 일(조합 고르기)을 먼저 보여 준다. 다른 친구의 조합은 맨 아래 작은 카드로 (12/3 디자인 피드백:
               위에 큰 사진으로 두니 고르기가 밀려 내려가고 둘이 섞여 보였다) */}
-          <div className="pad"><p className="cm-label flat">내 조합 고르기</p></div>
+          {closed && !fixing ? (
+            /* 마감된 부탁: 새 제안을 받지 않는다 (정책 #181). 고르기 칸 대신 안내만 */
+            <p className="empty">제안 받기가 마감된 부탁이에요<br />다른 친구의 조합은 아래에서 볼 수 있어요</p>
+          ) : <>
+          <div className="pad cm-pickhead"><p className="cm-label flat">{fixing ? '내 조합 고치기' : '내 조합 고르기'}</p>{fixing && <button className="link" onClick={() => { setFixing(false); setPick({}) }}>취소</button>}</div>
           {groups.map(([c, list]) => (
             <div key={c} className="cm-lane">
               <p className="cm-lane-h"><b>{c}</b><span>{OPTIONAL_CATS.includes(c) ? '안 골라도 돼요' : '하나 고르기'}</span></p>
@@ -154,7 +181,9 @@ export default function CommunityAsk() {
               })}</div>
             </div>
           ))}
-          <div className="pad"><label className="field2"><span>한마디 (선택)</span><input maxLength={60} value={say} onChange={(e) => setSay(e.target.value)} placeholder="예: 코트까지 하면 단정해" /></label></div>
+          {/* 고칠 때는 옷만 바꾼다 (한마디는 처음 보낼 때만) */}
+          {!fixing && <div className="pad"><label className="field2"><span>한마디 (선택)</span><input maxLength={60} value={say} onChange={(e) => setSay(e.target.value)} placeholder="예: 코트까지 하면 단정해" /></label></div>}
+          </>}
           {/* 다른 친구가 이미 보낸 조합: 보내기 전에도 볼 수 있다 (팀 정책 이슈 #181). 작은 옷 사진 한 줄 + 이름 + 한마디 카드 */}
           {others.length > 0 && (
             <div className="pad cm-others">
@@ -171,12 +200,48 @@ export default function CommunityAsk() {
               ))}
             </div>
           )}
-          <div className="row2 cm-dock cm-tray">
-            <span className="slots">{groups.map(([c]) => { const it = pick[c] ? clothOf(items, pick[c]!) : null; return <span key={c} className={`slot ${it ? 'f' : ''}`}>{it?.img && <img src={it.img} alt="" />}</span> })}</span>
-            <button className="btn solid" disabled={!need} onClick={send}>제안하기</button>
-          </div>
+          {(!closed || fixing) && (
+            <div className="row2 cm-dock cm-tray">
+              <span className="slots">{groups.map(([c]) => { const it = pick[c] ? clothOf(items, pick[c]!) : null; return <span key={c} className={`slot ${it ? 'f' : ''}`}>{it?.img && <img src={it.img} alt="" />}</span> })}</span>
+              <button className="btn solid" disabled={!need} onClick={fixing ? saveFix : send}>{fixing ? '수정하기' : '제안하기'}</button>
+            </div>
+          )}
         </>
       )}
     </section>
+  )
+}
+
+/**
+ * 채택한 뒤 캘린더에 넣을지 묻는다 (12/3, 정책 #181: 채택해도 자동으로 넣지 않고, 동의하면 날짜를 직접 고른다).
+ * 지금은 커뮤니티 옷이 가짜 예시 옷이라 서버 캘린더가 모르는 옷이어서, 날짜까지 고르면 '서버에 연결되면 넣을 수 있다'고만 알린다.
+ * 커뮤니티 API가 연결되면 [넣기]에서 캘린더 저장(queries/calendar.ts의 useSetCalendarDay, PUT /api/calendar/{date})에
+ * 채택 조합의 원본 옷 id(closetItemIds)를 보내고, 그날 기록이 있으면 바꿀지 한 번 더 묻는다
+ */
+function askCalendar(date: string) {
+  openModal(() => <CalendarAsk date={date} />)
+}
+/** 캘린더 묻기 창의 내용: [나중에]·[넣기] → 날짜 고르기 (기본값은 부탁의 입을 날, 없으면 오늘) */
+function CalendarAsk({ date }: { date: string }) {
+  const [picking, setPicking] = useState(false)
+  const [day, setDay] = useState(date || todayDateKey())
+  if (!picking) return (
+    <>
+      <h3>캘린더에도 넣을까요?</h3><p className="sub">고른 날짜에 이 코디를 입을 코디로 넣어요</p>
+      <div className="row2 mt18">
+        <button className="btn" onClick={closeAll}>나중에</button>
+        <button className="btn solid" onClick={() => setPicking(true)}>넣기</button>
+      </div>
+    </>
+  )
+  return (
+    <>
+      <h3>어느 날 입을까요?</h3><p className="sub">날짜를 골라 주세요</p>
+      <label className="field2 mt16"><span>날짜</span><input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></label>
+      <div className="row2 mt18">
+        <button className="btn" onClick={closeAll}>취소</button>
+        <button className="btn solid" onClick={() => { closeAll(); toast('커뮤니티가 서버에 연결되면 캘린더에 넣을 수 있어요') }}>넣기</button>
+      </div>
+    </>
   )
 }

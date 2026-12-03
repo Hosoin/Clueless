@@ -120,6 +120,8 @@ type MockActions = {
   createAsk: (ask: Omit<Ask, 'id'>) => void
   /** 친구 부탁에 내 조합을 보낸다. 이미 보냈으면 보내지 않는다 */
   proposeAsk: (id: number, prop: Proposal) => void
+  /** 친구 부탁에 보낸 내 조합의 옷을 바꾼다 (12/3, 정책 #181: 자기 조합은 수정 가능, 채택된 조합은 불가). 결과: 바꿨으면 true */
+  updateProposal: (id: number, ids: number[]) => boolean
   /** 내 부탁에서 입을 조합을 정한다 (null이면 다시 고르기) */
   chooseProposal: (id: number, index: number | null) => void
   /** 내 코디 부탁을 취소한다 (12/3, 정책 이슈 #181). 서버에서는 기록을 남기고 새 제안만 막는 취소지만,
@@ -220,11 +222,19 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     ids.forEach((id) => { if (on) shared.add(id); else shared.delete(id) })
     return { shared }
   }),
-  createAsk: (ask) => set((s) => ({ aid: s.aid + 1, asks: [{ ...ask, id: s.aid + 1 }, ...s.asks] })),
+  // 올린 시각(at)을 같이 적어 둔다. 입을 날이 없으면 이 시각 + 120시간이 마감이다 (rules.ts의 askDeadline)
+  createAsk: (ask) => set((s) => ({ aid: s.aid + 1, asks: [{ ...ask, at: ask.at ?? Date.now(), id: s.aid + 1 }, ...s.asks] })),
   proposeAsk: (id, prop) => set((s) => ({
     asks: s.asks.map((a) => (a.id === id && !a.props.some((p) => p.mine) ? { ...a, props: [...a.props, prop] } : a)),
   })),
   chooseProposal: (id, index) => set((s) => ({ asks: s.asks.map((a) => (a.id === id ? { ...a, chosen: index } : a)) })),
+  updateProposal: (id, ids) => {
+    const a = get().asks.find((x) => x.id === id), i = a ? a.props.findIndex((p) => p.mine) : -1
+    // 내 조합이 없거나, 그 조합이 채택됐거나, 옷이 비었으면 바꾸지 않는다
+    if (!a || i < 0 || a.chosen === i || !ids.length) return false
+    set((s) => ({ asks: s.asks.map((x) => (x.id === id ? { ...x, props: x.props.map((p, j) => (j === i ? { ...p, ids: [...ids] } : p)) } : x)) }))
+    return true
+  },
   cancelAsk: (id) => set((s) => ({ asks: s.asks.filter((a) => a.id !== id) })),
 
   addItems: (items) => set((s) => ({ items: [...items, ...s.items] })),

@@ -94,5 +94,7 @@ export type Proposal = { user: string; ids: number[]; say: string; ago: string; 
 export type Ask = {
   id: number; user: string; mine?: boolean; to: string[]
   q: string; sit: string; date: string; note: string; ago: string
+  /** 처음 올린 시각(밀리초). 입을 날이 없는 부탁의 마감(올린 뒤 120시간)을 세는 데 쓴다 (12/3, 정책 #181). 예시 부탁은 모두 입을 날이 있어 비어 있다 */
+  at?: number
   cands: number[]; props: Proposal[]; chosen: number | null
 }
