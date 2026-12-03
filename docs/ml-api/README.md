@@ -34,11 +34,12 @@
 4. 앱 → 백엔드: 좋아요·싫어요·입을래요 → 평가 저장 (추천 id와 연결)
 
 **가상 피팅 (아바타에 코디 입히기)**
-1. 앱 → 백엔드: 아바타 화면에서 사용자가 "입혀 보기"를 누를 때만 (코디 칸 + 아바타 성별). 옷을 넘길 때마다 부르지 않음: 1장 15~20초, 약 50~70원, 생성 한도 1분 1장
-2. 백엔드: 내 옷인지 확인 → 같은 조합을 이미 만들었으면 (`closet-images/fittings/{user}/{key}.webp`) 바로 읽기 링크
-3. 없으면 ML `POST /v1/outfits/fitting` (JSON, 아래). 옷 사진은 읽기 SAS 링크로 (5분이면 충분, 우리 저장소 https 주소만 받음). **읽기 시간 제한 60~90초** (분석용 10초와 따로)
-4. 응답 `image_webp_base64`(세로 1024x1536 WebP)를 `closet-images/fittings/{user}/{cache_key}.webp`에 저장 → 앱에 SAS 링크. `passed`가 false(색이 원본과 다름)면 보여 주되 저장하지 않음
-5. 오류: 429 = 다른 이미지를 만드는 중 → "잠시 후 다시", 400 = 옷 구성이 맞지 않거나 사진 링크 만료, 502·503 = 생성 실패·설정 없음 → 앱은 기존 그림 아바타를 그대로 보여 줌
+1. 앱 → 백엔드 `POST /api/outfits/fitting` (코디 옷 + 칸 + 아바타 성별): 사용자가 "입혀 보기"를 누를 때만. 1장 15~20초, 약 50~70원
+2. 백엔드(BE #179): 내 옷·기본 옷(`mock:`) 확인 → 같은 조합(마네킹·옷·칸·사진 경로, 백엔드가 ML을 부르기 **전에** 계산한 키)을 전에 만들어 `passed`였으면 저장한 사진을 바로 → 아니면 작업 표(`outfit_fittings`)에 넣고 `jobId` 응답. 앱은 3초마다 상태 확인
+3. 백엔드 작업자(`FittingWorker`)가 하나씩 ML `POST /v1/outfits/fitting` (JSON, 아래). 옷 사진은 10분 읽기 SAS 링크 (정리 끝난 옷은 정리 사진, 기본 옷은 `mockups/v1/…`). 옷 사진을 정리 중이면 최대 5분 기다림. **응답 대기 150초**
+4. 응답 `image_webp_base64`(세로 1024x1536 WebP)를 `closet-images/fittings/{user}/{jobId}.webp`에 저장 → 앱은 `GET /api/outfits/fitting/{jobId}/image`. `passed`가 false(색이 원본과 다름)면 보여 주되 같은 코디 재사용에는 쓰지 않음
+5. 오류: 429(생성 한도) → 시도로 세지 않고 다시 대기, 그 밖(400·502·503·시간 초과) → 3번까지 재시도 후 `FAILED`
+6. 생성 한도: ML `.env`의 `FITTING_DEPLOYMENT=gpt-image-25-fitting`(피팅 전용, 1분 3장)으로 옷 사진 정리(`AOAI_DEPLOYMENT=gpt-image-25`, 1분 1장)와 나눔 (12/3 VM 적용)
 
 ```json
 POST /v1/outfits/fitting
@@ -134,7 +135,7 @@ API의 모든 이름은 **프론트 `frontend/src/data/seed.ts`와 같아요**: 
              {"id": "mock:outer/padding_white", "key": "mockups/v1/outer/padding_white.webp", "category": "아우터", "subcategory": "패딩", "color": "화이트", "hex": "#FFFDF7"}],
  "score": 1.759, "score_parts": {"compat": 0.5, "taste": 0.883, "color": 0.75, "trend": 0.6136, "weather": 1.0}, "roles": {}}
 ```
-- 백엔드가 할 일 (켜기 전에): ① 응답 검사에서 `mock:` id는 같은 코디의 `mockups`에 있으면 통과 ② `closet-images`의 `mockups/v1/…`는 로그인한 모든 사용자가 미리보기로 읽게 ③ 화면 칸에 목업을 담는 모양 정하기 (예: `"bottom": {"mock": "bottom/denim_white", "img": "…"}`) ④ 요청에 `fill_mockups: true` ⑤ 요청에 `sex`(`user_info.sex`)
+- 백엔드 (BE #174, 12/3 배포 완료): ① 응답 검사에서 `mock:` id는 같은 코디의 `mockups`에 있고 id·경로·종류·hex가 맞을 때만 통과 ② `GET /api/closet/mockup?key=mockups/v1/…webp`로 로그인한 누구나 목업 사진 ③ 앱 응답 `items`에 목업도 순서대로 (`"mock": true`, `preview_url` = 위 주소) ④ 요청에 `k: 5`, `fill_mockups: true` ⑤ 요청에 `sex`(`user_info.sex`, 없으면 생략). 오늘 이미 보여 준 코디는 `outfit_recs.mockups`(사용자 옷 + 목업 id)로 비교해 건너뜀. 기본 옷은 가상 피팅에도 그대로 씀(BE #179)
 - 프론트: 목업 옷에 "기본 옷" 표시, 눌러도 옷장 상세로 가지 않게
 
 **⚠️ 사진 보관:** `crop_blob`은 `closet-drafts`(1일 뒤 자동 삭제)에 있으므로, 확정 때 `closet-images`로 복사하고 `image_blob`을 바꿔야 등록한 옷 사진이 남습니다.

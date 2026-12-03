@@ -132,7 +132,14 @@ Content-Type: image/jpeg
 
 ### 응답
 `200`의 두 형태:
-- `retake: true`: 재촬영 안내. ID 발급·DB 저장 없음.
+- `retake: true`: 재촬영 안내. ID 발급·DB 저장 없음. `retake_reason`으로 안내 문구를 고른다:
+  | `retake_reason` | 상황 | 안내 (예) |
+  |---|---|---|
+  | `worn` | 사람이 입고 찍음 | 옷만 펴 놓거나 걸어서 찍어 주세요 |
+  | `low_contrast` | 옷을 거의 못 찾음 (너무 가까이, 바닥과 같은 색) — 12/3 추가(#151) | 옷 전체가 보이게, 옷과 다른 색 바닥에서 찍어 주세요 |
+  | `small` | 옷이 너무 작음 | 옷이 화면을 채우게 가까이 찍어 주세요 |
+  | `bg_fail` | 배경과 옷 구분 실패 | 단색 바닥에서 다시 찍어 주세요 |
+  | `null` | 이유 모름 | 다시 찍어 주세요 |
 - `retake: false`: DRAFT 저장. `id`는 문자열. `previewImg`는 WebP 한 장의 HTTPS SAS URL(5분 유효)이며 영구 주소가 아니다.
 
 실제 검증 규칙: `category`는 **상의 / 덧입기 / 하의 / 아우터 / 원피스** 중 하나. `sub_category`, `color`, `hex`는 `null` 가능, `styles`는 `[]` 가능. 분석 스타일은 미니멀/클래식/스트리트/캐주얼/페미닌/스포티의 중복 없는 배열. `hex`는 선택된 색과 일치하는 RGB가 있을 때 `#RRGGBB`(대문자), 없으면 `null`. `name`은 생성 문자열(최대 50자). ML의 `retake`는 boolean이어야 하며 비재촬영에는 유효 category·crop Blob 키가 필요하다. 잘못된 ML 스키마는 `502`다.
@@ -144,7 +151,7 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 Cache-Control: no-store
 
-{"retake":true}
+{"retake":true,"retake_reason":"low_contrast"}
 ```
 비재촬영(예시):
 ```http
@@ -239,6 +246,9 @@ X-Content-Type-Options: nosniff
 
 <이미지 바이너리>
 ```
+
+### 기본 옷(목업) 이미지 — 12/3 추가(#174)
+`GET /api/closet/mockup?key=mockups/v1/bottom/denim_black.webp` — 세션 쿠키 필요, CSRF 불필요. 코디 추천 응답에 섞인 기본 옷(`mock: true`)의 `preview_url`에 그대로 들어 있으니 FE가 직접 만들 필요는 없다. 로그인한 누구나 같은 사진(사용자 데이터 아님), 투명 배경 WebP, `Cache-Control: private, max-age=86400`. 정해진 목업 경로가 아니면 `400`, 없으면 `404`.
 
 ## 9. 의류 상세 조회
 

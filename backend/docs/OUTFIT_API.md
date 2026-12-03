@@ -32,6 +32,10 @@
 
 `style` 생략 또는 null이면 저장된 선호 스타일 중 허용된 값을 중복 제거하여 균등 가중치로 ML에 전달한다. 선호 스타일도 없으면 스타일 제약을 보내지 않는다. 빈 문자열은 허용하지 않는다. 최상위의 다른 키, 중복 JSON 키, 뒤에 붙은 추가 JSON, 객체가 아닌 본문은 거절한다. 본문 한도는 4096바이트다.
 
+**한 번에 1벌, 탭마다 다음 순위 (#174, 12/3 배포):** 서버는 ML에 점수 순 5벌(`k=5`)을 받아, **오늘(서울) 이미 보여 준 코디를 뺀 첫 코디 1벌**을 준다. 탭(`style`)마다 그 스타일 순위로 고른다. 예: 추천 → 미니멀 → 추천 → 스트릿 → 미니멀 = 추천 1순위, 미니멀 1순위, 추천 2순위, 스트릿 1순위, 미니멀 2순위 (탭이 달라도 같은 코디는 다시 안 나옴). 그 탭 순위를 다 봤으면 1순위를 다시 준다. 오늘 받은 코디 다시 보기는 FE가 기기(localStorage)에 저장해 보여 준다(서버 조회 API 없음).
+
+**기본 옷(목업) 채우기 (#174 + ML #164):** 옷이 적어 그 탭에서 새 코디가 5벌 안 나오면, 빈 칸을 기본 옷(화이트·블랙)으로 채운 코디가 뒤에 붙는다. 사용자 옷이 1벌 이상 든 코디만 준다. 프로필 `sex`가 `MALE`이면 스커트·원피스·블라우스·레깅스 기본 옷은 넣지 않는다.
+
 서버는 본인 소유의 `CONFIRMED`·`disp_yn='Y'`·`recommend_yn='Y'` 옷만 후보로 사용한다. 후보 한도는 500개이며 초과 시 일부만 잘라 추천하지 않고 422를 반환한다. 날씨는 서버가 closet-service의 `/api/weather?nx=…&ny=…`로 조회한다. 날씨 실패·비정상 응답은 `forecast` 생략으로 처리하여 추천을 계속 시도한다. 따라서 성공 응답만으로 날씨 반영 성공을 판단할 수 없다.
 
 ### 성공 — 200 JSON
@@ -49,7 +53,18 @@
       "sub_category": "티셔츠",
       "color": "화이트",
       "color_hex": "#FFFFFF",
-      "preview_url": "/api/closet/preview?id=42"
+      "preview_url": "/api/closet/preview?id=42",
+      "mock": false
+    },
+    {
+      "id": "mock:bottom/denim_black",
+      "name": "블랙 데님",
+      "category": "하의",
+      "sub_category": "데님",
+      "color": "블랙",
+      "color_hex": "#222222",
+      "preview_url": "/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp",
+      "mock": true
     }
   ],
   "reasons": ["추천 사유 예시"],
@@ -62,6 +77,7 @@
 
 - 키는 위처럼 camelCase와 snake_case가 혼용된다. `subCategory`, `previewUrl`로 임의 변환하지 않는다.
 - `requestId`: 저장된 추천 UUID. 선택 요청에 그대로 사용한다.
+- `items[].mock`: `true`면 **기본 옷(목업)**. `id`가 `mock:…`이고 옷장에 없으므로 FE는 "기본 옷" 표시, 눌러도 옷장 상세로 가지 않게 한다. 사진은 `preview_url`(closet-service `GET /api/closet/mockup`, 로그인한 누구나) 그대로. 가상 피팅에는 `id` 그대로 보낼 수 있다(§3-1). 오늘 코디 선택·캘린더에는 사용자 옷만 기록된다.
 - `items`: 선택된 옷 표시 정보. `id`는 문자열로 유지한다. `name`, `sub_category`, `color_hex`는 DB상 null 가능. `preview_url`은 이미지가 없으면 null이며 있으면 상대 경로이므로 closet-service로 라우팅해야 한다. 이미지·분석 원문은 응답에 넣지 않는다.
 - `reasons`: ML 설명 문자열 배열(빈 배열 가능). `template`, `modelVersion`: ML의 비어 있지 않은 문자열. 고정 enum으로 취급하지 않는다.
 - `roles`: 옷 ID → `이너` 또는 `겉`인 객체. 모든 item에 반드시 역할이 있다는 보장은 없다.
@@ -80,6 +96,56 @@
 - 과거 선택 이력을 저장 목록으로 자동 backfill하지 않는다. **저장한 코디를 오늘 입기·다른 날에 배정하기** 또는 **그날의 옷 구성만 수정하기**에는 이 선택 API 대신 `closet-service`의 `PUT /api/calendar/{date}`를 사용한다([요청 예시](FE_API_HANDOFF.md#13-캘린더-등록전체-교체-미배포-로컬-계약)). 이 경로는 원본 추천의 선택 상태를 바꾸거나 코디를 자동 저장하지 않는다.
 - 선택은 추천 횟수를 추가 소비하지 않는다. UUID 경로는 표준 8-4-4-4-12 형태의 16진수(대소문자 허용)여야 한다.
 - 추천 이력·현재 선택 조회 및 선택 해제 API는 제공하지 않는다. 저장 코디 목록은 별도 `closet-service`(8081)의 미배포 로컬 계약인 `GET /api/saved-outfits`로 조회한다([FE 연동 요약 §15](FE_API_HANDOFF.md#15-저장-코디-목록-조회-미배포-로컬-계약)). 본인 세션 쿠키가 필요하며 CSRF·날짜·본문·`user_id`는 불필요하다. 응답의 `savedOutfitId`로 `PUT /api/calendar/{date}`에 배정할 수 있다. 저장 코디 쓰기도 closet-service의 미배포 로컬 계약을 따른다([FE 연동 요약 §16](FE_API_HANDOFF.md#16-저장-코디-생성전체-교체삭제-미배포-로컬-계약)). `POST /api/saved-outfits`에 `{"calendarDate":"2026-12-02"}`를 보내면 매 요청 별도 새 저장을 만들고 `201`·`{"savedOutfitId":"42"}`를 반환한다. 추천 출처는 저장하지 않으며, 활성 날짜 없음은 `404`, 불완전 조합은 `409`다. `PUT /api/saved-outfits/{id}`는 `{"closetItemIds":["3","4"]}`로 기존 저장 구성만 전체 교체하고 ID·`savedAt`을 유지한다. 본인의 숨긴 확정 의류는 해당 저장에 이미 있던 것만 유지할 수 있다. `DELETE /api/saved-outfits/{id}`는 본문 없이 저장 코디와 구성만 물리 삭제하며 재삭제는 `404`다. PUT·DELETE 성공은 `204`·빈 본문이다. POST·PUT은 지정 필드만 있는 JSON으로 요청하며 입력 오류 `400`·크기 초과 `413`·지원하지 않는 Content-Type `415`를 구분한다. 모든 쓰기는 본인 세션과 같은 세션의 CSRF 토큰이 필요하다. DELETE 후 캘린더 조회와 다른 저장 코디·의류 유지 확인 절차는 §16을 따른다. 같은 추천을 재선택해도 저장 목록은 바뀌지 않으며 삭제한 저장 코디도 복구되지 않는다. 개발서버·실제 FE 쓰기 연동은 미검증이다. 캘린더 조회는 별도 `closet-service`(8081)의 로컬 계약인 `GET /api/calendar?month=YYYY-MM`, `GET /api/calendar/{date}`를 따른다([FE 연동 요약 §12](FE_API_HANDOFF.md#12-캘린더-조회-미배포-로컬-계약)). 세션 쿠키가 필요하고 GET에는 CSRF가 필요하지 않다. 별도 배포·FE 상태 복원 검증은 수행하지 않았다.
+
+## 3-1. 가상 피팅 (PR #179, 머지·배포 전)
+
+추천 코디를 마네킹에 입힌 사진. 1장 15~20초라 **요청 → 작업 번호 → 3초마다 상태 확인 → 사진** 방식이다. 같은 쿠키·CSRF 헤더(POST만 CSRF).
+
+### `POST /api/outfits/fitting`
+```json
+{ "items": [ { "id": "42", "slot": "top" }, { "id": "mock:bottom/denim_black", "slot": "bottom" } ], "avatar": "female" }
+```
+| 필드 | 계약 |
+|---|---|
+| `items` | 필수 1~5벌, 같은 옷 두 번 불가. **하의나 원피스가 꼭 있어야** 함 |
+| `items[].id` | 내 확정 옷 id(문자열·정수) 또는 추천 응답의 기본 옷 id(`mock:…`) |
+| `items[].slot` | 선택. `top`·`mid`·`jacket`·`outer`·`bottom` (추천 화면 칸) → 겹쳐 입는 순서 |
+| `avatar` | 선택. `female`·`male`. 생략하면 프로필 `sex` |
+
+- `202` `{"jobId":"…","status":"PENDING","pollAfterMs":3000}`
+- `200` 같은 코디(마네킹·옷·칸·사진)를 전에 만들었으면 바로 `{"jobId":"…","status":"DONE","imageUrl":"/api/outfits/fitting/{jobId}/image"}` (한도에 안 셈)
+- 만드는 중인 작업이 있으면 새로 만들지 않고 그 작업을 돌려준다 (사용자당 동시에 1개)
+- 하루 **5장** (서울 자정 기준, 같은 코디 재사용·실패는 안 셈)
+
+### `GET /api/outfits/fitting/{jobId}`
+```json
+{ "jobId": "…", "status": "PENDING", "waitingFor": "TIDY", "pollAfterMs": 3000, "createdAt": "2026-12-03T11:20:00+09:00" }
+```
+| status | 뜻 | FE |
+|---|---|---|
+| `PENDING` | 대기. `waitingFor: "TIDY"`면 옷 사진 AI 정리가 끝나길 기다리는 중 (최대 5분, 정리 사진으로 입힘) | "사진 정리 중이에요" / "만드는 중이에요" |
+| `RUNNING` | 만드는 중 | "만드는 중이에요" |
+| `DONE` | `imageUrl` | 사진 표시 |
+| `FAILED` | `errorCode`: `GENERATION_FAILED`(만들기 실패), `TIMEOUT`(너무 오래 걸림), `BUSY`(요청이 많아 밀림) | 실패 안내, 다시 시도 |
+
+- `pollAfterMs`(3초)마다 확인, **2분** 넘으면 FE에서 멈춤. 화면을 다시 열면 `jobId`로 이어서 확인 가능
+- `finishedAt`은 끝난 뒤에만
+
+### `GET /api/outfits/fitting/{jobId}/image`
+`200` WebP 세로 1024×1536, `<img src>`로 사용. 끝나기 전·남의 작업이면 `404 FITTING_NOT_FOUND`.
+
+### 피팅 오류
+| HTTP | 코드 | 상황 |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | 본문 형식·벌 수·칸·`avatar` 값, 하의·원피스 없음 |
+| 400 | `SEX_REQUIRED` | `avatar` 생략 + 프로필 성별 없음 |
+| 404 | `ITEM_NOT_FOUND` | 없거나 남의 옷·확정 전·없는 기본 옷 |
+| 404 | `FITTING_NOT_FOUND` | 없거나 남의 작업 |
+| 422 | `NO_IMAGE` | 사진 없는 옷 |
+| 429 | `DAILY_LIMIT_REACHED` | 오늘 5장 다 씀 |
+| 503 | `FITTING_UNAVAILABLE` | 서버 피팅 설정(저장소) 없음 |
+
+401·403·413·503 `DB_UNAVAILABLE`은 아래 공통 계약과 같다.
 
 ## 4. 오류 계약
 

@@ -47,7 +47,9 @@ public class OpenApiDocs {
             doc(api, "/api/outfits/recommend", PathItem.HttpMethod.POST, "오늘 코디 추천 (1벌, 하루 5번)", """
                     내 옷장(확정·안 지움·추천 포함 옷)에서 코디 1벌을 추천하고 저장한다. 날씨는 서버가 `location`(기상청 격자)으로 받는다.
                     `style` 생략·null이면 내 선호 스타일, 그것도 없으면 스타일 조건 없이. 본문 4096바이트 이하, 다른 키는 400.
-                    `remaining`: 이번 추천 뒤 오늘 남은 횟수 (서울 자정 기준).""")
+                    `remaining`: 이번 추천 뒤 오늘 남은 횟수 (서울 자정 기준).
+                    한 번에 1벌: ML 점수 순 5벌 중 **오늘 이미 보여 준 코디를 뺀** 첫 코디 (탭·`style`마다 그 순위로, 다 봤으면 1순위).
+                    옷이 적으면 빈 칸을 기본 옷으로 채운 코디가 나올 수 있다: `items[].mock: true`, `id`는 `mock:…`, `preview_url`은 `/api/closet/mockup?key=…`.""")
                     .requestBody(new RequestBody().required(true).content(new Content().addMediaType("application/json",
                             new MediaType().schema(new ObjectSchema()).example(parse("""
                                     {"location":{"nx":60,"ny":127},"style":"캐주얼"}""")))))
@@ -55,7 +57,9 @@ public class OpenApiDocs {
                             ok("추천 결과 (설명용 예시)", """
                                     {"requestId":"123e4567-e89b-42d3-a456-426614174000",
                                      "items":[{"id":"42","name":"블랙 니트","category":"상의","sub_category":"니트","color":"블랙",
-                                               "color_hex":"#1E2235","preview_url":"/api/closet/preview?id=42"}],
+                                               "color_hex":"#1E2235","preview_url":"/api/closet/preview?id=42","mock":false},
+                                              {"id":"mock:bottom/denim_black","name":"블랙 데님","category":"하의","sub_category":"데님","color":"블랙",
+                                               "color_hex":"#222222","preview_url":"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp","mock":true}],
                                      "reasons":["체감 4°C라 따뜻한 겉옷을 넣었어요."],"remaining":4,"template":"top+bottom+outer",
                                      "roles":{"42":"이너"},"modelVersion":"garment4_mlp_real"}"""),
                             err("400", "잘못된 본문·격자·스타일", "INVALID_REQUEST"),
