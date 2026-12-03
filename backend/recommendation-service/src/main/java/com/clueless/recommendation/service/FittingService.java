@@ -24,7 +24,7 @@ import static org.springframework.http.HttpStatus.*;
  * 가상 피팅 요청·상태 (#150 명세). 만들기는 FittingWorker가 뒤에서 한다.
  * - 같은 사용자는 동시에 한 장만: 진행 중인 작업이 있으면 그것을 돌려준다
  * - 같은 조합(마네킹·옷·칸·사진)은 저장한 사진을 바로 준다 (하루 한도에 세지 않음)
- * - 새로 만드는 것은 하루 DAILY_LIMIT장 (1장 약 50원)
+ * - 새로 만드는 것은 하루 DAILY_LIMIT장 (1장 66~77원, 옷 3벌 기준 12/2 실측)
  */
 @Service
 public class FittingService {
@@ -63,8 +63,12 @@ public class FittingService {
         if (resolved.values().stream().anyMatch(item -> item.image() == null)) {
             throw new ResponseStatusException(UNPROCESSABLE_CONTENT, "NO_IMAGE");
         }
-        if (resolved.values().stream().noneMatch(item -> "하의".equals(item.category()) || "원피스".equals(item.category()))) {
-            throw new ResponseStatusException(BAD_REQUEST, "INVALID_REQUEST"); // ML: 하의나 원피스가 꼭 있어야 함
+        // ML이 400으로 거절하는 구성은 여기서 막는다 (안 막으면 세 번 다시 시도한 뒤 GENERATION_FAILED로 보인다)
+        long bottoms = resolved.values().stream().filter(item -> "하의".equals(item.category())).count();
+        long dresses = resolved.values().stream().filter(item -> "원피스".equals(item.category())).count();
+        var slots = items.values().stream().filter(java.util.Objects::nonNull).toList();
+        if (bottoms + dresses == 0 || bottoms > 1 || dresses > 1 || Set.copyOf(slots).size() != slots.size()) {
+            throw new ResponseStatusException(BAD_REQUEST, "INVALID_REQUEST"); // 하의나 원피스가 꼭 있고 각각 1벌까지, 같은 칸은 한 번만
         }
         String gender = avatar != null ? avatar : fittings.sex(userId).map(s -> "MALE".equals(s) ? "male" : "female")
                 .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "SEX_REQUIRED"));

@@ -95,6 +95,9 @@ class FittingServiceTest {
         fails(() -> service.request(USER, items("99", null, "43", null), "female"), HttpStatus.NOT_FOUND, "ITEM_NOT_FOUND");
         fails(() -> service.request(USER, items("42", null, "mock:bottom/skirt_black", null), "female"), HttpStatus.NOT_FOUND, "ITEM_NOT_FOUND");
         fails(() -> service.request(USER, items("42", null), "female"), HttpStatus.BAD_REQUEST, "INVALID_REQUEST"); // 하의·원피스 없음
+        fails(() -> service.request(USER, items("43", null, MOCK, null), "female"), HttpStatus.BAD_REQUEST, "INVALID_REQUEST"); // 하의 2벌
+        fails(() -> service.request(USER, items("42", "top", "43", "top"), "female"), HttpStatus.BAD_REQUEST, "INVALID_REQUEST"); // 같은 칸 두 번
+        verify(repo, never()).insert(any(), anyLong(), any(), any(), any(), any());
         when(repo.sex(USER)).thenReturn(Optional.empty());
         fails(() -> service.request(USER, items("42", null, "43", null), null), HttpStatus.BAD_REQUEST, "SEX_REQUIRED");
         when(repo.items(eq(USER), any())).thenReturn(List.of(TOP, new Item(43, "하의", null, null, null, null, null, null)));
