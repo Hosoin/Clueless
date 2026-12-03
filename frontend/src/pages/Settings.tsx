@@ -33,8 +33,10 @@ function styleSheet() { openSheet(() => <StylePick />) }
  * - 0개로는 저장할 수 없다: 서버 스타일이 비면 다음에 앱을 열 때 첫 설정으로 보내기 때문이다 (Layout.tsx).
  * - 고른 것이 지금 값과 같으면 보낼 게 없어 저장 버튼을 막는다.
  * - 서버는 저장할 때마다 성별(sex)을 꼭 받는다(PATCH /api/auth/me). 이 기기에 저장된 성별(gender.ts)을 함께 보낸다.
- *   가입할 때 성별을 반드시 고르므로 로그인한 사용자는 성별이 늘 있다고 본다. 그래서 이 창에는 스타일만 두고 성별은 묻지 않는다
+ *   이 창에는 스타일만 두고 성별은 묻지 않는다
  *   (12/2: 성별이 없는 경우를 위해 창 안에 성별 고르기를 넣었다가, 스타일 창에 성별이 보이면 안 된다고 해서 뺐다. 성별은 설정 '내 정보'에서 바꾼다)
+ * - 서버는 성별을 돌려주지 않아서, 가입 때 골랐어도 다른 기기·브라우저에서는 이 기기에 성별이 없다 (gender.ts).
+ *   그때 저장을 누르면 보내지 않고 창을 닫은 뒤 '내 정보 › 성별'을 먼저 고르라고 알린다 (예전에는 아무 반응 없이 끝났다)
  */
 function StylePick() {
   const saved = useSessionStore((s) => s.pref.styles)
@@ -45,7 +47,8 @@ function StylePick() {
   const same = pick.length === saved.length && pick.every((x) => saved.includes(x))
   const save = async () => {
     const gender = loadGender()
-    if (!gender) return // 로그인한 사용자는 성별이 늘 있다고 본다(가입 때 필수). 성별 없이 보내면 서버가 400으로 거절하므로 보내지 않는다
+    // 성별 없이 보내면 서버가 400으로 거절하므로 보내지 않는다. 창을 닫아야 아래 '내 정보 › 성별' 줄이 보인다
+    if (!gender) { closeAll(); return toast("성별을 먼저 골라 주세요. 아래 '내 정보 › 성별'에서 고를 수 있어요") }
     setSaving(true)
     try {
       await updateProfile({ sex: toServerSex(gender), preferredStyles: pick })
