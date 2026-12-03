@@ -102,16 +102,49 @@ class FriendPostgresIntegrationTest {
         assertThat(service.lookup(a, tag(b))).isEqualTo(first);
         assertThat(db.queryForObject("SELECT updated_at > created_at FROM public.friend_relations WHERE relation_id = ?",
                 Boolean.class, relation)).isTrue();
-        assertThat(send(b, a)).isEqualTo(new FriendService.SendResult(relation, OUTGOING_PENDING));
+        var retry = send(b, a);
+        assertThat(retry.relationStatus()).isEqualTo(OUTGOING_PENDING);
+        assertThat(retry.relationId()).isNotNull().isNotEqualTo(relation);
         assertThat(relationCount(a)).isEqualTo(1);
         assertThat(service.requests(a, true)).singleElement().satisfies(request -> {
-            assertThat(request.relationId()).isEqualTo(relation);
+            assertThat(request.relationId()).isEqualTo(retry.relationId());
             assertThat(request.nickName()).isEqualTo("member-2");
             assertThat(request.requestedAt()).isAfter(OffsetDateTime.parse("2001-01-01T00:00:00Z"));
         });
-        missing(() -> service.resolve(b, relation, true));
-        service.cancel(b, relation);
+        missing(() -> service.resolve(b, retry.relationId(), true));
+        service.cancel(b, retry.relationId());
         assertThat(relationCount(a)).isZero();
+    }
+
+    @Test
+    void sameDirectionRetryCannotBeResolvedOrCancelledWithTheOldId() {
+        long a = member(6);
+        long b = member(7);
+        long oldId = send(a, b).relationId();
+        service.resolve(b, oldId, false);
+
+        var retry = send(a, b);
+        assertThat(retry.relationStatus()).isEqualTo(OUTGOING_PENDING);
+        assertThat(retry.relationId()).isNotNull().isNotEqualTo(oldId);
+        long currentId = retry.relationId();
+        var incoming = service.requests(b, true);
+        var outgoing = service.requests(a, false);
+        assertThat(incoming).singleElement().satisfies(request -> assertThat(request.relationId()).isEqualTo(currentId));
+        assertThat(outgoing).singleElement().satisfies(request -> assertThat(request.relationId()).isEqualTo(currentId));
+
+        missing(() -> service.resolve(b, oldId, true));
+        missing(() -> service.resolve(b, oldId, false));
+        missing(() -> service.cancel(a, oldId));
+        assertThat(service.requests(b, true)).isEqualTo(incoming);
+        assertThat(service.requests(a, false)).isEqualTo(outgoing);
+        assertThat(relationCount(a)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT status FROM public.friend_relations WHERE relation_id = ?",
+                String.class, currentId)).isEqualTo("SEND");
+
+        service.resolve(b, currentId, true);
+        assertThat(service.lookup(a, tag(b)).relationStatus()).isEqualTo(FRIENDS);
+        assertThat(service.requests(b, true)).isEmpty();
+        assertThat(relationCount(a)).isEqualTo(1);
     }
 
     @Test

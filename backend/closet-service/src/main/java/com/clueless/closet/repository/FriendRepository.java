@@ -39,12 +39,13 @@ public class FriendRepository {
 
     public Optional<Long> send(long requesterId, long recipientId) {
         // The unique expression index arbitrates both directions, including concurrent first requests.
-        // Only a rejected row may be reused; a conflicting pending/friend row is locked but not changed.
+        // Reuse only a rejected row, assigning a fresh ID so stale actions cannot target the new request.
         return jdbc.sql("""
                 INSERT INTO public.friend_relations AS r (requester_id, recipient_id, status, created_at, updated_at)
                 VALUES (:requester, :recipient, 'SEND', statement_timestamp(), statement_timestamp())
                 ON CONFLICT ((LEAST(requester_id, recipient_id)), (GREATEST(requester_id, recipient_id)))
-                DO UPDATE SET requester_id = EXCLUDED.requester_id, recipient_id = EXCLUDED.recipient_id,
+                DO UPDATE SET relation_id = DEFAULT,
+                    requester_id = EXCLUDED.requester_id, recipient_id = EXCLUDED.recipient_id,
                     status = 'SEND', created_at = statement_timestamp(), updated_at = statement_timestamp()
                 WHERE r.status = 'REJECT'
                 RETURNING relation_id

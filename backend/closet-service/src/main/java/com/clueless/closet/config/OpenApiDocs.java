@@ -95,7 +95,8 @@ public class OpenApiDocs {
                             plain("404", "상대를 찾을 수 없음"), plain("413", "본문 64 KiB 초과"), plain("503", "DB 오류")));
             doc(api, "/api/friend-requests", PathItem.HttpMethod.POST, "친구 신청 및 재신청", friendTagInput + "\n" + """
                     조회 결과 대신 현재 관계를 확인한다. 대기 중이거나 이미 친구면 409. 자동으로 수락하지 않는다.
-                    거절 후에는 같은 관계 ID로 바로 재신청할 수 있다.""", true)
+                    거절 후에는 바로 재신청할 수 있으며, 재신청에는 새 `relationId`가 발급된다.
+                    이전 `relationId`로 수락·거절·취소하면 404를 반환한다.""", true)
                     .requestBody(json(friendTagExample))
                     .responses(responses(ok("201 신청 완료", """
                                     {"relationId":"5000000001"}"""), ok("409 이미 대기 중이거나 친구", """
