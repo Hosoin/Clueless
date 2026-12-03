@@ -8,18 +8,35 @@
 - 단계: 프로토타입. 로그인(`src/api/auth.ts`)과 옷(`src/api/items.ts`), 날씨(`src/api/weather.ts`)만 백엔드와 연결되어 있고, 나머지 데이터는 `src/data/seed.ts`의 가짜 데이터로 동작합니다. 옷 사진 분석과 확정 저장은 옷 등록 화면(`Upload.tsx`)에, 옷 목록(종류·색 거르기, 정렬)·상세·삭제와 이름·메모 수정·추천 제외 변경은 옷장 화면(`Closet.tsx`)과 옷 크게 보기에 연결했습니다. 정렬은 서버가 정합니다(`sort`, 다섯 가지 모두 연결). `VITE_MOCK_CLOSET=true`면 분석·확정 저장·옷장도 가짜 데이터로 동작합니다.
 - 폴더 구조와 실행 명령어는 @README.md 를, 저장소 전체 구조는 루트 `README.md`를 참고합니다.
 
+## 지식 베이스 (작업 전후 필수)
+
+프론트엔드 작업의 규칙·API 계약·결정·문제 해결 기록은 `docs/knowledge/`에 있습니다. 목차는 `docs/knowledge/INDEX.md`입니다.
+
+**작업 시작 전 (Pre-Task)**
+1. `docs/knowledge/INDEX.md`를 먼저 읽습니다.
+2. 표의 "이럴 때 읽기"에 맞는 플레이북만 골라 읽습니다. 전부 읽지 않습니다.
+3. 그다음 계획을 세웁니다.
+4. API 요청·응답, 에러, 인증을 확인해야 할 때만 백엔드(`backend/docs/FE_API_HANDOFF.md`, 필요하면 해당 Controller·DTO)를 최소 범위로 읽습니다. 백엔드 내부 로직은 플레이북에 옮겨 적지 않습니다.
+
+**작업 완료 후 (Post-Task), 사용자에게 보고하기 전에**
+1. 이번 작업에서 새로 정한 프론트 규칙, API 연동 주의점·계약 변경, 설계 결정, 해결한 문제를 해당 플레이북에 적습니다 (규칙 → 주제별 플레이북, 계약 → `API_CONTRACTS.md`, 결정 → `DECISIONS.md`, 버그 → `TROUBLESHOOTING.md`).
+2. 플레이북을 더하거나 역할이 바뀌었으면 `INDEX.md`의 표와 마지막 갱신 날짜를 고칩니다.
+3. 바꿀 것이 없으면 보고에 "Frontend Knowledge 변경 사항 없음"이라고 씁니다.
+4. 확실하지 않은 내용은 지어내지 않고 `[확인 필요]`를 붙입니다.
+
 ## 브랜치와 작업 흐름
 
 | 브랜치 | 역할 |
 | --- | --- |
 | `FE/feat/*`, `FE/fix/*` 등 | 작업 브랜치. 이름 앞에 `FE/`를 붙입니다. `frontend-dev`에서 따서 작업하고 `frontend-dev`로 PR을 올립니다 |
-| `frontend-dev` | 개발 통합 브랜치. 작업 브랜치 PR을 팀장이 승인해 머지합니다 |
-| `frontend` | 스테이징 브랜치. 개발 서버에 배포되며 여기서 테스트합니다 |
-| `main` | 스테이징에서 테스트가 통과한 변경만 PR로 반영합니다 |
+| `frontend-dev` | 개발 통합이자 배포 기준. 작업 브랜치 PR을 팀장이 승인해 머지하고, VM 개발 서버가 이 브랜치로 배포됩니다 |
+| `frontend` | 당분간 쓰지 않습니다 (`frontend-dev → frontend` 반영 보류) |
+| `main` | 운영 (전체 팀 공용) |
 
-흐름: `frontend-dev`에서 작업 브랜치 생성 → 작업 → `frontend-dev`로 PR(팀장 승인) → PR이 쌓이면 `frontend`로 PR → 개발 서버에서 테스트 → `main`으로 PR
+흐름: `frontend-dev`에서 작업 브랜치 생성 → 작업 → `frontend-dev`로 PR(팀장 승인) → VM에 `frontend-dev` 배포 → 개발 서버에서 테스트
 
 - `frontend-dev`, `frontend`, `main`에는 직접 커밋하지 않고 항상 PR로 반영합니다.
+- 작업 브랜치는 `git switch -c FE/<type>/<설명> --no-track origin/frontend-dev`로 땁니다. `--no-track` 없이 따면 추적 대상이 `frontend-dev`가 되어 PR 없이 `frontend-dev`로 올라갈 수 있습니다 (`docs/knowledge/playbooks/GIT_AND_DEPLOY.md`).
 - 브랜치 이름, 커밋, PR, 머지 방식은 @GIT_CONVENTION.md 를 따릅니다.
 - PR 제목은 맨 앞에 `[FE]`를 붙입니다. (예: `[FE] feat(upload): 후보 아래에 직접 선택 추가`)
 - 푸시, PR 생성, 머지는 사용자가 요청했을 때만 합니다.

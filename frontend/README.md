@@ -117,6 +117,7 @@ frontend/
 │  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 탭 무늬 이미지
 ├─ public/                빌드에 그대로 복사되는 파일 (avatar.js, 아이콘, 아바타 원본 이미지, 홈 화면 설치용 manifest.webmanifest·icons/)
 ├─ docs/                  LIBRARIES.md(사용 라이브러리), API_CONVENTION.md(백엔드 통신 규칙 초안), STATE_MANAGEMENT.md(상태관리 구조와 단계)
+│  └─ knowledge/          작업 전에 읽는 지식 베이스: INDEX.md(목차·읽을 때) + playbooks/(규칙·API 계약·결정·문제 해결)
 ├─ nginx/                 Docker 이미지의 nginx 설정 템플릿 (정적 파일 서빙, /api 전달)
 ├─ Dockerfile             웹 배포용 이미지 (아래 Docker로 띄우기)
 ├─ CLAUDE.md              작업 규칙, 용어 사전, 재사용 목록
@@ -221,7 +222,7 @@ stores/의 저장소 (useViewStore, useHomeStore …) ──고른 값만──�
 
 - **VM 접속 키 파일**과 **VM 사용자 이름**: 팀장에게 받습니다. 키 파일은 이 저장소 폴더 안에 두지 마세요. (저장소가 공개라서 실수로 올라가면 누구나 VM에 들어올 수 있습니다)
 - **터미널**: Windows는 시작 메뉴에서 `PowerShell`을 엽니다. Mac은 `터미널` 앱을 엽니다.
-- 배포하는 코드는 GitHub의 **`frontend` 브랜치**입니다. 새 기능이 `frontend` 브랜치에 머지된 뒤에 배포해야 화면에 반영됩니다.
+- 배포하는 코드는 GitHub의 **`frontend-dev` 브랜치**입니다. 새 기능이 `frontend-dev` 브랜치에 머지된 뒤에 배포해야 화면에 반영됩니다.
 
 ### ① VM에 접속하기
 
@@ -241,7 +242,7 @@ ssh -i <키 파일 경로> <사용자 이름>@20.41.112.42
 **처음 배포하는 경우** (VM에 `~/clueless-frontend/Clueless` 폴더가 없을 때만):
 
 ```bash
-git clone -b frontend https://github.com/Hosoin/Clueless.git ~/clueless-frontend/Clueless
+git clone -b frontend-dev https://github.com/Hosoin/Clueless.git ~/clueless-frontend/Clueless
 ```
 
 **두 번째부터** (폴더가 이미 있을 때):
@@ -252,6 +253,7 @@ git branch
 git pull
 ```
 
+- `git branch`에서 `* frontend-dev`가 보여야 합니다. 예전처럼 `* frontend`가 보이면 `git switch frontend-dev`를 한 번 치고 `git pull`합니다.
 - `git pull`이 끝나고 `Already up to date.`가 나오면 이미 최신입니다. 새 변경이 있으면 바뀐 파일 목록이 나옵니다.
 - 이 폴더는 **배포 전용**입니다. 여기서 파일을 고치지 마세요. 고치면 다음 `git pull`이 실패합니다.
 - 다른 팀(백엔드·ML)도 같은 VM을 쓰므로, 프론트 배포는 꼭 이 폴더(~/clueless-frontend/Clueless)에서 합니다. 다른 팀의 폴더에서는 명령을 치지 않습니다.
@@ -424,12 +426,12 @@ docker run --rm -p 5173:80 -e API_UPSTREAM=http://host.docker.internal:8081 -e R
 
 **프론트 배포 순서**
 
-명령과 확인 방법은 위의 [배포하기 (VM에 올리기, 따라 하기)](#배포하기-vm에-올리기-따라-하기)에 있습니다. 요약하면 VM의 배포 전용 폴더(`~/clueless-frontend/Clueless`, 저장소 루트)에서 `frontend` 브랜치를 `git pull` → `docker build --build-arg VITE_CLOSET_LOGIN_URL=...` → `docker run --network clueless-closet-dev_default -p 80:80` 순서입니다.
+명령과 확인 방법은 위의 [배포하기 (VM에 올리기, 따라 하기)](#배포하기-vm에-올리기-따라-하기)에 있습니다. 요약하면 VM의 배포 전용 폴더(`~/clueless-frontend/Clueless`, 저장소 루트)에서 `frontend-dev` 브랜치를 `git pull` → `docker build --build-arg VITE_CLOSET_LOGIN_URL=...` → `docker run --network clueless-closet-dev_default -p 80:80` 순서입니다.
 
 - VM에는 Docker가 설치되어 있고 접속 계정이 `docker` 그룹에 들어 있어야 합니다. VM은 x86_64, 메모리 15GB라 VM 안에서 빌드해도 충분합니다.
 - 백엔드 네트워크는 BE가 백엔드를 띄울 때 만들어집니다. 프론트가 직접 만들지 않습니다. BE가 compose를 내렸다 올려 네트워크가 새로 생기면 프론트도 ⑤를 다시 합니다.
-- 다른 팀도 같은 VM과 계정을 쓰므로 프론트는 `~/clueless-frontend/Clueless`에서만 배포합니다. 이 폴더에서 누가 다른 브랜치로 `git switch`를 하면 배포되는 프론트 소스가 바뀌므로, `frontend` 브랜치에 그대로 둡니다.
-- VM에는 **`frontend` 브랜치**(스테이징)를 배포합니다. `frontend-dev`에 머지된 변경은 `frontend-dev → frontend` PR이 머지된 뒤에 VM에 반영됩니다.
+- 다른 팀도 같은 VM과 계정을 쓰므로 프론트는 `~/clueless-frontend/Clueless`에서만 배포합니다. 이 폴더에서 누가 다른 브랜치로 `git switch`를 하면 배포되는 프론트 소스가 바뀌므로, `frontend-dev` 브랜치에 그대로 둡니다.
+- VM에는 **`frontend-dev` 브랜치**를 배포합니다 (2026-12-04부터). `frontend-dev`에 머지된 변경은 다음 배포 때 VM에 반영됩니다. `frontend` 브랜치는 당분간 쓰지 않습니다.
 - 빌드를 여러 번 하면 이전 이미지가 쌓입니다. 가끔 `docker image prune -f`로 정리합니다.
 - Azure NSG 인바운드에서 **80(TCP)만** 허용합니다. 8081(백엔드), 8000(ML), 5432(DB)는 외부에 열지 않습니다.
 - VM에서는 80 포트로 엽니다. 위의 "포트를 5173으로 여는 이유"는 내 PC에서 띄울 때의 이야기입니다.

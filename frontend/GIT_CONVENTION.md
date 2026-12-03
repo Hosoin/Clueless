@@ -6,19 +6,19 @@
 
 ```
 main          ← 운영 (전체 팀 공용)
-  ↑ PR (Create a merge commit)
-frontend      ← 스테이징 (개발 서버 자동 배포)
-  ↑ PR (Create a merge commit)
-frontend-dev  ← 개발 통합 (작업 브랜치의 PR이 쌓이는 곳, 팀장이 승인)
+frontend      ← 당분간 쓰지 않음 (frontend-dev → frontend 반영 보류)
+frontend-dev  ← 개발 통합 + 배포 기준 (작업 브랜치의 PR이 쌓이고, VM 개발 서버가 이 브랜치로 배포됨)
   ↑ PR (Squash and merge)
 FE/feat/*, FE/fix/*, FE/docs/* ...   ← 작업 브랜치
 ```
 
+> 2026-12-04부터 `frontend-dev`가 실질적인 배포 브랜치입니다. VM 개발 서버는 `frontend-dev`를 받아 배포하고, `frontend-dev → frontend` PR은 당분간 올리지 않습니다. `frontend`·`main`으로 다시 올리는 흐름은 정해지면 이 문서를 고칩니다.
+
 | 브랜치 | 역할 | 직접 커밋 |
 | --- | --- | --- |
-| `main` | 운영. 스테이징에서 테스트가 끝난 변경만 반영합니다 | 금지 |
-| `frontend` | 스테이징. 개발 서버에 배포되고 여기서 테스트합니다. `frontend-dev`에 PR이 어느 정도 쌓이면 `frontend-dev → frontend` PR로 올립니다 | 금지 |
-| `frontend-dev` | 개발 통합. 작업 브랜치의 PR을 팀장이 승인해 머지하는 곳입니다 | 금지 |
+| `main` | 운영 (전체 팀 공용). 프론트 변경을 올리는 시점은 정해지면 적습니다 | 금지 |
+| `frontend` | 예전 스테이징 브랜치. 지금은 배포에 쓰지 않고 `frontend-dev → frontend` 반영도 보류합니다 | 금지 |
+| `frontend-dev` | 개발 통합이자 배포 기준. 작업 브랜치의 PR을 팀장이 승인해 머지하고, VM 개발 서버가 이 브랜치로 배포됩니다. 머지한 것은 곧 배포된다고 보고 올립니다 | 금지 |
 | 작업 브랜치 | 기능 하나 또는 수정 하나를 작업하는 브랜치. `frontend-dev`에서 따서 작업합니다 | 가능 |
 
 ### 작업 브랜치 이름
@@ -35,16 +35,16 @@ FE/feat/*, FE/fix/*, FE/docs/* ...   ← 작업 브랜치
 ## 2. 작업 순서
 
 ```bash
-git switch frontend-dev
-git pull
-git switch -c FE/feat/my-work
+git fetch origin
+git switch -c FE/feat/my-work --no-track origin/frontend-dev
 
 # 작업하고 커밋
 git push -u origin FE/feat/my-work
 # GitHub에서 base를 frontend-dev로 해서 PR 생성
 ```
 
-- 작업 중 `frontend-dev`가 앞서 나가면 `git merge frontend-dev`로 최신 상태를 반영한 뒤 PR을 올립니다.
+- `--no-track`을 꼭 붙입니다. 빼면 작업 브랜치의 추적 대상이 `frontend-dev`가 되어, 편집기의 동기화 버튼 등으로 PR 없이 `frontend-dev`(곧 배포)에 올라갈 수 있습니다. 처음 푸시할 때 `-u`로 같은 이름의 원격 브랜치를 추적하게 합니다.
+- 작업 중 `frontend-dev`가 앞서 나가면 `git fetch origin` 뒤 `git merge origin/frontend-dev`로 최신 상태를 반영한 뒤 PR을 올립니다.
 - 머지가 끝난 작업 브랜치는 삭제합니다.
 
 ## 3. 커밋 규칙
@@ -160,10 +160,9 @@ refactor(closet): 필터 로직을 훅으로 분리
 ## 6. 배포와 테스트
 
 - 작업 브랜치 PR은 `frontend-dev`로 올리고, 팀장이 확인해 승인하면 머지합니다.
-- `frontend-dev`에 PR이 어느 정도 쌓이면 `frontend-dev → frontend` PR을 올립니다.
-- `frontend`에 머지되면 개발 서버에 배포됩니다.
-- 개발 서버에서 충분히 테스트한 뒤 `frontend → main` PR을 올립니다.
-- 올리는 순간까지 머지된 변경이 모두 함께 올라갑니다.
+- VM 개발 서버는 `frontend-dev`를 받아 배포합니다 (절차: `README.md`의 "배포하기"). 배포하는 순간까지 `frontend-dev`에 머지된 변경이 모두 함께 올라갑니다.
+- 그래서 BE가 아직 배포하지 않은 API를 부르는 PR은 BE 머지·배포와 순서를 맞춰 머지합니다 (같이 머지해야 하는 PR은 본문에 적습니다).
+- 개발 서버에서 테스트합니다. `frontend`·`main`으로 올리는 흐름은 당분간 쓰지 않습니다.
 - 문제가 있는 기능은 해당 squash 커밋을 revert하는 PR로 되돌립니다.
 
 ### 긴급 수정(hotfix)
