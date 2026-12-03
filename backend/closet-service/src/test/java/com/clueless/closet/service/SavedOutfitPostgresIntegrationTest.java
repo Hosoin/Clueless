@@ -84,6 +84,9 @@ class SavedOutfitPostgresIntegrationTest {
     @MockitoBean
     private MockupCatalog mockups;
 
+    @Autowired
+    private com.clueless.closet.repository.CalendarRepository calendarRows;
+
     private MockMvc mvc;
     private long owner;
     private MockHttpSession member;
@@ -202,6 +205,14 @@ class SavedOutfitPostgresIntegrationTest {
         // 목록에 없는 기본 옷·같은 기본 옷 두 번은 거절, 아무것도 안 바뀜
         write(jsonRequest(put(date), "{\"closetItemIds\":[\"mock:bottom/skirt_black\"]}"), token).andExpect(status().isNotFound());
         write(jsonRequest(put(date), "{\"closetItemIds\":[\"%s\",\"%s\"]}".formatted(mock, mock)), token).andExpect(status().isBadRequest());
+        // 없는 기본 옷을 두 번: 중복(400)이 없는 옷(404)보다 먼저 (캘린더·저장 코디 같음)
+        String twice = "{\"closetItemIds\":[\"mock:bottom/skirt_black\",\"mock:bottom/skirt_black\"]}";
+        write(jsonRequest(put(date), twice), token).andExpect(status().isBadRequest());
+        write(jsonRequest(put(SAVED + "/" + savedId), twice), token).andExpect(status().isBadRequest());
+        write(jsonRequest(put(SAVED + "/" + savedId), "{\"closetItemIds\":[\"mock:bottom/skirt_black\"]}"), token).andExpect(status().isNotFound());
+        // 날짜 상세는 내 옷과 기본 옷을 한 번의 조회로 읽는다 (모든 행에 같은 구성)
+        assertThat(calendarRows.findDate(owner, LocalDate.parse(LEAP_DAY))).isNotEmpty()
+                .allSatisfy(row -> assertThat(row.mockups()).containsExactly(mock));
         assertThat(db.queryForObject("SELECT mockups::text FROM public.outfit_calendar WHERE user_id = ? AND outfit_date = ? AND disp_yn = 'Y'",
                 String.class, owner, LocalDate.parse(LEAP_DAY))).isEqualTo("[\"" + mock + "\"]");
     }

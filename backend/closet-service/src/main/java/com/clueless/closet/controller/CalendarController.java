@@ -107,7 +107,7 @@ public class CalendarController {
                     .map(row -> new CalendarItem(row.id().toString(), row.name(), row.category(),
                             previewUrl(row.hasPreview() ? row.id() : null), null))
                     .toList());
-            for (String id : calendar.findDateMockups(principal.userId(), date)) {
+            for (String id : rows.get(0).mockups()) {
                 var mock = mockups.describe(id);
                 items.add(new CalendarItem(id, mock.name(), mock.category(), mock.previewUrl(), true));
             }
@@ -153,11 +153,13 @@ public class CalendarController {
                         if (!mocks.add(item.stringValue())) {
                             return result(HttpStatus.BAD_REQUEST).build();
                         }
-                        if (!mockups.exists(item.stringValue())) {
-                            return result(HttpStatus.NOT_FOUND).build();
-                        }
                     } else if (!ids.add(positiveId(item))) {
                         return result(HttpStatus.BAD_REQUEST).build();
+                    }
+                }
+                for (String mock : mocks) { // 형식·중복 검사(400)를 다 끝낸 뒤에 있는 옷인지 본다(404)
+                    if (!mockups.exists(mock)) {
+                        return result(HttpStatus.NOT_FOUND).build();
                     }
                 }
                 writes.replaceFromItems(principal.userId(), date, ids.toArray(Long[]::new), mocks.toArray(String[]::new));

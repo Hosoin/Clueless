@@ -131,15 +131,17 @@ public class SavedOutfitController {
                     if (!mocks.add(item.stringValue())) {
                         return result(HttpStatus.BAD_REQUEST).build();
                     }
-                    if (!mockups.exists(item.stringValue())) {
-                        return result(HttpStatus.NOT_FOUND).build();
-                    }
                     continue;
                 }
                 long itemId = item.isIntegralNumber() && item.canConvertToLong() ? item.longValue()
                         : positiveId(item.isString() ? item.stringValue() : "");
                 if (itemId <= 0 || !ids.add(itemId)) {
                     return result(HttpStatus.BAD_REQUEST).build();
+                }
+            }
+            for (String mock : mocks) { // 형식·중복 검사(400)를 다 끝낸 뒤에 있는 옷인지 본다(404)
+                if (!mockups.exists(mock)) {
+                    return result(HttpStatus.NOT_FOUND).build();
                 }
             }
             writes.replace(principal.userId(), id, ids.toArray(Long[]::new), mocks.toArray(String[]::new));

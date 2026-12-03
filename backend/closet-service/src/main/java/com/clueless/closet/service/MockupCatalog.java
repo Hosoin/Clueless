@@ -22,7 +22,9 @@ public class MockupCatalog {
     private static final Map<String, String> CATEGORY = Map.of("top", "상의", "bottom", "하의", "outer", "아우터", "dress", "원피스", "layer", "덧입기");
     private final ClosetPreviewBlobClient blobs;
     private final JsonMapper json;
+    static final long RETRY_NANOS = java.time.Duration.ofSeconds(30).toNanos();
     private volatile Map<String, Mockup> byId = Map.of();
+    volatile long retryAt = System.nanoTime(); // 목록 읽기에 실패하면 이 시각까지 화면 조회는 다시 읽지 않는다 (장애 때 목업 수만큼 반복 호출 방지)
 
     public MockupCatalog(ClosetPreviewBlobClient blobs, JsonMapper json) {
         this.blobs = blobs;
@@ -38,7 +40,7 @@ public class MockupCatalog {
         if (!isMockId(id)) {
             return false;
         }
-        if (load().isEmpty()) {
+        if (load(true).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         }
         return byId.containsKey(id);
@@ -46,7 +48,7 @@ public class MockupCatalog {
 
     /** 화면용: 목록을 못 읽어도 id로 종류·사진 경로를 만들어 보여 준다 (이름만 비움). */
     public Mockup describe(String id) {
-        var found = isMockId(id) ? load().get(id) : null;
+        var found = isMockId(id) ? load(false).get(id) : null;
         if (found != null) {
             return found;
         }
@@ -56,8 +58,9 @@ public class MockupCatalog {
                 path == null ? null : CATEGORY.get(m.group(2)));
     }
 
-    private Map<String, Mockup> load() {
-        if (!byId.isEmpty()) {
+    /** force: 쓰기 확인은 쉬는 시간과 상관없이 지금 읽어 본다 (복구되면 바로 저장되게). */
+    private Map<String, Mockup> load(boolean force) {
+        if (!byId.isEmpty() || !force && System.nanoTime() - retryAt < 0) {
             return byId;
         }
         try {
@@ -75,7 +78,10 @@ public class MockupCatalog {
                 byId = Map.copyOf(loaded);
             }
         } catch (RuntimeException ignored) {
-            // 다음에 다시 읽는다
+            // 쉬었다가 다시 읽는다
+        }
+        if (byId.isEmpty()) {
+            retryAt = System.nanoTime() + RETRY_NANOS;
         }
         return byId;
     }

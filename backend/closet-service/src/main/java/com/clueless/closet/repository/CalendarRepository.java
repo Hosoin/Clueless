@@ -44,23 +44,17 @@ public class CalendarRepository {
 
     public List<ItemRow> findDate(long userId, LocalDate date) {
         return jdbc.sql("""
-                SELECT item.id, item.name, item.category, (%s) AS has_preview
+                SELECT item.id, item.name, item.category, (%s) AS has_preview, %s AS mockups
                 FROM public.outfit_calendar cal
                 LEFT JOIN public.outfit_calendar_items link ON link.calendar_id = cal.id
                 LEFT JOIN public.closet_items item ON item.id = link.closet_item_id AND item.user_id = cal.user_id
                 WHERE cal.user_id = ? AND cal.disp_yn = 'Y' AND cal.outfit_date = ?
                 ORDER BY CASE WHEN item.category IN ('상의', '하의') THEN 0 ELSE 1 END, item.id
-                """.formatted(PREVIEW_ELIGIBLE))
+                """.formatted(PREVIEW_ELIGIBLE, MOCKUPS))
                 .params(userId, date)
                 .query((rs, row) -> new ItemRow(rs.getObject("id", Long.class), rs.getString("name"),
-                        rs.getString("category"), rs.getBoolean("has_preview")))
+                        rs.getString("category"), rs.getBoolean("has_preview"), mockups(rs)))
                 .list();
-    }
-
-    /** 그날 코디의 기본 옷(목업) id. */
-    public List<String> findDateMockups(long userId, LocalDate date) {
-        return jdbc.sql("SELECT " + MOCKUPS + " AS mockups FROM public.outfit_calendar cal WHERE cal.user_id = ? AND cal.outfit_date = ? AND cal.disp_yn = 'Y'")
-                .params(userId, date).query((rs, row) -> mockups(rs)).optional().orElse(List.of());
     }
 
     public List<String> savedMockups(long savedOutfitId) {
@@ -140,5 +134,6 @@ public class CalendarRepository {
     public record DayRow(LocalDate date, Long previewId, List<String> mockups) { }
 
     // A left join preserves an active date even if there are no items owned by the caller.
-    public record ItemRow(Long id, String name, String category, boolean hasPreview) { }
+    /** mockups: 그날 코디의 기본 옷 id. 내 옷과 같은 조회에서 읽어 모든 행에 같은 값 (따로 읽으면 그 사이 교체된 구성이 섞인다). */
+    public record ItemRow(Long id, String name, String category, boolean hasPreview, List<String> mockups) { }
 }
