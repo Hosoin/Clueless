@@ -32,6 +32,7 @@ class Item(TypedDict, total=False):
     subcategory: str  # 셔츠, 니트, 티셔츠, 민소매 … (ml/categories.py 이름)
     sleeve: str  # 민소매 | 반팔 | 7부 | 긴팔
     tags: list[str]
+    mockup: bool  # 기본 목업 옷 (ml/mockups.py). 사용자 옷이 아님
 
 
 class Outfit(TypedDict):
@@ -128,6 +129,8 @@ def candidate_outfits(items: list[Item], include_id: str | None = None, allow_la
     for name, combo, roles, extra in raw:
         if include_id and include_id not in {it["id"] for it in combo}:
             continue
-        reasons = ["등록한 옷만으로 구성했어요."] + (["고른 옷을 포함했어요."] if include_id else []) + extra
+        mocks = list(dict.fromkeys(it["category"] for it in combo if it.get("mockup")))
+        base = f"옷장에 없는 칸({'·'.join(mocks)})은 기본 옷으로 채웠어요." if mocks else "등록한 옷만으로 구성했어요."
+        reasons = [base] + (["고른 옷을 포함했어요."] if include_id else []) + extra
         outfits.append({"items": list(combo), "template": name, "roles": roles, "reasons": reasons})
     return outfits

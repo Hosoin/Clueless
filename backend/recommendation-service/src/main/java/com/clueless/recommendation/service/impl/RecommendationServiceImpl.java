@@ -54,25 +54,28 @@ public class RecommendationServiceImpl implements RecommendationService {
             throw new ResponseStatusException(SERVICE_UNAVAILABLE, "INVALID_CLOSET_DATA");
         }
         var preferences = style == null ? store.preferredStyles(userId) : List.<String>of();
-        var match = mapper.match(ml.recommend(mapper.request(candidates, style, preferences, forecast.get())), candidates);
-        if (match == null) {
+        var response = ml.recommend(mapper.request(candidates, style, preferences, forecast.get(), store.sex(userId)));
+        if (mapper.match(response, candidates) == null) { // 응답 검사 + 코디 없음은 잠그기 전에 (한도 안 씀)
             throw new ResponseStatusException(UNPROCESSABLE_CONTENT, "NO_COMBINATION");
         }
 
         // No user or item locks while the forecast/ML requests are in flight.
         return write.execute(status -> {
             lockUser(userId);
-            var current = store.lockEligibleItems(userId, match.ids()).stream()
-                    .collect(Collectors.toMap(ClosetItem::id, item -> item));
+            // 잠근 뒤 날짜를 한 번 정하고 그 날짜로 한도·오늘 본 코디·저장 (동시 요청이 같은 코디를 고르거나 자정을 넘겨 섞이지 않게)
             var day = store.today();
             int usage = store.usage(userId, day);
             checkLimit(usage);
+            var match = mapper.match(response, candidates, store.todaysOutfits(userId, day));
+            var current = store.lockEligibleItems(userId, match.ids()).stream()
+                    .collect(Collectors.toMap(ClosetItem::id, item -> item));
             if (!current.keySet().containsAll(match.ids())) {
                 throw new ResponseStatusException(CONFLICT, "CLOSET_CHANGED");
             }
             var requestId = UUID.randomUUID();
-            store.save(userId, day, requestId, style, match.ids());
-            return new Result(requestId, match.ids().stream().map(current::get).map(mapper::display).toList(),
+            store.save(userId, day, requestId, style, match.ids(), match.mocks().keySet());
+            return new Result(requestId, match.order().stream()
+                    .map(id -> match.mocks().containsKey(id) ? match.mocks().get(id) : mapper.display(current.get(Long.parseLong(id)))).toList(),
                     match.reasons(), DAILY_LIMIT - usage - 1, match.template(), match.roles(), match.modelVersion());
         });
     }

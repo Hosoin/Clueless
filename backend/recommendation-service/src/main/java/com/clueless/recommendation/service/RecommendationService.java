@@ -15,6 +15,7 @@ public interface RecommendationService {
     record Result(UUID requestId, List<Item> items, List<String> reasons, int remaining, String template,
             Map<String, String> roles, String modelVersion) { }
 
+    /** mock: 기본 옷(목업)이면 true. id가 "mock:…"이고 옷장 상세가 없다 (preview_url은 /api/closet/mockup). */
     record Item(String id, String name, String category, String sub_category, String color, String color_hex,
-            String preview_url) { }
+            String preview_url, boolean mock) { }
 }
