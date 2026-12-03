@@ -30,7 +30,15 @@ class SwaggerDocsTests {
         }
         docs.path("paths").properties().forEach(p -> p.getValue().properties().forEach(op ->
                 assertThat(op.getValue().path("summary").isString()).as(op.getKey() + " " + p.getKey()).isTrue()));
-        assertThat(docs.path("paths").has("/api/internal/session/verify")).isFalse();
+        var paths = docs.path("paths");
+        for (String[] route : new String[][] {{"/api/friends/lookup", "post"}, {"/api/friend-requests", "post"},
+                {"/api/friend-requests/{relationId}", "patch"}, {"/api/friend-requests/{relationId}", "delete"},
+                {"/api/friends/{friendId}", "delete"}}) {
+            assertThat(paths.path(route[0]).path(route[1]).path("security").get(0).has("csrf")).isTrue();
+        }
+        assertThat(paths.path("/api/friend-requests").path("get").path("parameters").get(0).path("required").asBoolean()).isTrue();
+        assertThat(paths.path("/api/friends").has("get")).isTrue();
+        assertThat(paths.has("/api/internal/session/verify")).isFalse();
         assertThat(client.get().uri("/swagger/closet/swagger-ui/index.html").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(200);
     }
 }

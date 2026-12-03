@@ -134,9 +134,9 @@ class ClosetOidcBindingTests {
         when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
         when(users.findOrCreate("google", SECOND_SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(SECOND_USER_ID, false));
         when(users.findProfileById(USER_ID)).thenReturn(Optional.of(
-                new UserProfile(USER_ID, "Stored Name", "포근한여우1234", "stored@example.invalid", List.of("클래식"))));
+                new UserProfile(USER_ID, "Stored Name", "포근한여우1234", "stored@example.invalid", List.of("클래식"), "C0DE1234")));
         when(users.findProfileById(SECOND_USER_ID)).thenReturn(Optional.of(
-                new UserProfile(SECOND_USER_ID, null, null, null, List.of())));
+                new UserProfile(SECOND_USER_ID, null, null, null, List.of(), null)));
         var first = login("valid");
         var second = login("second-user");
 
@@ -146,15 +146,15 @@ class ClosetOidcBindingTests {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(content().json("""
                         {"id":"5000000000","userName":"Stored Name","nickName":"포근한여우1234","email":"stored@example.invalid",
-                         "preferredStyles":["클래식"]}
+                         "preferredStyles":["클래식"],"friendTag":"C0DE1234"}
                         """, JsonCompareMode.STRICT))
                 .andExpect(result -> assertThat(JsonMapper.shared().readTree(result.getResponse().getContentAsByteArray())
-                        .propertyNames()).containsExactly("id", "userName", "nickName", "email", "preferredStyles"));
+                        .propertyNames()).containsExactly("id", "userName", "nickName", "email", "preferredStyles", "friendTag"));
         mvc.perform(get(ME).session(second).param("userId", Long.toString(USER_ID)))
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
                         {"id":"9007199254740993","userName":null,"nickName":null,"email":null,
-                         "preferredStyles":[]}
+                         "preferredStyles":[],"friendTag":null}
                         """, JsonCompareMode.STRICT));
         verify(users).findProfileById(USER_ID);
         verify(users).findProfileById(SECOND_USER_ID);
@@ -179,7 +179,7 @@ class ClosetOidcBindingTests {
     @Test
     void onlyPostWithTheSameSessionsCsrfTokenLogsOut() throws Exception {
         when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
-        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of())));
+        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of(), null)));
         var session = login("valid");
         var otherSession = login("valid");
         String token = readCsrfToken(session);
@@ -206,8 +206,8 @@ class ClosetOidcBindingTests {
     @Test
     void profilePatchUsesOnlyTheSessionIdAndAllowsPartialAndRepeatedEdits() throws Exception {
         when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
-        var original = new UserProfile(USER_ID, NAME, "임시닉", EMAIL, List.of("페미닌"));
-        var cleared = new UserProfile(USER_ID, NAME, "새별", EMAIL, List.of());
+        var original = new UserProfile(USER_ID, NAME, "임시닉", EMAIL, List.of("페미닌"), null);
+        var cleared = new UserProfile(USER_ID, NAME, "새별", EMAIL, List.of(), null);
         when(users.findProfileById(USER_ID)).thenReturn(Optional.of(original)).thenReturn(Optional.of(cleared));
         var styles = List.of("스포티", "미니멀", "캐주얼");
         when(users.updateProfile(USER_ID, "새별", styles, "MALE")).thenReturn(true);
@@ -231,7 +231,7 @@ class ClosetOidcBindingTests {
         mvc.perform(get(ME).session(login("valid")))
                 .andExpect(status().isOk()).andExpect(content().json("""
                         {"id":"5000000000","userName":"Synthetic Name","nickName":"새별","email":"claim@example.invalid",
-                         "preferredStyles":[]}
+                         "preferredStyles":[],"friendTag":null}
                         """, JsonCompareMode.STRICT));
         verify(users).updateProfile(USER_ID, "새별", styles, "MALE");
         verify(users).updateProfile(USER_ID, null, null, "FEMALE");
@@ -246,7 +246,7 @@ class ClosetOidcBindingTests {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")));
         verifyNoInteractions(users);
         when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
-        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of())));
+        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of(), null)));
         var session = login("valid");
         String otherToken = readCsrfToken(login("valid"));
         mvc.perform(patch(ME).session(session).contentType(MediaType.APPLICATION_JSON).content(PREFERENCES))
@@ -270,7 +270,7 @@ class ClosetOidcBindingTests {
     })
     void profilePatchRejectsMissingOrNullSexWithoutWritingAnyField(String patchBody) throws Exception {
         when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
-        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of())));
+        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of(), null)));
         var session = login("valid");
         String token = readCsrfToken(session);
 
@@ -285,7 +285,7 @@ class ClosetOidcBindingTests {
     @Test
     void profilePatchRejectsInvalidJsonWithoutWritingAndCountsUtf16UnitsAfterTrimming() throws Exception {
         when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
-        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of())));
+        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of(), null)));
         var session = login("valid");
         String token = readCsrfToken(session);
         for (String invalid : List.of("", "null", "[]", "{", OTHER_PREFERENCES + "{}",
@@ -329,7 +329,7 @@ class ClosetOidcBindingTests {
     void profilePatchHandlesAStaleSessionAndDatabaseFailureWithoutExposingDetails() throws Exception {
         when(users.findOrCreate("google", SUBJECT, NAME, EMAIL)).thenReturn(new LoginUser(USER_ID, false));
         var session = login("valid");
-        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of())));
+        when(users.findProfileById(USER_ID)).thenReturn(Optional.of(new UserProfile(USER_ID, null, null, null, List.of(), null)));
         String token = readCsrfToken(session);
         mvc.perform(patch(ME).session(session).header(CSRF_HEADER, token)
                         .contentType(MediaType.APPLICATION_JSON).content(OTHER_PREFERENCES))
