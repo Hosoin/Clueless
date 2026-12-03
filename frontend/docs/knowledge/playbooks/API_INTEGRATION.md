@@ -50,7 +50,7 @@
 | --- | --- | --- |
 | `npm run dev` (`vite.config.ts`) | `RECOMMENDATION_PROXY_TARGET` (기본 `localhost:8082`) | `API_PROXY_TARGET` (기본 `localhost:8081`) |
 | Docker nginx (`nginx/default.conf.template`) | `RECOMMENDATION_UPSTREAM` | `API_UPSTREAM` |
-| Capacitor 앱 | `VITE_CLOSET_API_URL` 전체 주소 [확인 필요: 앱에서 쿠키·CORS 동작 미검증] | 같음 |
+| Capacitor 앱 | `VITE_CLOSET_API_URL` 전체 주소 (세션 쿠키·CORS 포함 앱에서 동작 확인, 2026-12-04) | 같음 |
 
 - 프록시는 `/api/outfits`를 `/api`보다 **먼저** 적어야 합니다 (먼저 맞는 규칙이 이김).
 - `VITE_`로 시작하는 값은 빌드 결과에 그대로 들어가 누구나 봅니다. 키·비밀번호·토큰을 넣지 않습니다. 카카오 **JavaScript** 키는 등록한 사이트에서만 동작해서 예외입니다.

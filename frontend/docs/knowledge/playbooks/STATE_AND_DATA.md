@@ -53,7 +53,7 @@
 | 키 | 쓰는 곳 | 로그아웃 때 |
 | --- | --- | --- |
 | `clueless.theme` | `theme.ts` (다크 모드, 기기 설정) | 남김 |
-| `clueless.gender` | `gender.ts` (서버 `/me`가 성별을 돌려주지 않아 기기에 둠. `PATCH /api/auth/me`에 보낼 `sex`도 이 값) | 남김 (`clearMe`가 지우지 않음. 다른 계정이 같은 기기를 쓰면 성별이 이어짐 [확인 필요: 의도인지]) |
+| `clueless.gender` | `gender.ts` (서버 `/me`가 성별을 돌려주지 않아 기기에 둠. `PATCH /api/auth/me`에 보낼 `sex`도 이 값) | 남김 (`clearMe`가 지우지 않음. 한 기기에서 다른 계정으로 들어가는 경우는 없다고 보고 그대로 둠, 2026-12-04) |
 | `clueless.grid`, `clueless.lastRegion`, `clueless.locAllowed`, `clueless.locAnswered` | `locate.tsx` (위치 창에 답했는지, 허용했는지, 마지막 지역·날씨와 시각, 격자) | `resetLocate`가 모두 지움 |
 | `clueless.avatarGender`, `clueless.place`, `clueless.locAsked` | 옛 이름. 앱이 켜질 때 옮기거나 지움 (`gender.ts`, `locate.tsx`) | - |
 | `clueless.todayRecs`, `clueless.recOwner` | `todayRecs.ts` | 다른 계정이 오면 지움 |
