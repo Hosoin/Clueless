@@ -276,6 +276,17 @@ class ClosetDraftPostgresTest {
         db.update("UPDATE public.closet_items SET status = 'CONFIRMED', tidy_status = 'PENDING' WHERE id = ?", queued);
         service.delete(owner, queued);
         assertThat(db.queryForObject("SELECT tidy_status FROM public.closet_items WHERE id = ?", String.class, queued)).isEqualTo("NONE");
+        // 작업자가 이미 가져간(RUNNING) 옷을 지우면: 늦게 끝난 작업의 결과·재시도는 버려지고 NONE으로 남는다
+        long taken = items.insertDraft(owner, "처리 중 삭제", "하의", null, "검정", "#000000", List.of(), ml, BLOB);
+        var token = db.queryForObject("""
+                UPDATE public.closet_items SET status = 'CONFIRMED', tidy_status = 'RUNNING', tidy_attempts = 1,
+                    tidy_at = clock_timestamp(), tidy_token = gen_random_uuid() WHERE id = ? RETURNING tidy_token
+                """, java.util.UUID.class, taken);
+        service.delete(owner, taken);
+        assertThat(items.finishTidy(taken, token, true, "items/" + owner + "/tidy/late.webp")).isFalse();
+        assertThat(items.retryTidy(taken, token, true)).isFalse();
+        assertThat(db.queryForMap("SELECT tidy_status, tidy_blob FROM public.closet_items WHERE id = ?", taken))
+                .containsEntry("tidy_status", "NONE").containsEntry("tidy_blob", null);
 
         long contested = items.insertDraft(owner, "경쟁 확정", "하의", null, "검정", "#000000", List.of(), ml, BLOB);
         var confirmedOnce = race(i -> status(() -> tx.executeWithoutResult(s -> service.confirm(owner, contested,
