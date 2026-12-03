@@ -116,6 +116,8 @@ type MockActions = {
   proposeAsk: (id: number, prop: Proposal) => void
   /** 내 부탁에서 입을 조합을 정한다 (null이면 다시 고르기) */
   chooseProposal: (id: number, index: number | null) => void
+  /** 내 코디 부탁 글을 삭제한다. 친구들이 보낸 조합(props)도 글과 함께 사라진다 (12/3) */
+  deleteAsk: (id: number) => void
   /** 옷 등록에서 확정한 옷을 홈 코디 줄에도 넣는다 (맨 앞) */
   addItems: (items: Item[]) => void
   setItemExcluded: (id: number, on: boolean) => void
@@ -209,6 +211,7 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     asks: s.asks.map((a) => (a.id === id && !a.props.some((p) => p.mine) ? { ...a, props: [...a.props, prop] } : a)),
   })),
   chooseProposal: (id, index) => set((s) => ({ asks: s.asks.map((a) => (a.id === id ? { ...a, chosen: index } : a)) })),
+  deleteAsk: (id) => set((s) => ({ asks: s.asks.filter((a) => a.id !== id) })),
 
   addItems: (items) => set((s) => ({ items: [...items, ...s.items] })),
   setItemExcluded: (id, on) => set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, ex: on } : it)) })),

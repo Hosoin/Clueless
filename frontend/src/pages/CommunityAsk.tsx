@@ -6,7 +6,8 @@
 // - 내 부탁: 받은 조합을 사진으로 비교하고 [이걸로 입기]로 정한다. 정하면 그 조합을 강조하고 나머지는 흐리게, [다시 고르기]로 되돌린다.
 //   정해도 친구에게 알림은 가지 않는다(서버 알림 기능이 없음). 캘린더에도 아직 넣지 않는다: 후보가 예시 옷이라 서버 캘린더가 모르는 옷이다.
 //   커뮤니티 API와 진짜 옷장이 연결되면 a.date 날짜로 캘린더 API(PUT /api/calendar/{date})에 넣는다
-// 아직 API가 없어 useMockStore의 asks를 바꾼다 (proposeAsk, chooseProposal)
+// - 내 부탁은 맨 아래 '이 글 삭제'로 지운다 (12/3). 확인 창을 거쳐 지우고 커뮤니티로 돌아간다. 친구들이 보낸 조합도 함께 사라진다
+// 아직 API가 없어 useMockStore의 asks를 바꾼다 (proposeAsk, chooseProposal, deleteAsk). 커뮤니티 API가 생기면 삭제는 서버 요청으로 바꾼다
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
@@ -19,7 +20,8 @@ import { OPTIONAL_CATS, clothOf, nameOf, wearDayLabel } from '../rules'
 import { useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
 import { formatDateKey, todayDateKey } from '../data/dates'
-import { toast } from '../ui'
+import { closeAll, openModal, toast } from '../ui'
+import { go } from '../nav'
 
 /** 조합 사진 판: 옷 사진을 한 줄로 붙여 보여 준다 (3벌이면 3칸, 4벌 이상이면 4칸) */
 function Board({ items }: { items: Item[] }) {
@@ -30,8 +32,8 @@ function Board({ items }: { items: Item[] }) {
 export default function CommunityAsk() {
   const nav = useNavigate()
   const { id } = useParams()
-  const { asks, items, friends, proposeAsk, chooseProposal } = useMockStore(useShallow((s) => ({
-    asks: s.asks, items: s.items, friends: s.friends, proposeAsk: s.proposeAsk, chooseProposal: s.chooseProposal,
+  const { asks, items, friends, proposeAsk, chooseProposal, deleteAsk } = useMockStore(useShallow((s) => ({
+    asks: s.asks, items: s.items, friends: s.friends, proposeAsk: s.proposeAsk, chooseProposal: s.chooseProposal, deleteAsk: s.deleteAsk,
   })))
   const me = useSessionStore((s) => s.me)
   // 골라 주기에서 종류마다 고른 옷 id와 한마디. 보내기 전까지 이 화면에서만 쓴다
@@ -87,6 +89,17 @@ export default function CommunityAsk() {
               <div className="cm-grid">{clothes(a.cands).map((it) => <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>)}</div>
             </>
           )}
+          {/* 내 부탁 글 삭제 (12/3): 커뮤니티 글의 '이 글 삭제'(Post.tsx)와 같은 모양·확인 창.
+              창 안의 버튼이라 nav()가 아니라 go(): 창을 열 때 쌓은 방문 기록 칸을 커뮤니티로 바꿔 끼워 뒤로가기가 꼬이지 않게 한다 */}
+          <button className="link danger" style={{ marginTop: 10 }} onClick={() => openModal(() => (
+            <>
+              <h3>이 글을 삭제할까요?</h3><p className="sub">친구들이 보낸 조합도 함께 사라지고, 되돌릴 수 없어요</p>
+              <div className="row2 mt18">
+                <button className="btn" onClick={closeAll}>취소</button>
+                <button className="btn solid" onClick={() => { closeAll(); go('/community'); deleteAsk(a.id); toast('글을 삭제했어요') }}>삭제</button>
+              </div>
+            </>
+          ))}>이 글 삭제</button>
         </div>
       </section>
     )
