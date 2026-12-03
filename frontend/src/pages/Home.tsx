@@ -420,7 +420,9 @@ export default function Home() {
             ))}
           </div>
         </>}
-        {cardStyle ? (
+        {/* 다 받았는데 이 기기에 받은 코디가 없으면(다른 기기에서 받음 등) 보여 줄 스타일도, 고를 일도 없어 칸을 숨기고
+            오른쪽 안내가 줄을 다 쓰게 한다. 전에는 넓은 [추천] 버튼이 남아 안내 문구가 버튼 밖으로 삐져나왔다 (12/3) */}
+        {done && !busy && !got ? null : cardStyle ? (
           <div className="stylebtn fixed" aria-label={`이 코디의 스타일 ${cardStyle}`}><small>Style</small><b>{cardStyle}</b></div>
         ) : (
           <button className={`btn stylebtn ${styleOpen ? 'open' : ''}`} id="h-style" aria-haspopup="listbox" aria-expanded={styleOpen} aria-label={`스타일 추천, 지금 ${pickedStyle ?? '추천'}`} disabled={busy} onClick={() => setStyleOpen(!styleOpen)}>
