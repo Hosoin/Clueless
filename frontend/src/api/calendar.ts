@@ -6,7 +6,7 @@
 //           PUT    /api/calendar/{YYYY-MM-DD}      하루 등록·통째로 교체 (저장한 코디 id 또는 옷 id 목록 중 하나)
 //           DELETE /api/calendar/{YYYY-MM-DD}      하루 지우기
 //  저장 코디 GET    /api/saved-outfits              목록 (최근 저장 순)
-//           POST   /api/saved-outfits              그날 캘린더 구성을 새 저장 코디로 (매번 새 id)
+//           POST   /api/saved-outfits              그날 캘린더 구성({ calendarDate }) 또는 오늘 받은 추천({ requestId })을 새 저장 코디로
 //           PUT    /api/saved-outfits/{id}         옷 구성을 통째로 교체 (id·저장 시각은 그대로)
 //           DELETE /api/saved-outfits/{id}         지우기 (다시 지우면 404)
 // 공통 규칙
@@ -16,6 +16,9 @@
 //  - 날짜는 YYYY-MM-DD, 월은 YYYY-MM. status(WORN·PLANNED)는 서버가 한국 시간으로 정한 값을 그대로 쓴다 (앱에서 다시 판단하지 않음)
 //  - 204·201 외의 결과는 상태 코드로만 나눠 처리한다 (명세: 오류 JSON 모양에 기대지 않음)
 //  - 저장 POST는 같은 요청도 매번 새 코디를 만들므로 자동으로 다시 보내지 않는다 (403 재시도는 서버가 처리 전에 거절한 경우라 괜찮다)
+//  - 기본 옷(목업, 12/3 BE 81f4013): 저장한 코디에는 기본 옷도 담긴다(추천으로 저장할 때만). 목록에서 옷마다 mock: true, id는 'mock:…',
+//    사진은 /api/closet/mockup?key=…로 온다. 캘린더(입은·입을 코디) 하루 응답도 같은 모양으로 기본 옷을 내려주기로 BE와 정했다(12/3).
+//    기본 옷 id는 보내는 값(closetItemIds)에는 넣지 않는다(서버가 내 옷 id만 받음). 고칠 때는 내 옷만 바꾸고 기본 옷은 서버가 그대로 둔다
 // VITE_MOCK_CLOSET=true면 서버를 부르지 않고 이 파일 안의 가짜 캘린더·저장 코디를 쓴다 (새로고침하면 처음으로 돌아감)
 import { ApiError } from './error'
 import { CLOSET_URL, MOCK, closetFetch, mock } from './client'
@@ -29,8 +32,9 @@ export type CalendarDay = { date: string; status: CalendarStatus; previewUrl: st
 /** 월 보기. days에는 기록 있는 날만 날짜순으로 온다 (빈 달은 빈 배열) */
 export type CalendarMonth = { month: string; days: CalendarDay[] }
 
-/** 하루·저장 코디에 든 옷 한 벌. id: 서버 옷 id 문자열. previewUrl: 사진 주소, 없거나 숨긴 옷이면 null */
-export type OutfitPiece = { id: string; name: string | null; category: string; previewUrl: string | null }
+/** 하루·저장 코디에 든 옷 한 벌. id: 서버 옷 id 문자열(기본 옷은 'mock:…'). previewUrl: 사진 주소, 없거나 숨긴 옷이면 null.
+ *  mock: 기본 옷(목업)이면 true. 저장한 코디에만 올 수 있다. 화면에서 만드는 옷(입은 기록 고치기의 '더하기')은 내 옷이라 생략한다 */
+export type OutfitPiece = { id: string; name: string | null; category: string; previewUrl: string | null; mock?: boolean }
 /** 하루 상세: 그날의 전체 옷 구성 */
 export type CalendarDetail = { date: string; status: CalendarStatus; items: OutfitPiece[] }
 /** 저장한 코디. savedAt: 저장 시각(ISO 8601 UTC 문자열) */
@@ -102,7 +106,7 @@ function toPieces(v: unknown): OutfitPiece[] {
   return v.map((x) => {
     const it = (x ?? {}) as Record<string, unknown>
     if (!isText(it.id) || !isText(it.category)) throw badResponse()
-    return { id: it.id, name: isText(it.name) ? it.name : null, category: it.category, previewUrl: previewSrc(it.previewUrl) }
+    return { id: it.id, name: isText(it.name) ? it.name : null, category: it.category, previewUrl: previewSrc(it.previewUrl), mock: it.mock === true }
   })
 }
 
@@ -139,11 +143,27 @@ const MOCK_PIECES: Record<string, { name: string; category: string }> = {
 const kstDate = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
 /** 가짜 캘린더: 날짜 → 옷 id 목록. 처음에는 이틀 전 입은 날과 사흘 뒤 입을 날 하나씩 */
 const mockDays = new Map<string, string[]>([[kstDate(-2), ['104', '103']], [kstDate(3), ['101', '103', '102']]])
-/** 가짜 저장 코디 (최근 저장이 앞) */
-let mockSaved: { id: string; savedAt: string; ids: string[] }[] = [{ id: '1', savedAt: new Date(Date.now() - 86_400_000).toISOString(), ids: ['101', '103'] }]
+/** 가짜 저장 코디 (최근 저장이 앞). ids: 내 옷, mockups: 기본 옷 (추천으로 저장할 때만 생김) */
+let mockSaved: { id: string; savedAt: string; ids: string[]; mockups?: OutfitPiece[] }[] = [{ id: '1', savedAt: new Date(Date.now() - 86_400_000).toISOString(), ids: ['101', '103'] }]
 let mockSeq = 1
 const mockStatus = (date: string): CalendarStatus => date <= kstDate() ? 'WORN' : 'PLANNED'
-const mockPieces = (ids: string[]): OutfitPiece[] => ids.map((id) => ({ id, name: MOCK_PIECES[id]?.name ?? `옷 ${id}`, category: MOCK_PIECES[id]?.category ?? '상의', previewUrl: null }))
+/** 기본 옷 폴더 → 종류 ('mock:bottom/slacks_black'의 bottom). 가짜 데이터에서 기본 옷 id만으로 종류를 보여 주려고 쓴다 */
+const MOCK_FOLDER_CAT: Record<string, string> = { top: '상의', layer: '덧입기', bottom: '하의', outer: '아우터', dress: '원피스' }
+/** 기본 옷 파일 이름 → 세부 종류 이름 (ml/ml/mockups.py CATALOG와 같음). 가짜 데이터에서 '기본 블랙 슬랙스'처럼 이름을 보여 주려고 쓴다 */
+const MOCK_SUB: Record<string, string> = {
+  tshirt: '티셔츠', shirt: '셔츠', blouse: '블라우스', knit: '니트', sweatshirt: '맨투맨', hoodie: '후드', bustier: '뷔스티에', vest: '조끼',
+  cardigan: '카디건', denim: '데님', slacks: '슬랙스', wide_pants: '와이드 팬츠', skirt: '스커트', cargo: '카고 팬츠', training: '트레이닝 팬츠',
+  leggings: '레깅스', shorts: '반바지', jacket: '재킷', coat: '코트', padding: '패딩', jumper: '점퍼', dress: '원피스', shirt_dress: '셔츠 원피스', knit_dress: '니트 원피스',
+}
+/** 가짜 기본 옷 한 벌: 'mock:bottom/slacks_black' → 종류 하의, 이름 '기본 블랙 슬랙스' */
+function mockMockup(id: string): OutfitPiece {
+  const [folder = '', file = ''] = id.slice(5).split('/')
+  const at = file.lastIndexOf('_'), sub = MOCK_SUB[file.slice(0, at)], color = { white: '화이트', black: '블랙' }[file.slice(at + 1)]
+  return { id, name: sub ? `기본 ${color ? `${color} ` : ''}${sub}` : null, category: MOCK_FOLDER_CAT[folder] ?? '상의', previewUrl: null, mock: true }
+}
+const mockPieces = (ids: string[]): OutfitPiece[] => ids.map((id) => id.startsWith('mock:')
+  ? mockMockup(id)
+  : { id, name: MOCK_PIECES[id]?.name ?? `옷 ${id}`, category: MOCK_PIECES[id]?.category ?? '상의', previewUrl: null })
 /** 가짜 추천 선택(api/outfits.ts)이 오늘 캘린더를 이 옷들로 바꿀 때 쓴다. 서버의 선택 API가 오늘 캘린더를 바꾸는 것을 흉내 낸다 */
 export function mockSelectToday(ids: string[]) { mockDays.set(kstDate(), [...ids]) }
 
@@ -202,9 +222,12 @@ export async function setCalendarDay(date: string, input: CalendarInput): Promis
     body = { closetItemIds: [...input.closetItemIds] }
   }
   if (MOCK.closet) {
-    const ids = 'savedOutfitId' in body ? mockSaved.find((o) => o.id === body.savedOutfitId)?.ids : body.closetItemIds
+    // 저장한 코디를 넣으면 기본 옷까지 복사하고, 옷 id 목록으로 고치면 그날 있던 기본 옷은 그대로 둔다 (서버 동작을 흉내 냄)
+    const saved = 'savedOutfitId' in body ? mockSaved.find((o) => o.id === body.savedOutfitId) : undefined
+    const ids = 'savedOutfitId' in body ? saved && [...saved.ids, ...(saved.mockups ?? []).map((m) => m.id)]
+      : [...body.closetItemIds, ...(mockDays.get(date) ?? []).filter((id) => id.startsWith('mock:'))]
     if (!ids) throw calendarError(404)
-    mockDays.set(date, [...ids]); return mock(undefined)
+    mockDays.set(date, ids); return mock(undefined)
   }
   await expect204(write(`/api/calendar/${date}`, 'PUT', body))
 }
@@ -219,7 +242,7 @@ export async function deleteCalendarDay(date: string): Promise<void> {
 // ---- 저장한 코디 ----
 /** 저장한 코디 목록 (GET /api/saved-outfits). 최근 저장 순. 없으면 빈 배열 */
 export async function getSavedOutfits(): Promise<SavedOutfit[]> {
-  if (MOCK.closet) return mock(mockSaved.map((o) => ({ savedOutfitId: o.id, savedAt: o.savedAt, items: mockPieces(o.ids) })))
+  if (MOCK.closet) return mock(mockSaved.map((o) => ({ savedOutfitId: o.id, savedAt: o.savedAt, items: [...mockPieces(o.ids), ...(o.mockups ?? [])] })))
   const raw = await readObject(await get('/api/saved-outfits'))
   if (!Array.isArray(raw.outfits)) throw badResponse()
   return raw.outfits.map((x): SavedOutfit => {
@@ -244,6 +267,35 @@ export async function saveCalendarAsOutfit(calendarDate: string): Promise<string
     return mock(id)
   }
   const res = await write('/api/saved-outfits', 'POST', { calendarDate })
+  if (res.status !== 201) throw calendarError(res.status)
+  const raw = await readObject(res)
+  if (!isText(raw.savedOutfitId)) throw badResponse()
+  return raw.savedOutfitId
+}
+
+/** 추천 id 모양(UUID). 이 모양이 아니면 서버가 400을 주므로 보내지 않는다 */
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * 오늘 받은 추천 코디를 새 저장 코디로 만든다 (POST /api/saved-outfits, 본문 { requestId }, 201). 새 저장 코디 id를 돌려준다 (12/3).
+ * - 서버가 추천에 든 내 옷과 기본 옷(목업)을 함께 복사한다. 내 옷이 한 벌도 없으면 409 (화면은 보내기 전에 막는다)
+ * - 내 옷·기본 옷 구성이 모두 같은 코디를 이미 저장했으면 409. 오늘 것이 아니거나 없는 추천이면 404
+ * - 기본 옷 id는 보내지 않는다. 서버가 추천 기록에서 꺼낸다
+ * - pieces: 가짜 데이터 상태(VITE_MOCK_CLOSET=true)에서만 쓰는 추천 옷 목록. 가짜 추천 기록은 api/outfits.ts에 있어서
+ *   (그 파일이 이 파일을 불러오므로 거꾸로 불러오지 않으려고) 부르는 쪽이 넘긴다. 서버로는 보내지 않는다
+ */
+export async function saveRecommendationAsOutfit(requestId: string, pieces: OutfitPiece[]): Promise<string> {
+  if (!REQUEST_ID.test(requestId)) throw invalid('저장할 추천이 올바르지 않아요. 새로 추천받아 주세요')
+  if (MOCK.closet) {
+    const ids = pieces.filter((p) => !p.mock).map((p) => p.id), mockups = pieces.filter((p) => p.mock)
+    if (!ids.length) throw calendarError(409)
+    const key = (a: string[]) => [...a].sort().join()
+    if (mockSaved.some((o) => key(o.ids) === key(ids) && key((o.mockups ?? []).map((m) => m.id)) === key(mockups.map((m) => m.id)))) throw calendarError(409)
+    const id = String(++mockSeq)
+    mockSaved = [{ id, savedAt: new Date().toISOString(), ids, mockups }, ...mockSaved]
+    return mock(id)
+  }
+  const res = await write('/api/saved-outfits', 'POST', { requestId })
   if (res.status !== 201) throw calendarError(res.status)
   const raw = await readObject(res)
   if (!isText(raw.savedOutfitId)) throw badResponse()
