@@ -365,6 +365,8 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
     """크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진 + 아바타용 투명 PNG. 20초 안팎, 1장 약 $0.023.
     백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기."""
     crop = read_image(image).convert("RGB")
+    with _lock:
+        crop = tidy.recrop_screenshot(clf, crop)  # 예전 캡처 크롭이면 다시 자름 (보통 크롭은 그대로)
     recolor = bool(photo_color and color and color != photo_color)  # 사용자가 사진과 다른 색을 고름 → 그 색으로
     prompt, desc = tidy.build_prompt(category, subcategory, color, sleeve, print_name, recolor=recolor)
     start = time.perf_counter()

@@ -79,6 +79,13 @@ p_recolor = tidy.build_prompt("상의", "니트", "그레이", recolor=True)[0]
 assert "Change the garment's main fabric color to grey" in p_recolor and "color and shade" not in p_recolor
 assert "color and shade" in tidy.build_prompt("상의", "니트", "그레이")[0]
 
+# 예전 캡처 크롭(흰 여백 안에 검은 띠가 있는 휴대폰 화면)은 다시 자르고, 보통 크롭은 그대로
+plain = Image.new("RGB", (100, 100), "white"); ImageDraw.Draw(plain).rectangle([30, 20, 70, 80], fill=(200, 60, 60))
+assert tidy.recrop_screenshot(_Clf(), plain) is plain
+screen = Image.new("RGB", (100, 220), (0, 0, 0)); screen.paste(Image.new("RGB", (100, 120), (200, 60, 60)), (0, 50))
+padded = Image.new("RGB", (220, 220), "white"); padded.paste(screen, (60, 0))
+assert tidy.recrop_screenshot(_Clf(), padded) is not padded
+
 # 설정이 없으면 503 (백엔드는 크롭 그대로 쓰기)
 try:
     tidy.generate(b"x", "p")

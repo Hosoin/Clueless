@@ -235,6 +235,18 @@ def passed(sim: float, shift: float) -> bool:
     return sim >= MIN_SIMILARITY and shift <= MAX_COLOR_SHIFT
 
 
+def recrop_screenshot(clf, crop: Image.Image) -> Image.Image:
+    """화면 캡처가 통째로 남은 예전 크롭(12/2 #165 전에 올린 옷)이면 분석처럼 다시 자른다: 흰 여백 → 검은 띠 → 배경 제거 → 옷만.
+    검은 띠가 없으면(보통 크롭) 그대로 둔다."""
+    from ml.background import crop_with_fallback, strip_white_padding, trim_screen_bars
+
+    stripped = strip_white_padding(crop.convert("RGB"))
+    trimmed = trim_screen_bars(stripped)
+    if trimmed is stripped:
+        return crop
+    return crop_with_fallback(np.array(trimmed), clf.remover.mask(trimmed))[1]
+
+
 def median_color(clf, image: Image.Image) -> np.ndarray | None:
     """옷 픽셀(배경 제거 마스크) 중앙값 RGB. 옷을 못 찾으면 None."""
     image = image.convert("RGB")
