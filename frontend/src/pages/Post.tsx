@@ -22,7 +22,8 @@ import { closeAll, openModal, showIn, toast } from '../ui'
 export default function Post() {
   const nav = useNavigate()
   const { id } = useParams()
-  const { posts, liked, friends, addComment, deleteComment, setReplyTo, toggleCommentLike, toggleLike } = useMockStore()
+  // toggleCommentLike(댓글 좋아요)는 댓글 하트를 숨기면서(12/3) 쓰지 않아 빼 두었다. 하트를 되살리면 여기에도 다시 넣는다
+  const { posts, liked, friends, addComment, deleteComment, setReplyTo, toggleLike } = useMockStore()
   const { loggedIn, me } = useSessionStore()
   const postFrom = useViewStore((s) => s.postFrom)
   const p = posts.find((x) => x.id === Number(id))
@@ -43,11 +44,12 @@ export default function Post() {
   const back = () => { setReplyTo(p.id, null); nav(postFrom) }
   /** 화면에 보일 이름: 내 아이디·옛 예시의 내 닉네임이면 '나'가 아니라 내 닉네임, 친구면 친구 닉네임 */
   const nm = (u: string) => (u === me.nick ? me.nick : nameOf(u, friends, me))
-  /** 답글 달기: c를 쓴 사람에게 i번째 댓글 밑으로 답글을 단다 */
+  /** 답글 달기: c를 쓴 사람에게 i번째 댓글 밑으로 답글을 단다.
+   *  [답글 달기] 버튼을 숨기면서(12/3, 대댓글 안 함) 쓰지 않아 주석으로 막았다. 버튼을 되살리면 함께 푼다
   const startReply = (i: number, c: Comment) => {
     if (needLogin('로그인하면 답글을 쓸 수 있어요')) return
     setReplyTo(p.id, i); setReWho(c.u); setFocusIn((n) => n + 1) // 값이 바뀌면 입력칸으로 옮겨 간다 (그리는 중 Date.now를 부르지 않게 1씩 올림)
-  }
+  } */
   const cancelReply = () => { setReplyTo(p.id, null); setReWho(null) }
   /** 로그인이 필요한 일(댓글·답글·좋아요·글 삭제)을 로그인 없이 하려 하면 알림을 띄우고 로그인 화면으로 보낸다.
    *  로그인이 끝나면 이 글로 돌아온다. 결과: 막았으면 true (코드 리뷰 21번: 글 좋아요에도 적용) */
@@ -71,17 +73,20 @@ export default function Post() {
         <Face mine={c.me} name={name} className={`cm-av ${re ? 'sm' : 'cmt-av'} ${c.me ? 'me' : ''}`} />
         <div className="cb">
           <p><b>{name}</b>{c.to && <em className="at">@{nm(c.to)}</em>}{c.t}</p>
-          <span>{c.ago}{c.likes > 0 && <i>좋아요 {c.likes}</i>}
-            <button className="link xs" onClick={() => startReply(i, c)}>답글 달기</button>
+          {/* 댓글 좋아요 수·[답글 달기]는 숨김 (12/3): 팀 커뮤니티 정책(이슈 #180·#181)에서 댓글 좋아요와 대댓글을 하지 않기로 함.
+              코드와 가짜 데이터는 그대로 두고 화면에서만 가린다. 다시 보이려면 아래 주석을 푼다 */}
+          <span>{c.ago}{/* c.likes > 0 && <i>좋아요 {c.likes}</i> */}
+            {/* <button className="link xs" onClick={() => startReply(i, c)}>답글 달기</button> */}
             {c.me && <button className="link xs" onClick={() => {
               if (deleteComment(p.id, i, j)) toast('댓글을 지웠어요')
             }}>삭제</button>}
           </span>
         </div>
+        {/* 댓글 하트(댓글 좋아요)는 숨김 (12/3, 위와 같은 이유)
         <button className="clike" aria-pressed={c.liked} aria-label="댓글 좋아요" onClick={() => {
           if (needLogin('로그인하면 좋아요를 누를 수 있어요')) return
           toggleCommentLike(p.id, i, j)
-        }}><Heart on={c.liked} /></button>
+        }}><Heart on={c.liked} /></button> */}
       </div>
     )
   }
@@ -106,7 +111,9 @@ export default function Post() {
         {/* 입은 옷은 보여 주지 않는다 (12/2): 오늘 코디는 사진과 한 줄만 올리고, 테이블 초안(ootd_posts)에도 글과 옷을 잇는 칸이 없다 */}
         <p className="pc-sub">{p.ago}</p>
         <p className="secttl">댓글 {p.cmts}</p>
-        {cm.map((c, i) => <Fragment key={i}>{row(c, i)}{c.replies.map((r, j) => row(r, i, j))}</Fragment>)}
+        {/* 답글(대댓글)은 숨김 (12/3): 예시 댓글에 들어 있는 답글도 보이지 않게 댓글 줄만 그린다. 다시 보이려면 아래 주석의 답글 부분을 되살린다
+            {cm.map((c, i) => <Fragment key={i}>{row(c, i)}{c.replies.map((r, j) => row(r, i, j))}</Fragment>)} */}
+        {cm.map((c, i) => <Fragment key={i}>{row(c, i)}</Fragment>)}
         {mine && (
           // 예시 '내 글'은 로그인하지 않아도 커뮤니티에 보인다. '수정'은 로그인 화면으로 보내는데 삭제만 바로 지워져서,
           // 삭제도 needLogin을 거쳐 로그인 화면으로 보낸다 (코드 리뷰 11/27 6번)
