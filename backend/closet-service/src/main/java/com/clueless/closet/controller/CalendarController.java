@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import com.clueless.closet.service.MockupCatalog;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -48,11 +50,13 @@ public class CalendarController {
 
     private final CalendarRepository calendar;
     private final CalendarService writes;
+    private final MockupCatalog mockups;
     private final ObjectReader json;
 
-    public CalendarController(CalendarRepository calendar, CalendarService writes, JsonMapper mapper) {
+    public CalendarController(CalendarRepository calendar, CalendarService writes, MockupCatalog mockups, JsonMapper mapper) {
         this.calendar = calendar;
         this.writes = writes;
+        this.mockups = mockups;
         this.json = mapper.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
                 DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
@@ -71,7 +75,9 @@ public class CalendarController {
             var month = YearMonth.parse(values[0]);
             var today = LocalDate.now(SEOUL);
             var days = calendar.findMonth(principal.userId(), month).stream()
-                    .map(row -> new CalendarDay(row.date().toString(), status(row.date(), today), previewUrl(row.previewId())))
+                    .map(row -> new CalendarDay(row.date().toString(), status(row.date(), today),
+                            row.previewId() != null || row.mockups().isEmpty() ? previewUrl(row.previewId())
+                                    : mockups.describe(row.mockups().get(0)).previewUrl())) // 내 옷 사진이 없으면 기본 옷 사진
                     .toList();
             return result(HttpStatus.OK).body(new CalendarMonth(month.toString(), days));
         } catch (DateTimeParseException ex) {
@@ -97,10 +103,14 @@ public class CalendarController {
             if (rows.isEmpty()) {
                 return result(HttpStatus.NOT_FOUND).build();
             }
-            var items = rows.stream().filter(row -> row.id() != null)
+            var items = new java.util.ArrayList<>(rows.stream().filter(row -> row.id() != null)
                     .map(row -> new CalendarItem(row.id().toString(), row.name(), row.category(),
-                            previewUrl(row.hasPreview() ? row.id() : null)))
-                    .toList();
+                            previewUrl(row.hasPreview() ? row.id() : null), null))
+                    .toList());
+            for (String id : calendar.findDateMockups(principal.userId(), date)) {
+                var mock = mockups.describe(id);
+                items.add(new CalendarItem(id, mock.name(), mock.category(), mock.previewUrl(), true));
+            }
             return result(HttpStatus.OK).body(new CalendarDate(date.toString(), status(date, today), items));
         } catch (DateTimeParseException ex) {
             return result(HttpStatus.BAD_REQUEST).build();
@@ -137,12 +147,20 @@ public class CalendarController {
                     return result(HttpStatus.BAD_REQUEST).build();
                 }
                 Set<Long> ids = new HashSet<>();
+                Set<String> mocks = new java.util.LinkedHashSet<>();
                 for (var item : items) {
-                    if (!ids.add(positiveId(item))) {
+                    if (item.isString() && MockupCatalog.isMockId(item.stringValue())) { // 기본 옷(목업)
+                        if (!mocks.add(item.stringValue())) {
+                            return result(HttpStatus.BAD_REQUEST).build();
+                        }
+                        if (!mockups.exists(item.stringValue())) {
+                            return result(HttpStatus.NOT_FOUND).build();
+                        }
+                    } else if (!ids.add(positiveId(item))) {
                         return result(HttpStatus.BAD_REQUEST).build();
                     }
                 }
-                writes.replaceFromItems(principal.userId(), date, ids.toArray(Long[]::new));
+                writes.replaceFromItems(principal.userId(), date, ids.toArray(Long[]::new), mocks.toArray(String[]::new));
             }
             return result(HttpStatus.NO_CONTENT).build();
         } catch (DateTimeParseException | NumberFormatException | JacksonException | IOException ex) {
@@ -203,5 +221,7 @@ public class CalendarController {
 
     public record CalendarDate(String date, String status, List<CalendarItem> items) { }
 
-    public record CalendarItem(String id, String name, String category, String previewUrl) { }
+    /** mock: 기본 옷(목업)이면 true, 내 옷이면 응답에 없음. */
+    public record CalendarItem(String id, String name, String category, String previewUrl,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean mock) { }
 }

@@ -25,19 +25,21 @@ public class SavedOutfitService {
         long calendarId = outfits.lockActiveDate(userId, date)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var items = outfits.lockCalendarItems(userId, calendarId);
-        if (items.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
+        var mockups = outfits.calendarMockups(calendarId);
+        if (items.isEmpty() && mockups.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        return outfits.insert(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new));
+        return outfits.insert(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new),
+                mockups.toArray(String[]::new));
     }
 
     @Transactional
-    public void replace(long userId, long savedId, Long[] ids) {
+    public void replace(long userId, long savedId, Long[] ids, String[] mockups) {
         lockUser(userId);
         if (!calendar.lockSavedOutfit(userId, savedId) || outfits.lockReplacementItems(userId, savedId, ids).size() != ids.length) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        outfits.replaceItems(savedId, ids);
+        outfits.replaceItems(savedId, ids, mockups);
     }
 
     @Transactional

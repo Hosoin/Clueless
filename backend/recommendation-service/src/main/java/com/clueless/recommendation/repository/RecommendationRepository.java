@@ -117,7 +117,7 @@ public class RecommendationRepository {
             inDay("UPDATE public.outfit_recs SET selected_yn = 'Y' WHERE " + IN_DAY + " AND request_id = :requestId", userId, day)
                     .param("requestId", requestId).update();
         }
-        replaceCalendar(userId, day, ids);
+        replaceCalendar(userId, day, ids, requestId);
         return true;
     }
 
@@ -139,13 +139,15 @@ public class RecommendationRepository {
         return ids;
     }
 
-    private void replaceCalendar(long userId, Day day, Long[] ids) {
+    /** 오늘 캘린더를 이 추천의 사용자 옷 + 기본 옷(목업, outfit_recs.mockups)으로 바꾼다. */
+    private void replaceCalendar(long userId, Day day, Long[] ids, UUID requestId) {
         long calendarId = jdbc.sql("""
-                INSERT INTO public.outfit_calendar (user_id, outfit_date, disp_yn)
-                VALUES (:userId, :date, 'Y')
-                ON CONFLICT (user_id, outfit_date) WHERE disp_yn = 'Y' DO UPDATE SET disp_yn = 'Y'
+                INSERT INTO public.outfit_calendar (user_id, outfit_date, disp_yn, mockups)
+                VALUES (:userId, :date, 'Y', (SELECT mockups FROM public.outfit_recs WHERE request_id = :requestId))
+                ON CONFLICT (user_id, outfit_date) WHERE disp_yn = 'Y' DO UPDATE SET disp_yn = 'Y', mockups = EXCLUDED.mockups
                 RETURNING id
-                """).param("userId", userId).param("date", day.start().toLocalDate()).query(Long.class).single();
+                """).param("userId", userId).param("date", day.start().toLocalDate()).param("requestId", requestId)
+                .query(Long.class).single();
         jdbc.sql("DELETE FROM public.outfit_calendar_items WHERE calendar_id = ?").param(calendarId).update();
         jdbc.sql("""
                 INSERT INTO public.outfit_calendar_items (calendar_id, closet_item_id)

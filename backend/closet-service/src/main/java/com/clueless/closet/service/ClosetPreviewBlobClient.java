@@ -139,6 +139,11 @@ public class ClosetPreviewBlobClient {
     }
 
     /** 추천 목업(기본 옷) 사진: 등록 의류 컨테이너의 mockups/v{n}/{종류}/{세부}_{white|black}.webp. 로그인한 누구나 읽음 (사용자 데이터 아님). */
+    /** 목업 목록 (mockups/v1/manifest.json, ML ml/mockups.py와 같음). 저장소 설정이 없거나 없으면 빈 값. */
+    public Optional<byte[]> readMockupManifest() {
+        return items == null ? Optional.empty() : download(items, "mockups/v1/manifest.json");
+    }
+
     public Optional<PreviewImage> readMockup(String key) {
         if (key == null || !MOCKUP_KEY.matcher(key).matches()) {
             return Optional.empty();
