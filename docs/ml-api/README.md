@@ -34,11 +34,11 @@
 4. 앱 → 백엔드: 좋아요·싫어요·입을래요 → 평가 저장 (추천 id와 연결)
 
 **가상 피팅 (아바타에 코디 입히기)**
-1. 앱 → 백엔드: 아바타 화면에서 사용자가 "입혀 보기"를 누를 때만 (코디 칸 + 아바타 성별). 옷을 넘길 때마다 부르지 않음: 1장 15~20초, 약 50~70원, 생성 한도 1분 1장
+1. 앱 → 백엔드: 아바타 화면에서 사용자가 "입혀 보기"를 누를 때만 (코디 칸 + 아바타 성별). 옷을 넘길 때마다 부르지 않음: 1장 15~20초, 약 65~80원(옷 3벌 기준), 피팅 전용 배포라 1분 4장 (옷 정리와 한도 따로)
 2. 백엔드: 내 옷인지 확인 → 같은 조합을 이미 만들었으면 (`closet-images/fittings/{user}/{key}.webp`) 바로 읽기 링크
 3. 없으면 ML `POST /v1/outfits/fitting` (JSON, 아래). 옷 사진은 읽기 SAS 링크로 (5분이면 충분, 우리 저장소 https 주소만 받음). **읽기 시간 제한 60~90초** (분석용 10초와 따로)
 4. 응답 `image_webp_base64`(세로 1024x1536 WebP)를 `closet-images/fittings/{user}/{cache_key}.webp`에 저장 → 앱에 SAS 링크. `passed`가 false(색이 원본과 다름)면 보여 주되 저장하지 않음
-5. 오류: 429 = 다른 이미지를 만드는 중 → "잠시 후 다시", 400 = 옷 구성이 맞지 않거나 사진 링크 만료, 502·503 = 생성 실패·설정 없음 → 앱은 기존 그림 아바타를 그대로 보여 줌
+5. 오류: 429 = 생성 한도(1분 4장)를 넘음 → "잠시 후 다시", 400 = 옷 구성이 맞지 않거나 사진 링크 만료, 502·503 = 생성 실패·설정 없음 → 앱은 기존 그림 아바타를 그대로 보여 줌
 
 ```json
 POST /v1/outfits/fitting
@@ -119,6 +119,12 @@ API의 모든 이름은 **프론트 `frontend/src/data/seed.ts`와 같아요**: 
 - 비·눈: 밝은 색 하의·원피스 감점. 트렌드: 네이버 데이터랩 최근 28일 관심 증가(`ml.trend`가 하루 한 번 파일 생성, 없거나 14일 지나면 0)
 - 소재(린넨·플란넬 등)는 아직 안 봄 (ML이 소재를 아직 분류하지 않음)
 
+**옷 사진 정리 `POST /v1/garments/tidy` — 사용자가 고른 색 (12/3)**
+- 요청에 `photo_color`(분석이 사진에서 고른 색, `closet_items.meta_json.color_name.name`)를 함께 보내면, `color`(사용자가 확인 카드에서 고른 색)와 다를 때 **그 색으로 바꿔 그리고**(프롬프트에 색 바꾸기) **그 색 기준으로 검사**: 흑백 모양 유사도 ≥ 0.75 + 결과 색이 원본 사진 색보다 사용자 색(앱 견본)에 더 가까움. 같거나 `photo_color`가 없으면 지금 기준(원본 크롭과 유사도 ≥ 0.75, 색 차이 ≤ 25)
+- 응답 모양은 그대로 (`passed`가 위 기준). 로그 `tidy` 이벤트에 `recolored`
+- 실패 원인 기록 (12/3): 요청에 `item_id`(옷 id, 선택, 64자 이하)를 함께 보내면 로그에만 남김. 로그 `tidy`·`tidy_failed` 이벤트에 옷 정보(`item_id`·`category`·`subcategory`·`color`·`photo_color`·`sleeve`·`print`, 예전 캡처를 다시 잘랐는지 `recropped`)와 실패 이유 `reasons`(`similarity` 모양이 다름, `color` 색이 다름, `recolor` 고른 색으로 안 바뀜, 통과면 빈 목록)를 남김. 사진·링크·키는 남기지 않음. **백엔드 할 일(선택):** 정리 요청에 `item_id` 추가
+- Azure 연결 끊김 (12/3): Azure가 응답 없이 연결을 끊으면(RemoteDisconnected 등) 옷 정리·피팅 모두 **500이 아니라 502** (전엔 500이 나고 로그도 안 남았음). 로그 `tidy_failed`·`fitting_failed`에 원인 이름 `error`(예: `RemoteDisconnected`, `HTTPError`, `URLError`). 백엔드는 지금처럼 502면 잠시 뒤 다시
+
 **목업 채우기 (`fill_mockups: true`, 이슈 #154)**
 - 목업: Blob `closet-images/mockups/v1/{top|bottom|outer|dress|layer}/{세부}_{white|black}.webp` (24종 × 화이트 `#FFFDF7`·블랙 `#222222`, 목록은 같은 폴더 `manifest.json` = `ml/mockups.py`). 덧입기 목업은 채우기에 쓰지 않음
 - 순서: 사용자 옷만으로 된 코디를 먼저 고르고, **날씨에 맞는 코디가 `k`개보다 적을 때만** 빈 칸을 목업으로 채운 코디를 뒤에 붙임. 옷이 충분하면 응답이 `false`일 때와 같음
@@ -171,7 +177,8 @@ config/       MlProperties (@ConfigurationProperties("ml"))
       BLOB_DRAFTS_SAS: ${BLOB_DRAFTS_SAS}  # closet-drafts 쓰기 전용 SAS (.env, Git에 올리지 않음)
       AOAI_ENDPOINT: ${AOAI_ENDPOINT}  # 옷 정리·가상 피팅 (Azure OpenAI gpt-image). 없으면 이 두 기능만 503
       AOAI_KEY: ${AOAI_KEY}
-      AOAI_DEPLOYMENT: ${AOAI_DEPLOYMENT}  # gpt-image-25 (gpt-image-2.5-sunburst)
+      AOAI_DEPLOYMENT: ${AOAI_DEPLOYMENT}  # gpt-image-25-flare (옷 정리, gpt-image-2.5-flare, 1분 4장)
+      FITTING_DEPLOYMENT: ${FITTING_DEPLOYMENT}  # gpt-image-25-fitting (피팅, gpt-image-2.5-sunburst, 1분 4장). 비우면 AOAI_DEPLOYMENT
     volumes:
       - ./ml/weights:/app/weights:ro   # Release 가중치 + 팀 내부 공유 가중치(소매·색·스타일)
     mem_limit: 3g                      # ML 서버 약 1GB. 넘치면 ML만 정리되고 백엔드·DB는 지킴

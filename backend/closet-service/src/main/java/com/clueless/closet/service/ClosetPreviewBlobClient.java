@@ -43,7 +43,7 @@ public class ClosetPreviewBlobClient {
     private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
     private static final Duration DOWNLOAD_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration UPLOAD_TIMEOUT = Duration.ofSeconds(30);
-    public static final Pattern MOCKUP_KEY = Pattern.compile("mockups/v[0-9]{1,3}/(top|bottom|outer|dress|layer)/[a-z][a-z_]{0,40}_(white|black)\\.webp");
+    public static final Pattern MOCKUP_KEY = Pattern.compile("mockups/v[0-9]{1,3}/(top|bottom|outer|dress|layer)/([a-z][a-z_]{0,40})_(white|black)\\.webp");
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*");
     private static final String DRAFT_CONTAINER = "closet-drafts";
     // Deployed ML uses uuid4().hex; also accept the canonical hyphenated form without changing the key.

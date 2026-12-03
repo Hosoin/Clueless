@@ -51,6 +51,17 @@ assert body["style"]["tags"] == ["스트리트", "스포티"] and len(body["styl
 assert body["subcategory"]["name"] == "티셔츠" and body["print"]["name"] == "프린트"  # 내부 '레터링' → 프론트 '프린트'
 assert base64.b64decode(body["crop_png_base64"])[:8] == b"\x89PNG\r\n\x1a\n" and body["crop_blob"] is None
 
+# 의자·물건과 섞인 사진: 다시 찍기 이유와 점수가 응답에 담긴다 (분석 로그에도 점수)
+orig_analyze = FakeClassifier.analyze
+def cluttered(self, image):
+    result, crop, emb = orig_analyze(self, image)
+    result.update(retake=True, retake_reason="cluttered", clutter_score=0.055)
+    return result, crop, emb
+FakeClassifier.analyze = cluttered
+r = client.post("/v1/garments/analyze", files={"image": ("a.png", png(100, 80), "image/png")})
+assert r.status_code == 200 and r.json()["retake"] is True and r.json()["retake_reason"] == "cluttered" and r.json()["clutter_score"] == 0.055, r.text
+FakeClassifier.analyze = orig_analyze
+
 # Blob 설정이 있으면 크롭은 WebP로 올리고 경로만 (base64 없음), 업로드 실패는 503
 sent = {}
 api.blob.enabled = lambda: True

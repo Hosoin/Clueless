@@ -24,11 +24,16 @@ class SwaggerDocsTests {
     void documentsEveryApiWithSummaryAndHidesInternalPaths() {
         var client = RestClient.create("http://localhost:" + port);
         var docs = new JsonMapper().readTree(client.get().uri("/swagger/outfits/api-docs").retrieve().body(String.class));
-        for (String path : new String[] {"/api/outfits/recommend", "/api/outfits/{requestId}/selection"}) {
+        for (String path : new String[] {"/api/outfits/recommend", "/api/outfits/today", "/api/outfits/{requestId}/selection"}) {
             assertThat(docs.path("paths").has(path)).as(path).isTrue();
         }
         docs.path("paths").properties().forEach(p -> p.getValue().properties().forEach(op ->
                 assertThat(op.getValue().path("summary").isString()).as(op.getKey() + " " + p.getKey()).isTrue()));
+        var today = docs.path("paths").path("/api/outfits/today").path("get");
+        assertThat(today.path("security").path(0).propertyNames()).containsExactly("session");
+        assertThat(today.path("responses").propertyNames()).containsExactly("200", "401", "503");
+        assertThat(docs.path("paths").path("/api/outfits/recommend").path("post").path("security").path(0).propertyNames())
+                .containsExactlyInAnyOrder("session", "csrf");
         assertThat(docs.path("paths").has("/api/internal/session/verify")).isFalse();
         assertThat(client.get().uri("/swagger/outfits/swagger-ui/index.html").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(200);
     }
