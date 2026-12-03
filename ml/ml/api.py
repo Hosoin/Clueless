@@ -360,11 +360,13 @@ class TidyResult(BaseModel):
 @v1.post("/garments/tidy", response_model=TidyResult)
 def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str | None = Form(None), color: str | None = Form(None),
                  sleeve: str | None = Form(None), print_name: str | None = Form(None, alias="print"),
+                 photo_color: str | None = Form(None),  # 분석이 사진에서 고른 색 (사용자가 색을 바꿨는지 판단, 없으면 지금 기준)
                  clf: GarmentClassifier = Depends(get_classifier)) -> TidyResult:
     """크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진 + 아바타용 투명 PNG. 20초 안팎, 1장 약 $0.023.
     백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기."""
     crop = read_image(image).convert("RGB")
-    prompt, desc = tidy.build_prompt(category, subcategory, color, sleeve, print_name)
+    recolor = bool(photo_color and color and color != photo_color)  # 사용자가 사진과 다른 색을 고름 → 그 색으로
+    prompt, desc = tidy.build_prompt(category, subcategory, color, sleeve, print_name, recolor=recolor)
     start = time.perf_counter()
     try:
         png, usage = tidy.generate(tidy.to_png(crop), prompt)  # 모델 잠금 밖에서 (20초 동안 분석을 막지 않게)
@@ -373,12 +375,12 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
         raise HTTPException(e.status, str(e)) from e
     with _lock:
         garment, shown, white = tidy.postprocess(clf, png, category)
-        sim, shift = tidy.similarity(clf, crop, white), tidy.color_shift(clf, crop, white)
+        ok, sim, shift, recolored = tidy.judge(clf, crop, white, color, photo_color)  # 사용자가 색을 바꿨으면 그 색 기준
     cost = tidy.cost_usd(usage)
-    log_event(event="tidy", ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), color_shift=round(shift, 1), cost_usd=cost,
+    log_event(event="tidy", recolored=recolored, passed=ok, ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), color_shift=round(shift, 1), cost_usd=cost,
               prompt_version=tidy.PROMPT_VERSION)
     return TidyResult(image_webp_base64=base64.b64encode(tidy.to_webp(shown)).decode(),
-                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=tidy.passed(sim, shift), color_shift=round(shift, 1),
+                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=ok, color_shift=round(shift, 1),
                       similarity=round(sim, 3), description=desc, prompt_version=tidy.PROMPT_VERSION, cost_usd=cost)
 
 
