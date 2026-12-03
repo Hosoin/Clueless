@@ -251,11 +251,10 @@ function EditDay({ rec }: { rec: CalendarDetail }) {
   const closetByCat = useItemsByCategory()
   const busy = useCalendarBusy()
   const setDay = useSetCalendarDay(), del = useDeleteCalendarDay()
-  // 기본 옷(목업)은 서버가 내 옷 id만 받아서 보내지 않는다(고쳐도 그날의 기본 옷은 서버가 그대로 둔다). 그래서 빼기 버튼도 없다.
-  // 남은 내 옷이 없으면 그날 기록을 지운다 (서버는 빈 목록을 400으로 거절)
-  const mine = pieces.filter((p) => !p.mock)
-  const finish = () => mine.length
-    ? setDay.mutate({ date, input: { closetItemIds: mine.map((p) => p.id) } }, { onSuccess: () => { closeAll(); toast('입은 기록을 고쳤어요') } })
+  // 남길 옷 전체(기본 옷 'mock:…' 포함)를 서버에 보낸다 (BE #186: PUT이 기본 옷까지 보낸 목록으로 통째 교체).
+  // 기본 옷만 남은 경우도 서버가 허용하므로 pieces가 비었을 때만 그날 기록을 지운다 (서버는 빈 목록을 400으로 거절)
+  const finish = () => pieces.length
+    ? setDay.mutate({ date, input: { closetItemIds: pieces.map((p) => p.id) } }, { onSuccess: () => { closeAll(); toast('입은 기록을 고쳤어요') } })
     : del.mutate(date, { onSuccess: () => { closeAll(); toast('입은 기록을 지웠어요') } })
   const has = new Set(pieces.map((p) => p.id))
   const gone = useIsDeletedItem()
@@ -265,9 +264,8 @@ function EditDay({ rec }: { rec: CalendarDetail }) {
       <div className="list" style={{ marginBottom: 14 }}>
         {pieces.length ? pieces.map((p) => (
           <div className="erow" key={p.id}>{gone(p.id) ? <span className="ph gone" role="img" aria-label={GONE} title={GONE} /> : <span className="ph">{p.previewUrl && <img src={p.previewUrl} alt="" />}</span>}<p>{nameOf(p)}<span>{p.category}</span></p>
-            {!p.mock && <button className="btn" onClick={() => setPieces(pieces.filter((x) => x.id !== p.id))}>빼기</button>}</div>
-        )) : null}
-        {!mine.length && <p className="note" style={{ padding: '12px 0' }}>남은 내 옷이 없어요. 저장하면 이 기록이 지워져요</p>}
+            <button className="btn" onClick={() => setPieces(pieces.filter((x) => x.id !== p.id))}>빼기</button></div>
+        )) : <p className="note" style={{ padding: '12px 0' }}>남은 옷이 없어요. 저장하면 이 기록이 지워져요</p>}
       </div>
       <h4>빠뜨린 옷 더하기</h4>
       {!closetByCat.data ? <LoadNote query={closetByCat} />
