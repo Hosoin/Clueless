@@ -9,13 +9,14 @@
 // - 오늘의 친구들: 친구와 내 글을 2열 격자로(PostCard). 누르면 글 보기(Post.tsx, 댓글·답글·댓글 좋아요)
 // - 오른쪽 아래 + 버튼: '오늘 코디 올리기'(CommunityOotd.tsx) / '코디 골라 달라고 하기'(CommunityAskWrite.tsx) 창
 // 아직 API가 없어 모두 useMockStore의 가짜 데이터다. 로그인하지 않으면 친구·부탁 대신 로그인 안내를 보여 주고, + 버튼은 로그인 화면으로 보낸다
+import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigate } from 'react-router'
 import { CameraIc, CheckIc, HangerIc, NextIc, PeopleIc, Plus } from '../components/Icons'
 import { Face } from '../components/Face'
 import { PostCard } from '../components/PostCard'
 import type { Ask } from '../data/types'
-import { clothOf, nameOf, wearDayLabel } from '../rules'
+import { askLeftLabel, clothOf, nameOf, wearDayLabel } from '../rules'
 import { todayDateKey } from '../data/dates'
 import { go, toLogin } from '../nav'
 import { useMockStore } from '../stores/mock'
@@ -41,6 +42,8 @@ function UploadPick() {
 /** 커뮤니티 첫 화면 */
 export default function Community() {
   const nav = useNavigate()
+  // 부탁 마감을 셀 지금 시각 (화면을 열 때 한 번 정한다. 그리는 중에 Date.now를 부르지 않게)
+  const [now] = useState(() => Date.now())
   const { posts, items, liked, friends, friendIn, asks } = useMockStore(useShallow((s) => ({
     posts: s.posts, items: s.items, liked: s.liked, friends: s.friends, friendIn: s.friendIn, asks: s.asks,
   })))
@@ -88,7 +91,7 @@ export default function Community() {
               {toMe.map((a) => (
                 <button key={a.id} className="cm-row" onClick={() => nav(`/community/ask/${a.id}`)}>
                   <Face name={who(a.user)} className="cm-av" />
-                  <span className="mid"><b>{a.q}</b><small>{who(a.user)} · {wearDayLabel(a.date)}</small></span>
+                  <span className="mid"><b>{a.q}</b><small>{[who(a.user), a.date && wearDayLabel(a.date), askLeftLabel(a, now)].filter(Boolean).join(' · ')}</small></span>
                   {askState(a) === 'chosen' ? <span className="cm-pill"><CheckIc />코디로 결정</span>
                     : askState(a) === 'sent' ? <span className="end">보냈어요</span> : <span className="end ink">골라 주기</span>}
                 </button>
@@ -101,7 +104,7 @@ export default function Community() {
               {mine.map((a) => (
                 <button key={a.id} className="cm-row" onClick={() => nav(`/community/ask/${a.id}`)}>
                   <span className="cm-stack">{a.cands.slice(0, 3).map((id) => <img key={id} src={clothOf(items, id)?.img} alt="" />)}</span>
-                  <span className="mid"><b>{a.q}</b><small>{status(a)}</small></span>
+                  <span className="mid"><b>{a.q}</b><small>{[status(a), askLeftLabel(a, now)].filter(Boolean).join(' · ')}</small></span>
                   <span className="end"><NextIc /></span>
                 </button>
               ))}

@@ -1,7 +1,8 @@
 // 여러 화면에서 여는 창을 여는 함수 모음. 창 내용 컴포넌트는 components/에 두고, 여기에는 여는 함수만 둔다.
 // 컴포넌트와 함수를 한 파일에서 같이 내보내면 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다 (코드 리뷰 29번)
 import { Write } from './components/WriteSheet'
-import type { Post } from './data/types'
+import { AskEdit } from './components/AskEditSheet'
+import type { Ask, Post } from './data/types'
 import { toLogin } from './nav'
 import { useSessionStore } from './stores/session'
 import { openSheet, toast } from './ui'
@@ -11,4 +12,9 @@ import { openSheet, toast } from './ui'
 export function writeSheet(edit: Post) {
   if (!useSessionStore.getState().loggedIn) { toast('로그인하면 글을 고칠 수 있어요'); return toLogin(`/post/${edit.id}`) }
   openSheet(() => <Write edit={edit} />)
+}
+
+/** 내 코디 부탁 고치기 창을 연다 (코디 부탁 보기의 [부탁 고치기], 12/3 정책 #181). 후보 옷 격자가 들어가 높게(tall) 연다 */
+export function askEditSheet(ask: Ask) {
+  openSheet(() => <AskEdit ask={ask} />, true)
 }

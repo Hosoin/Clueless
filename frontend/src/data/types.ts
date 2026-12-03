@@ -81,7 +81,12 @@ export type Friend = { user: string; nick: string; code: string; shared: number[
 export type FriendReq = { user: string; nick: string; code: string; why: string }
 
 /** 코디 부탁에 친구가 보낸 조합. ids(후보 옷 중 고른 옷 id, 종류마다 하나), say(한마디, 비울 수 있음), mine(내가 보낸 조합) */
-export type Proposal = { user: string; ids: number[]; say: string; ago: string; mine?: boolean }
+/** 조합에 달린 댓글 한 줄 (12/3, 정책 #181: 한마디는 따로 된 메모가 아니라 그 조합의 일반 댓글. 여러 개, 100자, 좋아요·대댓글 없음).
+ *  u: 쓴 사람 아이디, t: 내용, ago: 언제(글자) */
+export type PropComment = { u: string; t: string; ago: string }
+/** 친구가 보낸 조합. say는 예전 한마디(예시 데이터 호환용)로, 화면에서는 보낸 사람의 첫 댓글로 보여 준다.
+ *  cmts가 있으면 그게 댓글 목록 전부다(say도 그 안의 첫 댓글로 옮겨져 있다). rules.ts의 propComments로 읽는다 */
+export type Proposal = { user: string; ids: number[]; say: string; ago: string; mine?: boolean; cmts?: PropComment[] }
 
 /** 코디 부탁: 후보 옷을 올려 두면 친구가 그 안에서 조합을 골라 준다.
  *  - user: 부탁한 사람 아이디. mine이면 내가 올린 부탁
@@ -94,5 +99,7 @@ export type Proposal = { user: string; ids: number[]; say: string; ago: string; 
 export type Ask = {
   id: number; user: string; mine?: boolean; to: string[]
   q: string; sit: string; date: string; note: string; ago: string
+  /** 처음 올린 시각(밀리초). 입을 날이 없는 부탁의 마감(올린 뒤 120시간)을 세는 데 쓴다 (12/3, 정책 #181). 예시 부탁은 모두 입을 날이 있어 비어 있다 */
+  at?: number
   cands: number[]; props: Proposal[]; chosen: number | null
 }

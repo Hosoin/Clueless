@@ -750,6 +750,28 @@ html.winscroll .cm-fab{bottom:calc(var(--navh) + 10px)}
 .cm-ask .sub{margin:8px 0 0}
 .cm-askby{display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:13px;color:var(--soft)}
 .cm-quote{margin:14px 0 0;padding-left:12px;border-left:2px solid var(--line);font-size:14px;line-height:1.55;color:var(--muted)}
+/* 코디 부탁 마감 표시 (12/3, 정책 #181): 머리글 아래 작은 글자. 마감되면 흐리게 */
+.cm-due{margin:12px 0 0;font-size:12px;color:var(--ink);font-weight:500}
+.cm-due.off{color:var(--soft);font-weight:400}
+/* 조합의 한마디·댓글 (12/3, 정책 #181): 이름 굵게 + 내용, 아래 줄에 시간·[수정]·[삭제], 맨 아래 [댓글 달기] */
+.cm-thread{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+.cm-thread .th-row p{margin:0;font-size:14px;line-height:1.5;color:var(--muted);word-break:keep-all;overflow-wrap:anywhere}
+.cm-thread .th-row b{font-weight:500;color:var(--ink);margin-right:6px}
+.cm-thread .th-meta{display:flex;gap:12px;margin-top:2px;font-size:12px;color:var(--soft)}
+.cm-thread .link.xs{min-height:0;padding:0;font-size:12px;font-weight:500;color:var(--soft);text-decoration:none}
+.cm-thread .link.xs.ink{color:var(--ink)}
+.cm-thread .link.xs:disabled{opacity:.35}
+.cm-thread .th-add{align-self:flex-start;color:var(--ink)}
+.cm-thread .th-edit{display:flex;align-items:center;gap:10px}
+.cm-thread .th-edit input{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font:inherit;font-size:14px;color:var(--ink)}
+.cm-thread.sm .th-row p{font-size:13px}
+/* 부탁 고치기 창 (12/3, 정책 #181): 후보 옷 개수 제목, 후보가 고정됐을 때 안내, 후보 격자는 창 안에서 조금 작게 */
+.ae-k{margin:16px 0 0;font-size:12px;letter-spacing:.06em;color:var(--soft)}
+.ae-note{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.ae-grid{margin-top:10px}
+/* '내 조합 고치기' 제목 줄: 오른쪽에 [취소] */
+.cm-pickhead{display:flex;align-items:center;justify-content:space-between}
+.cm-pickhead .link{min-height:0;padding:0;font-size:13px}
 .cm-toprow{display:flex;justify-content:space-between;align-items:center;padding-right:22px}
 .cm-done{margin:16px 0 0;padding:14px 16px;border-radius:14px;background:var(--ph2);font-size:13px;line-height:1.6;color:var(--muted)}
 .cm-done b{font-weight:500;color:var(--ink)}
@@ -768,6 +790,19 @@ html.winscroll .cm-fab{bottom:calc(var(--navh) + 10px)}
 .cm-pill svg{width:12px;height:12px;stroke-width:2.2}
 /* 골라 주기: 종류마다 가로로 넘기는 후보 줄, 아래에 고른 옷이 쌓이는 줄 */
 .cm-lane{padding:18px 0 4px}
+/* 친구 부탁 화면 아래 '다른 친구의 조합' 작은 카드 (12/3, 정책 #181): 큰 조합 사진 대신 작은 옷 사진 한 줄 + 이름 + 한마디.
+   내가 고르는 칸과 섞여 보이지 않게 흰 카드로 감싸고, 사진은 64px로 작게 둔다 */
+.cm-others{margin-top:10px;padding-bottom:16px;border-top:1px solid var(--line)}
+.cm-others .cm-label em{font-style:normal;color:var(--ink);margin-left:4px}
+.cm-mini{padding:12px;border-radius:14px;background:var(--paper);margin-bottom:10px}
+.cm-mini.chosen{box-shadow:0 0 0 1.5px var(--ink)}
+.cm-mini .mini-thumbs{display:flex;gap:6px}
+.cm-mini .mini-thumbs span{flex:none;width:56px;height:68px;border-radius:8px;overflow:hidden;background:var(--ph)}
+.cm-mini .mini-thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.cm-mini .mini-by{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px}
+.cm-mini .mini-by b{font-weight:500}
+.cm-mini .mini-by .cm-pill{margin-left:auto}
+.cm-mini .mini-say{margin:6px 0 0;font-size:13px;line-height:1.5;color:var(--muted);word-break:keep-all}
 .cm-lane-h{display:flex;justify-content:space-between;align-items:baseline;margin:0;padding:0 22px 10px}
 .cm-lane-h b{font-size:14px;font-weight:500}
 .cm-lane-h span{font-size:12px;color:var(--soft)}
@@ -842,6 +877,15 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 #s-post .cmt span{gap:14px;margin-top:4px;font-size:12px;color:var(--soft)}
 #s-post .cmt span i{font-style:normal}
 #s-post .cmt .link.xs{min-height:0;padding:0;font-size:12px;font-weight:500;color:var(--soft);text-decoration:none}
+/* 글 수정 창의 사진 (12/3, 정책 #180: 사진도 수정 가능): 지금 사진(또는 새로 고른 사진)과 [사진 바꾸기] */
+.wr-photo{display:flex;align-items:flex-end;gap:12px;margin:14px 0 4px}
+.wr-photo img{width:96px;height:128px;object-fit:cover;border-radius:12px;background:var(--ph)}
+.wr-photo .btn{min-height:38px;padding:0 14px;font-size:13px}
+/* 내 댓글 고치기 칸 (12/3): 댓글 자리에서 바로 고친다. 칸 + [저장]·[취소] 한 줄 */
+#s-post .cmt-edit{display:flex;align-items:center;gap:10px}
+#s-post .cmt-edit input{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font:inherit;font-size:14px;color:var(--ink)}
+#s-post .cmt-edit .link.xs.ink{color:var(--ink)}
+#s-post .cmt-edit .link.xs:disabled{opacity:.35}
 #s-post .cmt .clike{width:28px;height:28px;min-width:28px;padding:0;margin-top:2px;justify-content:center}
 #s-post .cmt .clike .ic{width:15px;height:15px}
 #s-post .cmto{margin-top:8px;padding:0 2px}

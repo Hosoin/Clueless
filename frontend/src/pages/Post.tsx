@@ -3,6 +3,8 @@
 // 12/2 친구 개편: 친구 글과 내 글만 볼 수 있다(친구가 아닌 사람의 글 주소로 오면 커뮤니티로 돌려보냄).
 // 팔로우·글 저장 버튼과 챌린지 표시, 내 글의 공개 범위 표시는 없앴다.
 // '이 코디의 옷 · 내 옷장과 비교' 목록도 뺐다: 커뮤니티 테이블 초안(ootd_posts)에 글과 옷을 잇는 칸이 없다 (12/2)
+// 12/3 팀 정책(이슈 #180): 내 댓글은 [수정]·[삭제], 내 글이면 친구 댓글도 [삭제]할 수 있다(수정은 안 됨). 댓글은 100자, 공백만은 안 된다.
+//   답글·댓글 좋아요는 정책 밖이라 화면에서 숨겼다
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { Back, Cmt, Heart } from '../components/Icons'
@@ -23,7 +25,7 @@ export default function Post() {
   const nav = useNavigate()
   const { id } = useParams()
   // toggleCommentLike(댓글 좋아요)는 댓글 하트를 숨기면서(12/3) 쓰지 않아 빼 두었다. 하트를 되살리면 여기에도 다시 넣는다
-  const { posts, liked, friends, addComment, deleteComment, setReplyTo, toggleLike } = useMockStore()
+  const { posts, liked, friends, addComment, deleteComment, editComment, setReplyTo, toggleLike } = useMockStore()
   const { loggedIn, me } = useSessionStore()
   const postFrom = useViewStore((s) => s.postFrom)
   const p = posts.find((x) => x.id === Number(id))
@@ -33,6 +35,9 @@ export default function Post() {
   // 어느 댓글 밑에 달지는 p.replyTo(댓글 순서)가 정한다. 답글은 한 단계만 들여 쓰고 상대는 '@이름'으로 표시한다
   const [reWho, setReWho] = useState<string | null>(null)
   const [focusIn, setFocusIn] = useState(0)
+  // 고치고 있는 내 댓글의 순서와 고치는 글자 (안 고치면 null). 한 번에 댓글 하나만 고친다
+  const [editing, setEditing] = useState<number | null>(null)
+  const [editText, setEditText] = useState('')
   useEffect(() => { if (focusIn) { showIn(input.current); input.current?.focus({ preventScroll: true }) } }, [focusIn])
   if (!p) return <Navigate to={postFrom} replace />
   // 친구 글·내 글이 아니면 볼 수 없다 (커뮤니티는 친구끼리만). 주소를 직접 쳐서 들어온 경우를 막는다
@@ -72,13 +77,24 @@ export default function Post() {
       <div className={`cmt${re ? ' re' : ''}`} key={re ? `${i}-${j}` : i}>
         <Face mine={c.me} name={name} className={`cm-av ${re ? 'sm' : 'cmt-av'} ${c.me ? 'me' : ''}`} />
         <div className="cb">
-          <p><b>{name}</b>{c.to && <em className="at">@{nm(c.to)}</em>}{c.t}</p>
+          {editing === i && !re ? (
+            /* 내 댓글 고치기: 그 자리에서 고치고 [저장]·[취소]. 100자, 공백만이면 [저장]이 꺼진다 (정책 #180) */
+            <div className="cmt-edit">
+              <input autoFocus maxLength={100} value={editText} onChange={(e) => setEditText(e.target.value)} aria-label="댓글 고치기" />
+              <button className="link xs ink" disabled={!editText.trim()} onClick={() => {
+                if (editComment(p.id, i, editText)) { setEditing(null); toast('댓글을 고쳤어요') }
+              }}>저장</button>
+              <button className="link xs" onClick={() => setEditing(null)}>취소</button>
+            </div>
+          ) : <p><b>{name}</b>{c.to && <em className="at">@{nm(c.to)}</em>}{c.t}</p>}
           {/* 댓글 좋아요 수·[답글 달기]는 숨김 (12/3): 팀 커뮤니티 정책(이슈 #180·#181)에서 댓글 좋아요와 대댓글을 하지 않기로 함.
               코드와 가짜 데이터는 그대로 두고 화면에서만 가린다. 다시 보이려면 아래 주석을 푼다 */}
           <span>{c.ago}{/* c.likes > 0 && <i>좋아요 {c.likes}</i> */}
             {/* <button className="link xs" onClick={() => startReply(i, c)}>답글 달기</button> */}
-            {c.me && <button className="link xs" onClick={() => {
-              if (deleteComment(p.id, i, j)) toast('댓글을 지웠어요')
+            {/* 내 댓글: [수정]·[삭제]. 내 글이면 친구 댓글도 [삭제]만 (정책 #180: 글 작성자는 남의 댓글을 지울 수 있지만 고칠 수는 없다) */}
+            {c.me && !re && editing !== i && <button className="link xs" onClick={() => { setEditing(i); setEditText(c.t) }}>수정</button>}
+            {(c.me || mine) && editing !== i && <button className="link xs" onClick={() => {
+              if (deleteComment(p.id, i, j)) { if (editing !== null && editing >= i) setEditing(null); toast('댓글을 지웠어요') }
             }}>삭제</button>}
           </span>
         </div>
@@ -106,11 +122,13 @@ export default function Post() {
         <div className="pc-cap">
           <p><b>{who}</b>{p.body}</p>
           <button className={`pc-heart ${liked.has(p.id) ? 'on' : ''}`} aria-pressed={liked.has(p.id)} aria-label="좋아요" onClick={() => { if (needLogin('로그인하면 좋아요를 누를 수 있어요')) return; toggleLike(p.id) }}><Heart on={liked.has(p.id)} />{p.likes}</button>
-          <button className="pc-heart" aria-label="댓글 쓰기" onClick={() => setFocusIn(Date.now())}><Cmt />{p.cmts}</button>
+          <button className="pc-heart" aria-label="댓글 쓰기" onClick={() => setFocusIn(Date.now())}><Cmt />{cm.length}</button>
         </div>
         {/* 입은 옷은 보여 주지 않는다 (12/2): 오늘 코디는 사진과 한 줄만 올리고, 테이블 초안(ootd_posts)에도 글과 옷을 잇는 칸이 없다 */}
         <p className="pc-sub">{p.ago}</p>
-        <p className="secttl">댓글 {p.cmts}</p>
+        {/* 댓글 수는 보이는 댓글 목록의 개수로 센다 (12/3 버그: 가짜 데이터의 숫자 cmts와 실제 예시 댓글 수가 달라 '댓글 5'인데 목록이 비어 있었다.
+            정책 #180도 목록과 집계가 일치해야 한다고 한다). 서버를 연결하면 응답의 commentCount를 쓴다 */}
+        <p className="secttl">댓글 {cm.length}</p>
         {/* 답글(대댓글)은 숨김 (12/3): 예시 댓글에 들어 있는 답글도 보이지 않게 댓글 줄만 그린다. 다시 보이려면 아래 주석의 답글 부분을 되살린다
             {cm.map((c, i) => <Fragment key={i}>{row(c, i)}{c.replies.map((r, j) => row(r, i, j))}</Fragment>)} */}
         {cm.map((c, i) => <Fragment key={i}>{row(c, i)}</Fragment>)}

@@ -8,8 +8,9 @@
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import { CMTS, MY_CMTS, SEED_SHARED, seedAsks, seedFriendIn, seedFriendOut, seedFriends, seedHistory, seedItems, seedOutfits, seedPosts, seedSaved } from '../data/seed'
-import type { Ask, Comment, Friend, FriendReq, Hist, Item, Look, Outfit, Plan, Post, Proposal, Saved } from '../data/types'
+import type { Ask, Comment, PropComment, Friend, FriendReq, Hist, Item, Look, Outfit, Plan, Post, Proposal, Saved } from '../data/types'
 import { todayDateKey } from '../data/dates'
+import { propComments } from '../rules'
 
 /** 예시 댓글 한 줄([작성자, 내용, 언제, 좋아요, 답글])을 Comment로 바꾼다. 답글은 그 댓글 쓴 사람을 부른 것으로(to) 둔다 */
 const toCmt = (x: (typeof CMTS)[number]): Comment => ({ u: x[0], t: x[1], ago: x[2], likes: x[3] || 0, liked: false, replies: (x[4] || []).map((r) => ({ u: r[0], t: r[1], ago: r[2], likes: r[3] || 0, liked: false, replies: [], to: x[0] })) })
@@ -89,7 +90,8 @@ type MockActions = {
   /** 글 좋아요를 누르거나 푼다. 결과: 이제 눌렀으면 true */
   toggleLike: (id: number) => boolean
   createPost: (post: Omit<Post, 'id'>) => Post
-  updatePost: (id: number, updates: Partial<Pick<Post, 'body' | 't'>>) => void
+  /** 내 글을 고친다. 설명(body·카드 제목 t)과 사진(img)을 바꿀 수 있다 (12/3, 정책 #180: 사진·본문 모두 수정 가능) */
+  updatePost: (id: number, updates: Partial<Pick<Post, 'body' | 't' | 'img'>>) => void
   deletePost: (id: number) => void
   /** 내 글의 쓴 사람 아이디를 바꾼다 (프로필에서 아이디를 바꿀 때) */
   renameMyPosts: (handle: string) => void
@@ -98,6 +100,8 @@ type MockActions = {
   /** 댓글(replyIndex가 없으면) 또는 답글을 단다. 결과: 달았으면 true */
   addComment: (postId: number, replyIndex: number | undefined, comment: Comment) => boolean
   deleteComment: (postId: number, index: number, replyIndex?: number) => boolean
+  /** index번째 댓글의 내용을 고친다 (12/3, 정책 #180: 댓글 작성자는 자기 댓글 수정 가능). 결과: 고쳤으면 true */
+  editComment: (postId: number, index: number, text: string) => boolean
   /** 댓글 좋아요. 결과: 이제 눌렀으면 true */
   toggleCommentLike: (postId: number, index: number, replyIndex?: number) => boolean
   /** 받은 친구 요청을 수락한다: 요청 목록에서 빼고 친구로 넣는다 (예시라 그 친구가 보여 주는 옷은 비어 있다) */
@@ -117,11 +121,21 @@ type MockActions = {
   createAsk: (ask: Omit<Ask, 'id'>) => void
   /** 친구 부탁에 내 조합을 보낸다. 이미 보냈으면 보내지 않는다 */
   proposeAsk: (id: number, prop: Proposal) => void
+  /** 조합(askId의 pi번째)에 댓글을 단다 / ci번째 댓글을 고친다 / 지운다 (12/3, 정책 #181: 한마디는 조합의 일반 댓글).
+   *  예전 한마디(say)는 첫 댓글로 옮긴 뒤 다룬다(rules.ts의 propComments). 결과: 바꿨으면 true */
+  addPropComment: (id: number, pi: number, c: PropComment) => boolean
+  editPropComment: (id: number, pi: number, ci: number, text: string) => boolean
+  deletePropComment: (id: number, pi: number, ci: number) => boolean
+  /** 친구 부탁에 보낸 내 조합의 옷을 바꾼다 (12/3, 정책 #181: 자기 조합은 수정 가능, 채택된 조합은 불가). 결과: 바꿨으면 true */
+  updateProposal: (id: number, ids: number[]) => boolean
   /** 내 부탁에서 입을 조합을 정한다 (null이면 다시 고르기) */
   chooseProposal: (id: number, index: number | null) => void
   /** 내 코디 부탁을 취소한다 (12/3, 정책 이슈 #181). 서버에서는 기록을 남기고 새 제안만 막는 취소지만,
    *  취소한 부탁을 어떻게 보여 줄지는 FE·BE 합의 전이라 가짜 데이터에서는 목록에서 뺀다 */
   cancelAsk: (id: number) => void
+  /** 내 부탁을 고친다: 제목·상황·메모, 그리고 첫 조합이 오기 전이면 후보 옷도 (12/3, 정책 #181: 첫 제안이 오면 후보는 고정).
+   *  조합이 하나라도 왔는데 후보를 바꾸려 하거나, 제목이 비었거나, 후보가 비면 바꾸지 않는다. 입을 날은 마감 기준이라 고치지 않는다. 결과: 고쳤으면 true */
+  updateAsk: (id: number, up: Partial<Pick<Ask, 'q' | 'sit' | 'note' | 'cands'>>) => boolean
   /** 옷 등록에서 확정한 옷을 홈 코디 줄에도 넣는다 (맨 앞) */
   addItems: (items: Item[]) => void
   setItemExcluded: (id: number, on: boolean) => void
@@ -136,6 +150,18 @@ type MockActions = {
   /** 코디를 저장한다. 같은 코디가 이미 있으면 저장하지 않는다. 결과: 이미 있었으면 true */
   saveLook: (look: Look) => boolean
   reset: () => void
+}
+
+/** 조합 댓글 목록을 바꾸는 공통 처리 (addPropComment·editPropComment·deletePropComment가 씀).
+ *  id 부탁의 pi번째 조합에서 지금 댓글 목록(예전 한마디 say는 첫 댓글로 본다, rules.ts의 propComments)을 change로 바꾼다.
+ *  change가 null을 주면(빈 글·없는 댓글) 바꾸지 않는다. 바꾸면 say는 비우고 cmts에 목록 전부를 둔다. 결과: 바꿨으면 true */
+function changeProp(id: number, pi: number, change: (list: PropComment[]) => PropComment[] | null): boolean {
+  const s = useMockStore.getState(), a = s.asks.find((x) => x.id === id), p = a?.props[pi]
+  if (!a || !p) return false
+  const next = change(propComments(p))
+  if (!next) return false
+  useMockStore.setState({ asks: s.asks.map((x) => (x.id === id ? { ...x, props: x.props.map((q, j) => (j === pi ? { ...q, say: '', cmts: next } : q)) } : x)) })
+  return true
 }
 
 export const useMockStore = create<MockData & MockActions>()(devtools((set, get) => ({
@@ -182,6 +208,12 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     }))
     return true
   },
+  editComment: (postId, index, text) => {
+    const post = get().posts.find((p) => p.id === postId)
+    if (!post?.cmList?.[index] || !text.trim()) return false
+    set((s) => ({ posts: mapPost(s.posts, postId, (p) => ({ ...p, cmList: (p.cmList ?? []).map((c, i) => (i === index ? { ...c, t: text.trim() } : c)) })) }))
+    return true
+  },
   toggleCommentLike: (postId, index, replyIndex) => {
     const c = get().posts.find((p) => p.id === postId)?.cmList?.[index]
     const target = replyIndex === undefined ? c : c?.replies[replyIndex]
@@ -211,11 +243,28 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     ids.forEach((id) => { if (on) shared.add(id); else shared.delete(id) })
     return { shared }
   }),
-  createAsk: (ask) => set((s) => ({ aid: s.aid + 1, asks: [{ ...ask, id: s.aid + 1 }, ...s.asks] })),
+  // 올린 시각(at)을 같이 적어 둔다. 입을 날이 없으면 이 시각 + 120시간이 마감이다 (rules.ts의 askDeadline)
+  createAsk: (ask) => set((s) => ({ aid: s.aid + 1, asks: [{ ...ask, at: ask.at ?? Date.now(), id: s.aid + 1 }, ...s.asks] })),
   proposeAsk: (id, prop) => set((s) => ({
     asks: s.asks.map((a) => (a.id === id && !a.props.some((p) => p.mine) ? { ...a, props: [...a.props, prop] } : a)),
   })),
   chooseProposal: (id, index) => set((s) => ({ asks: s.asks.map((a) => (a.id === id ? { ...a, chosen: index } : a)) })),
+  addPropComment: (id, pi, c) => changeProp(id, pi, (list) => (c.t.trim() ? [...list, { ...c, t: c.t.trim() }] : null)),
+  editPropComment: (id, pi, ci, text) => changeProp(id, pi, (list) => (list[ci] && text.trim() ? list.map((x, i) => (i === ci ? { ...x, t: text.trim() } : x)) : null)),
+  deletePropComment: (id, pi, ci) => changeProp(id, pi, (list) => (list[ci] ? list.filter((_, i) => i !== ci) : null)),
+  updateProposal: (id, ids) => {
+    const a = get().asks.find((x) => x.id === id), i = a ? a.props.findIndex((p) => p.mine) : -1
+    // 내 조합이 없거나, 그 조합이 채택됐거나, 옷이 비었으면 바꾸지 않는다
+    if (!a || i < 0 || a.chosen === i || !ids.length) return false
+    set((s) => ({ asks: s.asks.map((x) => (x.id === id ? { ...x, props: x.props.map((p, j) => (j === i ? { ...p, ids: [...ids] } : p)) } : x)) }))
+    return true
+  },
+  updateAsk: (id, up) => {
+    const a = get().asks.find((x) => x.id === id)
+    if (!a || (up.q !== undefined && !up.q.trim()) || (up.cands && (a.props.length > 0 || !up.cands.length))) return false
+    set((s) => ({ asks: s.asks.map((x) => (x.id === id ? { ...x, ...up, ...(up.q !== undefined ? { q: up.q.trim() } : {}) } : x)) }))
+    return true
+  },
   cancelAsk: (id) => set((s) => ({ asks: s.asks.filter((a) => a.id !== id) })),
 
   addItems: (items) => set((s) => ({ items: [...items, ...s.items] })),
