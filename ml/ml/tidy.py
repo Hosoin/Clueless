@@ -4,8 +4,8 @@
 흐름: 분류값으로 영어 옷 설명을 만들고 → 프롬프트(버전 관리) → Azure OpenAI 이미지 편집 → 배경 제거 후 종류별 기준 위치로 맞춤
      (아바타에 칸별로 겹쳐 입힐 수 있게, 생성 1번으로 두 용도) → 품질 검사(원본 크롭과 FashionCLIP 유사도)
 - 입력은 배경을 지운 크롭만 (원본 사진·사람·얼굴이 서비스 밖으로 나가지 않게)
-- 설정: AOAI_ENDPOINT, AOAI_KEY, AOAI_DEPLOYMENT (ml/.env 또는 환경 변수, 값은 출력하지 않음)
-- 요금: gpt-image-2.5 1장 약 $0.023 (입력 이미지 약 1,500 + 출력 약 340 토큰, 11/26 실측)
+- 설정: AOAI_ENDPOINT, AOAI_KEY, AOAI_DEPLOYMENT (옷 정리 배포, 지금 gpt-image-25-flare) (ml/.env 또는 환경 변수, 값은 출력하지 않음)
+- 요금: gpt-image-2.5 1장 약 $0.023 (입력 이미지 약 1,500 + 출력 약 340 토큰, 11/26 실측). flare도 같음 (12/3 VM 실측)
 
 프롬프트 시험 (직접 찍은 사진만, 중고거래·웹 사진 금지):
   uv run python -m ml.tidy 사진.jpg --category 상의 --sub 니트 --color 블랙 --sleeve 긴팔 [--version v2 v3]
@@ -36,7 +36,7 @@ QUALITY = "medium"
 # shortcut: 작은 로고가 다른 브랜드로 바뀐 경우(유사도 0.795, 색 차이 7)는 두 기준으로 못 잡는다
 MIN_SIMILARITY = 0.75  # 원본 크롭과 결과의 FashionCLIP 코사인 유사도 (일부만 찍혀 다른 옷을 지어낸 경우 0.70)
 MAX_COLOR_SHIFT = 25.0  # 옷 픽셀 중앙값 색의 Lab 거리(ΔE). 색이 바뀌면 60 이상
-PRICE_PER_M = {"text": 5.0, "image_in": 8.0, "image_out": 30.0}  # gpt-image-2.5-sunburst Global 단가 ($/1M 토큰)
+PRICE_PER_M = {"text": 5.0, "image_in": 8.0, "image_out": 30.0}  # gpt-image-2.5 flare·sunburst 공통 Global 단가 ($/1M 토큰)
 
 COLOR_EN = {"화이트": "white", "아이보리": "ivory", "베이지": "beige", "카멜": "camel", "브라운": "brown", "블랙": "black", "차콜": "charcoal",
             "그레이": "grey", "네이비": "navy", "데님": "denim blue", "스카이": "sky blue", "카키": "khaki", "그린": "green", "버건디": "burgundy",

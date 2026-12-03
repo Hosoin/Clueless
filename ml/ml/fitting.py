@@ -10,7 +10,7 @@
 - 같은 옷 조합은 결과를 다시 쓴다 (cache_key). 생성은 매번 조금씩 달라서, 다시 만들지 않는 것이 일관성을 지키는 방법
 - 마네킹: WEIGHTS_DIR/mannequin_female.png, mannequin_male.png (가중치처럼 Git에 올리지 않고 VM에 복사).
   정면·차렷에 가까운 자세·흰 배경이면 기준점(목·허리·발목·색 검사 자리)은 그림에서 자동으로 잰다 (measure)
-- 설정: AOAI_ENDPOINT, AOAI_KEY, AOAI_DEPLOYMENT (tidy와 같음), FITTING_DEPLOYMENT (피팅만 다른 배포를 쓸 때),
+- 설정: AOAI_ENDPOINT, AOAI_KEY, FITTING_DEPLOYMENT (피팅 전용, 지금 gpt-image-25-fitting = sunburst, 1분 4장. 비우면 AOAI_DEPLOYMENT = 옷 정리 배포),
   FITTING_QUALITY (low|medium, 기본 low: medium과 거의 같고 조금 빠르고 쌈)
 
 시험 (직접 찍은 사진·팀 내부 사진만):
@@ -45,7 +45,7 @@ load_env("FITTING_")
 PROMPT_VERSION = "f3"  # f3: 아우터 아래 다른 상의가 있으면 아우터를 열어 입힌다 (안의 옷이 보이게)
 SIZE = "1024x1536"  # 세로 전신
 QUALITY = os.environ.get("FITTING_QUALITY", "low")  # low ≈ medium보다 빠름 (시험으로 정함)
-DEPLOYMENT = os.environ.get("FITTING_DEPLOYMENT", "")  # 비우면 AOAI_DEPLOYMENT (gpt-image-2.5-sunburst).
+DEPLOYMENT = os.environ.get("FITTING_DEPLOYMENT", "")  # 비우면 AOAI_DEPLOYMENT (옷 정리 배포, 지금 flare).
 # 12/1 시험: flare는 속도·요금이 같고(우리 Azure에서 평균 17.3초 vs sunburst 15.8초) 옷 디테일·색 보존은 sunburst가 조금 나아 sunburst로 정함
 MANNEQUINS = {"female": "mannequin_female.png", "male": "mannequin_male.png"}  # WEIGHTS_DIR 안
 RETRIES = int(os.environ.get("FITTING_RETRIES", "1"))  # 색 검사 실패 때 다시 만드는 횟수 (API)
@@ -440,7 +440,7 @@ def fit(garments: list[Garment], mannequin: Image.Image | None = None, quality: 
         deployment: str | None = None) -> tuple[Image.Image, dict]:
     """코디 → (입힌 사진 RGB, 정보 {ms, cost_usd, colors, passed, tries, prompt_version, quality}).
     색 검사에 실패하면 retries번까지 다시 만든다 (요금·시간이 그만큼 더 든다).
-    첫 생성이 실패하면 오류(429 = 한도)를 올려 보내고, 다시 만들기가 실패하면 (한도 1분 1장이면 보통 429) 앞 결과를 돌려준다."""
+    첫 생성이 실패하면 오류(429 = 한도)를 올려 보내고, 다시 만들기가 실패하면 (한도에 걸려 429 등) 앞 결과를 돌려준다."""
     mannequin = mannequin or load_mannequin()
     spots = measure(mannequin).spots
     images = [_png(mannequin), _png(layout(garments, mannequin))]
