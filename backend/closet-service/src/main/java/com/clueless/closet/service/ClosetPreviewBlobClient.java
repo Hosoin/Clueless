@@ -43,6 +43,7 @@ public class ClosetPreviewBlobClient {
     private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
     private static final Duration DOWNLOAD_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration UPLOAD_TIMEOUT = Duration.ofSeconds(30);
+    public static final Pattern MOCKUP_KEY = Pattern.compile("mockups/v[0-9]{1,3}/(top|bottom|outer|dress|layer)/[a-z][a-z_]{0,40}_(white|black)\\.webp");
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*");
     private static final String DRAFT_CONTAINER = "closet-drafts";
     // Deployed ML uses uuid4().hex; also accept the canonical hyphenated form without changing the key.
@@ -135,6 +136,17 @@ public class ClosetPreviewBlobClient {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         }
         return download(container, key).map(bytes -> new PreviewImage(imageType(bytes), bytes));
+    }
+
+    /** 추천 목업(기본 옷) 사진: 등록 의류 컨테이너의 mockups/v{n}/{종류}/{세부}_{white|black}.webp. 로그인한 누구나 읽음 (사용자 데이터 아님). */
+    public Optional<PreviewImage> readMockup(String key) {
+        if (key == null || !MOCKUP_KEY.matcher(key).matches()) {
+            return Optional.empty();
+        }
+        if (items == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        return download(items, key).map(bytes -> new PreviewImage(imageType(bytes), bytes));
     }
 
     public boolean isDraftKey(String key) {

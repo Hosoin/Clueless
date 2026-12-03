@@ -59,6 +59,26 @@ public class ClosetPreviewController {
         }
     }
 
+    /** 추천에 섞인 기본 옷(목업) 사진. key = 추천 응답의 목업 경로 (mockups/v1/bottom/denim_black.webp). */
+    @GetMapping("/api/closet/mockup")
+    public ResponseEntity<byte[]> mockup(@AuthenticationPrincipal ClosetOidcUser principal, HttpServletRequest request) {
+        if (principal == null || principal.userId() <= 0) {
+            return result(HttpStatus.UNAUTHORIZED).build();
+        }
+        String[] values = request.getParameterValues("key");
+        if (values == null || values.length != 1 || !ClosetPreviewBlobClient.MOCKUP_KEY.matcher(values[0]).matches()) {
+            return result(HttpStatus.BAD_REQUEST).build();
+        }
+        try {
+            return blobs.readMockup(values[0])
+                    .map(image -> ResponseEntity.ok().cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(1)).cachePrivate())
+                            .header("X-Content-Type-Options", "nosniff").contentType(image.mediaType()).body(image.bytes()))
+                    .orElseGet(() -> result(HttpStatus.NOT_FOUND).build());
+        } catch (ResponseStatusException ex) {
+            return result(HttpStatus.valueOf(ex.getStatusCode().value())).build();
+        }
+    }
+
     private static ResponseEntity.BodyBuilder result(HttpStatus status) {
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
                 .header("X-Content-Type-Options", "nosniff");

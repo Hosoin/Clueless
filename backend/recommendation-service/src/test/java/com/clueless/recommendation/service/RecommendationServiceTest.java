@@ -48,6 +48,7 @@ class RecommendationServiceTest {
     @Test
     void finalQuotaCheckAndSaveRunOnlyAfterMlAndChangeRemaining() {
         validMl();
+        when(store.sex(USER)).thenReturn("MALE");
         when(store.usage(USER, DAY)).thenReturn(3, 4);
         when(store.lockEligibleItems(USER, List.of(DRESS.id()))).thenReturn(List.of(DRESS));
         var result = service.recommend(USER, STYLE, () -> null);
@@ -55,12 +56,13 @@ class RecommendationServiceTest {
         assertThat(result.items()).singleElement().satisfies(item -> assertThat(item.id()).isEqualTo("13"));
 
         var callOrder = inOrder(ml, transactions, store);
-        callOrder.verify(ml).recommend(any());
+        callOrder.verify(ml).recommend(argThat(body -> "MALE".equals(body.path("sex").asString(null)) && STYLE.equals(body.path("style").asString(null))));
         callOrder.verify(transactions).getTransaction(any());
         callOrder.verify(store).lockUser(USER);
-        callOrder.verify(store).lockEligibleItems(USER, List.of(DRESS.id()));
         callOrder.verify(store).usage(USER, DAY);
-        callOrder.verify(store).save(USER, DAY, result.requestId(), STYLE, List.of(DRESS.id()));
+        callOrder.verify(store).todaysOutfits(USER, DAY);
+        callOrder.verify(store).lockEligibleItems(USER, List.of(DRESS.id()));
+        callOrder.verify(store).save(USER, DAY, result.requestId(), STYLE, List.of(DRESS.id()), java.util.Set.of());
         callOrder.verify(transactions).commit(transaction);
     }
 
@@ -70,7 +72,7 @@ class RecommendationServiceTest {
         when(store.usage(USER, DAY)).thenReturn(4, 5);
         fails(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_REACHED");
         verify(transactions).rollback(transaction);
-        verify(store, never()).save(anyLong(), any(), any(), any(), any());
+        verify(store, never()).save(anyLong(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -78,7 +80,7 @@ class RecommendationServiceTest {
         validMl();
         fails(HttpStatus.CONFLICT, "CLOSET_CHANGED");
         verify(transactions).rollback(transaction);
-        verify(store, never()).save(anyLong(), any(), any(), any(), any());
+        verify(store, never()).save(anyLong(), any(), any(), any(), any(), any());
     }
 
     @ParameterizedTest
@@ -121,6 +123,30 @@ class RecommendationServiceTest {
         assertThatExceptionOfType(ResponseStatusException.class)
                 .isThrownBy(() -> service.select(USER, UUID.randomUUID()))
                 .satisfies(error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    void picksTheUnseenOutfitUnderTheLockWithTheDayFixedAfterLocking() {
+        var shirt = new ClosetItem(7, "셔츠", "상의", null, "화이트", null, List.of(), List.of(), null, false);
+        when(store.candidates(USER, 501)).thenReturn(List.of(DRESS, shirt));
+        when(store.lockUser(USER)).thenReturn(true);
+        when(ml.recommend(any())).thenReturn(json.readTree("""
+                {"outfits":[{"items":["%d"],"roles":{},"template":"원피스","reasons":["a"]},
+                            {"items":["7"],"roles":{},"template":"상의","reasons":["b"]}],"model_version":"v1"}""".formatted(DRESS.id())));
+        var nextDay = new Day(DAY.now().plusDays(1), DAY.start().plusDays(1), DAY.end().plusDays(1));
+        // 첫 한도 확인은 어제, 잠근 뒤에는 오늘(자정을 넘김): 어제 본 코디가 아니라 오늘 기록으로 고르고 오늘로 저장
+        when(store.today()).thenReturn(DAY, nextDay);
+        when(store.usage(eq(USER), any())).thenReturn(0);
+        when(store.todaysOutfits(USER, DAY)).thenReturn(java.util.Set.of(java.util.Set.of(Long.toString(DRESS.id()))));
+        when(store.todaysOutfits(USER, nextDay)).thenReturn(java.util.Set.of());
+        when(store.lockEligibleItems(eq(USER), any())).thenReturn(List.of(DRESS));
+        var result = service.recommend(USER, null, () -> null);
+        assertThat(result.items()).extracting(RecommendationService.Item::id).containsExactly(Long.toString(DRESS.id()));
+        var order = inOrder(store);
+        order.verify(store).lockUser(USER);
+        order.verify(store).todaysOutfits(USER, nextDay);
+        order.verify(store).save(eq(USER), eq(nextDay), any(), any(), eq(List.of(DRESS.id())), any());
+        verify(store, never()).todaysOutfits(USER, DAY);
     }
 
     private void validMl() {

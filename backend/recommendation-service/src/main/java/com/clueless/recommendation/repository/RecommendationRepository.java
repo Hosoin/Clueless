@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -42,6 +43,12 @@ public class RecommendationRepository {
                 .param(userId).query(Long.class).optional().isPresent();
     }
 
+    /** 프로필 성별 (MALE·FEMALE, 없으면 null). */
+    public String sex(long userId) {
+        return jdbc.sql("SELECT sex FROM public.user_info WHERE id = ? AND status = 'ACTIVE'")
+                .param(userId).query(String.class).optional().orElse(null);
+    }
+
     public List<String> preferredStyles(long userId) {
         return jdbc.sql("SELECT preferred_styles FROM public.user_info WHERE id = ? AND status = 'ACTIVE'")
                 .param(userId).query((rs, n) -> labels(rs, "preferred_styles")).optional().orElse(List.of());
@@ -69,10 +76,23 @@ public class RecommendationRepository {
                 .query(Integer.class).single();
     }
 
-    public void save(long userId, Day day, UUID requestId, String style, Collection<Long> ids) {
-        jdbc.sql("INSERT INTO public.outfit_recs (request_id, user_id, style, recommended_at) VALUES (:requestId, :userId, :style, :at)")
+    /** 오늘 추천한 코디들의 조합 (사용자 옷 id + 목업 id). */
+    public Set<Set<String>> todaysOutfits(long userId, Day day) {
+        return Set.copyOf(inDay("""
+                SELECT array_to_string(array(
+                         SELECT i.closet_item_id::text FROM public.outfit_recs_items i WHERE i.request_id = r.request_id
+                         UNION ALL SELECT jsonb_array_elements_text(r.mockups)), ',')
+                FROM public.outfit_recs r
+                """ + " WHERE " + IN_DAY.replace("user_id", "r.user_id").replace("recommended_at", "r.recommended_at"), userId, day)
+                .query((rs, row) -> Set.of(rs.getString(1).split(","))).list());
+    }
+
+    public void save(long userId, Day day, UUID requestId, String style, Collection<Long> ids, Collection<String> mockups) {
+        jdbc.sql("""
+                INSERT INTO public.outfit_recs (request_id, user_id, style, recommended_at, mockups)
+                VALUES (:requestId, :userId, :style, :at, to_jsonb(CAST(:mockups AS text[])))""")
                 .param("requestId", requestId).param("userId", userId).param("style", style, Types.VARCHAR)
-                .param("at", day.now()).update();
+                .param("at", day.now()).param("mockups", mockups.toArray(String[]::new)).update();
         int inserted = jdbc.sql("""
                 INSERT INTO public.outfit_recs_items (request_id, closet_item_id)
                 SELECT :requestId, id FROM public.closet_items WHERE id IN (:ids)
