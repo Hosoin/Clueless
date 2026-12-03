@@ -44,7 +44,7 @@ import { RECOMMEND_STYLES } from '../api/outfits'
 import type { Recommendation, RecommendStyle } from '../api/outfits'
 import { errorText } from '../api/error'
 import { isUnauthorized } from '../queries/client'
-import { useOutfitsBusy, useRecommend, useRecommendBusy, useSaveRec, useSelectOutfit, useUnsaveRec } from '../queries/outfits'
+import { useOutfitsBusy, useRecommend, useRecommendBusy, useSelectOutfit } from '../queries/outfits'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
 import { useHomeCombo, useHomeStore } from '../stores/home'
@@ -157,7 +157,7 @@ export default function Home() {
   const pref = useSessionStore((s) => s.pref), region = useSessionStore((s) => s.region)
   const today = useClockStore((s) => s.today)
   const weather = useWeather()
-  const recommend = useRecommend(), saveRec = useSaveRec(), unsave = useUnsaveRec(), busy = useOutfitsBusy()
+  const recommend = useRecommend(), busy = useOutfitsBusy()
   // 추천을 받는 중인지 (하단 버튼·빈 카드의 '맞추는 중'용). busy는 고르기·저장까지 포함해 버튼 연타를 막는 데 쓴다
   const receiving = useRecommendBusy()
   const scrRef = useRef<HTMLElement>(null)
@@ -275,27 +275,6 @@ export default function Home() {
   // 보기를 바꾸면 맨 위로. 기기에 따라 화면 칸 또는 페이지 전체를 올린다 (scrollMode.ts)
   const setView = (v: typeof view) => { home.setHomeView(v); scrollToTop(scrRef.current) }
   /**
-   * 카드의 저장 버튼 (12/3): 받은 추천 코디를 '저장한 코디'에 넣는다 (queries/outfits.ts의 useSaveRec).
-   * 서버에 추천을 바로 저장하는 API가 없어 '오늘 입을래요 → 오늘 날짜로 저장 → 오늘 캘린더 되돌리기'로 저장한다(api/outfits.ts).
-   * 그래서 저장해도 오늘 입을 코디(캘린더)는 그대로다.
-   * - 이미 저장한 코디를 한 번 더 누르면 저장을 취소한다 (12/3): 그 저장한 코디를 지운다(DELETE, queries/calendar.ts의 useDeleteSavedOutfit).
-   *   이미 다른 곳(캘린더의 저장한 코디)에서 지워 서버에 없어도 취소된 것으로 본다 (queries/outfits.ts의 useUnsaveRec)
-   * - 되돌릴 때 쓸 '원래 고른 추천'은 이 기기에 적어 둔 것(day.picked) → 홈 저장소의 recPicked(오늘 받은 추천일 때만) 순서로 찾는다
-   */
-  const saveLook = (r: Recommendation) => {
-    if (busy) return
-    const savedId = day.saved[r.requestId]
-    if (savedId) {
-      return unsave.mutate({ requestId: r.requestId, savedOutfitId: savedId }, {
-        onSuccess: () => { setDay(loadTodayRecs(today)); toast('저장을 취소했어요') },
-      })
-    }
-    const prevPicked = day.picked ?? (recPicked && day.recs.some((x) => x.requestId === recPicked) ? recPicked : null)
-    saveRec.mutate({ requestId: r.requestId, prevPicked }, {
-      onSuccess: () => { setDay(loadTodayRecs(today)); toast('저장했어요. 캘린더의 저장한 코디에서 볼 수 있어요') },
-    })
-  }
-  /**
    * [코디 추천받기]를 눌렀을 때 (하단 고정 줄). 오늘 남은 횟수가 없으면 아무것도 하지 않는다 (버튼도 꺼짐).
    * 서버에 코디 추천을 하나 받는다 (queries/outfits.ts의 useRecommend). 내 지역 격자와 고른 스타일('추천'이면 보내지 않음)을 보낸다.
    * - 내 지역을 모르면(격자 없음) 보내지 않고 위치를 켜 달라고 알린다 (명세: location 필수)
@@ -364,7 +343,7 @@ export default function Home() {
             </div>
           ) : (
             <div className="looktrack" ref={trackRef} onScroll={onTrackScroll}>
-              {day.recs.map((r, i) => <LookCard key={r.requestId} rec={r} n={i + 1} style={styleOf(r)} saved={!!day.saved[r.requestId]} busy={busy} onSave={() => saveLook(r)} />)}
+              {day.recs.map((r, i) => <LookCard key={r.requestId} rec={r} n={i + 1} style={styleOf(r)} />)}
               {(!done || receiving) && (
                 /* key에 번호를 넣어 새 추천이 오면 빈 카드를 새로 만든다. 같은 칸을 다시 쓰면 브라우저가 맞춰 두던 이 칸을 따라
                    한 칸 뒤로 넘어가 버려서, 방금 받은 코디를 못 보고 다음 빈 카드가 보였다 (12/3) */
@@ -493,11 +472,8 @@ export default function Home() {
 const CheckIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.8 2.8L16.5 9.5" /></svg>
 
 /** 받은 추천 코디 한 장: 옷 사진 묶음(큰 칸 하나 + 나머지) · Look 번호 · 스타일 태그 · 저장 버튼 · 옷 이름들.
- *  서버 옷이라 사진·종류·이름만 보여 준다. 사진이 없으면 칸에 옷 이름을 적는다.
- *  - saved: 이 기기에서 저장한 코디인지 (저장 아이콘을 채워 보여 준다)
- *  - busy: 추천 받기·고르기·저장이 진행 중이면 저장 버튼을 막는다
- *  - onSave: 저장 버튼을 눌렀을 때 (Home의 saveLook. 저장한 코디면 저장 취소) */
-function LookCard({ rec, n, style, saved, busy, onSave }: { rec: Recommendation; n: number; style: string; saved: boolean; busy: boolean; onSave: () => void }) {
+ *  서버 옷이라 사진·종류·이름만 보여 준다. 사진이 없으면 칸에 옷 이름을 적는다 */
+function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: string }) {
   const its = [...rec.items].sort((a, b) => cardRank(a.category) - cardRank(b.category))
   const nameOf = (it: Recommendation['items'][number]) => it.name ?? it.sub_category ?? it.category
   return (
@@ -519,8 +495,11 @@ function LookCard({ rec, n, style, saved, busy, onSave }: { rec: Recommendation;
         <span className="no">Look {String(n).padStart(2, '0')}</span>
         <span className="lc-right">
           <span className="st">{style}</span>
-          {/* 저장 (12/3): 마음에 드는 코디를 나중에 입으려고 '저장한 코디'에 넣는다. 저장했으면 채운 아이콘, 한 번 더 누르면 저장 취소 */}
-          <button className={`lc-save ${saved ? 'on' : ''}`} aria-label={saved ? '저장 취소하기' : '이 코디 저장하기'} aria-pressed={saved} disabled={busy} onClick={onSave}><SaveIc on={saved} /></button>
+          {/* 저장 (자리만, 12/3): 마음에 드는 코디를 나중에 입으려고 '저장한 코디'에 넣는 버튼.
+              서버에는 추천 코디를 바로 저장하는 API가 없어 BE에 요청해 두었다. 그때까지는 누르면 곧 열린다는 알림만 띄운다.
+              (예전에 '오늘 입을래요 → 날짜로 저장 → 캘린더 되돌리기'로 이어 붙여 저장했지만 요청이 여러 번 가고 불안정해 뺐다)
+              API가 생기면 queries/에 저장 훅을 만들어 여기서 부르고, 저장한 코디는 채운 아이콘(SaveIc on)으로 보인다 */}
+          <button className="lc-save" aria-label="이 코디 저장하기" onClick={() => toast('저장 기능은 곧 열려요')}><SaveIc on={false} /></button>
         </span>
       </div>
       <p className="lc-names">{its.map(nameOf).join(' · ')}</p>
