@@ -293,6 +293,8 @@ html.winscroll .stick{bottom:var(--navh)}
 .one-tip{border:1px solid var(--line);background:var(--ivory);padding:16px}
 .one-tip b{display:block;font-size:13px;margin-bottom:8px}
 .sheet .one-tip p{margin:0;font-size:12px;line-height:1.7}
+/* 다시 찍기 안내의 한 항목. 항목마다 한 줄씩 쌓고, 항목 안의 줄바꿈(\n)도 보여 준다. 둘째 줄은 '· ' 뒤에 맞춰 들여 쓴다 (Upload.tsx retakeGuide) */
+.one-tip-line{display:block;white-space:pre-line;padding-left:.8em;text-indent:-.8em}
 /* 확인 창: 색을 아직 고르지 않았을 때 제목 옆 알림과 빈 색 동그라미 */
 .one-h4{display:flex;justify-content:space-between;align-items:baseline}
 .one-h4 .need{font-size:12px;font-weight:700;color:var(--danger)}

@@ -4,7 +4,7 @@
 // 그래서 함수 사이에서는 사진 객체 대신 id로 주고받고, 필요할 때 getTile(id)로 지금 값을 다시 읽는다
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
-import type { AnalyzeFailKind } from '../api/items'
+import type { AnalyzeFailKind, RetakeReason } from '../api/items'
 import type { Category } from '../data/types'
 
 /**
@@ -20,6 +20,8 @@ export type Status = 'resizing' | 'waiting' | 'analyzing' | 'done' | 'retake' | 
  * 올린 사진 한 장의 정리 상태.
  * - status: 분석 단계 (위 Status). error: 실패했을 때 보여 줄 문구 (실패가 아니면 null)
  * - failKind: 실패했을 때 사용자가 할 수 있는 일 (api/items.ts의 AnalyzeFailKind). 확인 창과 사진 칸이 이 값으로 버튼을 고른다
+ * - retakeReason: 서버가 다시 찍으라고 한 이유 (api/items.ts의 RetakeReason, 모르면 null). status가 retake일 때만 읽는다.
+ *   확인 창이 이 값으로 안내 문구를 고른다 (bg_fail이면 배경을 바꿔 찍게)
  * - name·cat·sub·color·material: 옷장에 넣을 값. 분석이 끝나면 AI 값으로 채워지고, 확인 창에서 바꿀 수 있다.
  *   종류·세부 종류·색을 바꾸면 name은 비워서, 옷장에 넣을 때 "색 세부 종류"로 새로 만든다 (AI 이름과 실제 값이 어긋나지 않게).
  *   재질은 이름에 들어가지 않아서 바꿔도 name을 비우지 않는다. 서버 분석은 재질을 주지 않아서 올린 사진은 재질이 null이다
@@ -30,7 +32,7 @@ export type Status = 'resizing' | 'waiting' | 'analyzing' | 'done' | 'retake' | 
  * - isNamed: 사용자가 확인 창의 이름 칸에 직접 쓴 이름인지. true면 종류·세부 종류·색을 바꿔도 이름을 비우지 않는다
  */
 export type Tile = {
-  id: number; img: string | null; file: Blob | null; status: Status; error: string | null; failKind: AnalyzeFailKind | null; draftId: string | null
+  id: number; img: string | null; file: Blob | null; status: Status; error: string | null; failKind: AnalyzeFailKind | null; retakeReason: RetakeReason | null; draftId: string | null
   name: string | null; cat: Category | null; sub: string | null; color: string | null; material: string | null; hex: string | null
   isNamed: boolean; memo: string
 }
