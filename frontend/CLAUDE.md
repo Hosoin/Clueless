@@ -29,11 +29,11 @@
 | 브랜치 | 역할 |
 | --- | --- |
 | `FE/feat/*`, `FE/fix/*` 등 | 작업 브랜치. 이름 앞에 `FE/`를 붙입니다. `frontend-dev`에서 따서 작업하고 `frontend-dev`로 PR을 올립니다 |
-| `frontend-dev` | 개발 통합 브랜치. 작업 브랜치 PR을 팀장이 승인해 머지합니다 |
-| `frontend` | 스테이징 브랜치. 개발 서버에 배포되며 여기서 테스트합니다 |
-| `main` | 스테이징에서 테스트가 통과한 변경만 PR로 반영합니다 |
+| `frontend-dev` | 개발 통합이자 배포 기준. 작업 브랜치 PR을 팀장이 승인해 머지하고, VM 개발 서버가 이 브랜치로 배포됩니다 |
+| `frontend` | 당분간 쓰지 않습니다 (`frontend-dev → frontend` 반영 보류) |
+| `main` | 운영 (전체 팀 공용) |
 
-흐름: `frontend-dev`에서 작업 브랜치 생성 → 작업 → `frontend-dev`로 PR(팀장 승인) → PR이 쌓이면 `frontend`로 PR → 개발 서버에서 테스트 → `main`으로 PR
+흐름: `frontend-dev`에서 작업 브랜치 생성 → 작업 → `frontend-dev`로 PR(팀장 승인) → VM에 `frontend-dev` 배포 → 개발 서버에서 테스트
 
 - `frontend-dev`, `frontend`, `main`에는 직접 커밋하지 않고 항상 PR로 반영합니다.
 - 작업 브랜치는 `git switch -c FE/<type>/<설명> --no-track origin/frontend-dev`로 땁니다. `--no-track` 없이 따면 `git push`가 `frontend-dev`로 갑니다 (`docs/knowledge/playbooks/GIT_AND_DEPLOY.md`).

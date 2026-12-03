@@ -7,7 +7,7 @@
 - **`frontend-dev`가 실질적인 배포 브랜치**이고 모든 개발 작업이 여기로 모입니다.
 - `frontend-dev → frontend` PR(예: #178)은 당분간 신경 쓰지 않습니다.
 - **VM도 `frontend-dev`를 기준으로 배포합니다** (2026-12-04 확인).
-- `GIT_CONVENTION.md`·`README.md`는 아직 `frontend`를 스테이징·배포 브랜치로 적고 있고, README의 VM 배포 절차도 `git clone -b frontend`입니다. 실제와 다르니, 그 문서를 따라 할 때는 `frontend` 대신 `frontend-dev`로 읽습니다.
+- `GIT_CONVENTION.md`·`README.md`(VM 배포 절차)·`CLAUDE.md`도 `frontend-dev` 기준으로 고쳤습니다 (2026-12-04). `frontend`·`main`으로 올리는 흐름은 정해지면 그 문서들과 함께 고칩니다.
 - 그래서 `frontend-dev`에 들어간 것은 곧 배포될 것으로 보고, BE가 아직 배포하지 않은 API를 부르는 코드는 BE 머지·배포 순서를 확인한 뒤 넣습니다.
 
 ## 작업 브랜치 따기 (절차)
@@ -47,7 +47,7 @@ git switch -c FE/<type>/<짧은-설명> --no-track origin/frontend-dev
 
 ## 배포 (VM, Docker)
 
-- 절차 전문은 `frontend/README.md`의 "배포하기"입니다 (브랜치는 `frontend-dev`로 바꿔 읽기). 요약: VM에서 `frontend-dev`를 받고 → `docker build`(빌드 인자 `VITE_CLOSET_LOGIN_URL`, `VITE_KAKAO_JS_KEY`) → `docker run --network <백엔드 네트워크> -p 80:80`.
+- 절차 전문은 `frontend/README.md`의 "배포하기"입니다. 요약: VM에서 `frontend-dev`를 받고 → `docker build`(빌드 인자 `VITE_CLOSET_LOGIN_URL`, `VITE_KAKAO_JS_KEY`) → `docker run --network <백엔드 네트워크> -p 80:80`.
 - nginx가 `/api/outfits`는 `RECOMMENDATION_UPSTREAM`, 그 밖의 `/api`는 `API_UPSTREAM`으로 보냅니다.
 - 주소·키 값은 문서와 커밋에 적지 않습니다 (빌드 인자·VM의 파일에만).
 - `frontend-dev`에 들어간 커밋은 다음 VM 배포에 그대로 실립니다. 잘못 들어간 커밋을 되돌렸으면 VM에 이미 배포됐는지 확인하고, 배포됐으면 다시 배포합니다.
