@@ -158,6 +158,17 @@ class ClosetTidyTest {
     }
 
     @Test
+    void busyMlPausesTheWorkerBeforeClaimingAgain() {
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB));
+        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false));
+        worker.tick(); // 429 → 30초 쉼
+        worker.tick(); // 쉬는 중: 새로 가져가지 않음
+        verify(items, times(1)).claimTidy(anyInt(), anyInt());
+        verify(items).retryTidy(ITEM, TOKEN, true);
+    }
+
+    @Test
     void tidyClientSendsKoreanFieldsWithTheServerKeyAndDecodesBothImages() throws Exception {
         var received = new AtomicReference<String>();
         var reply = new AtomicReference<>(new Object[] {200, """
