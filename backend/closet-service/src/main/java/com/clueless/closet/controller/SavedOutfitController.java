@@ -46,6 +46,7 @@ public class SavedOutfitController {
 
     private static final Pattern DATE = Pattern.compile("(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}");
     private static final Pattern ID = Pattern.compile("[1-9][0-9]{0,18}");
+    private static final Pattern UUID_TEXT = Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
     private static final int MAX_JSON_BYTES = 64 * 1024;
 
     private final SavedOutfitRepository outfits;
@@ -97,13 +98,26 @@ public class SavedOutfitController {
             return result(HttpStatus.UNAUTHORIZED).build();
         }
         try {
-            var date = readField(request, "calendarDate");
-            if (!date.isString() || !DATE.matcher(date.stringValue()).matches()) {
+            // {"calendarDate":"YYYY-MM-DD"} 또는 {"requestId":"추천 UUID"} 중 정확히 하나
+            var input = readObject(request);
+            long id;
+            if (input.has("calendarDate")) {
+                var date = input.get("calendarDate");
+                if (!date.isString() || !DATE.matcher(date.stringValue()).matches()) {
+                    return result(HttpStatus.BAD_REQUEST).build();
+                }
+                id = writes.copyFromCalendar(principal.userId(), LocalDate.parse(date.stringValue()));
+            } else if (input.has("requestId")) {
+                var requestId = input.get("requestId");
+                if (!requestId.isString() || !UUID_TEXT.matcher(requestId.stringValue()).matches()) {
+                    return result(HttpStatus.BAD_REQUEST).build();
+                }
+                id = writes.copyFromRecommendation(principal.userId(), java.util.UUID.fromString(requestId.stringValue()));
+            } else {
                 return result(HttpStatus.BAD_REQUEST).build();
             }
-            long id = writes.copyFromCalendar(principal.userId(), LocalDate.parse(date.stringValue()));
             return result(HttpStatus.CREATED).body(new CreatedOutfit(Long.toString(id)));
-        } catch (DateTimeParseException | JacksonException | IOException ex) {
+        } catch (DateTimeParseException | IllegalArgumentException | JacksonException | IOException ex) {
             return result(HttpStatus.BAD_REQUEST).build();
         } catch (DataAccessException | TransactionException ex) {
             return result(HttpStatus.SERVICE_UNAVAILABLE).build();
@@ -171,6 +185,18 @@ public class SavedOutfitController {
         } catch (ResponseStatusException ex) {
             return result(HttpStatus.valueOf(ex.getStatusCode().value())).build();
         }
+    }
+
+    private JsonNode readObject(HttpServletRequest request) throws IOException {
+        var body = request.getInputStream().readNBytes(MAX_JSON_BYTES + 1);
+        if (body.length > MAX_JSON_BYTES) {
+            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
+        }
+        var input = json.readTree(body);
+        if (input == null || !input.isObject() || input.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return input;
     }
 
     private JsonNode readField(HttpServletRequest request, String field) throws IOException {

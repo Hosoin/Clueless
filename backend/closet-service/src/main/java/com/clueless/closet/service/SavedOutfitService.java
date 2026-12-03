@@ -33,6 +33,25 @@ public class SavedOutfitService {
                 mockups.toArray(String[]::new));
     }
 
+    /**
+     * 추천 코디를 새 저장 코디로 (#191): 그 추천의 내 옷 + 기본 옷(목업)을 그대로. 캘린더·선택 상태·추천 횟수는 안 바꾼다.
+     * 본인 추천이 아니면 404, 확정이 아닌 옷이 섞였거나 아무것도 없으면 409 (지운 옷은 그대로 저장, 사진만 안 나감).
+     */
+    @Transactional
+    public long copyFromRecommendation(long userId, java.util.UUID requestId) {
+        lockUser(userId);
+        if (!outfits.lockRecommendation(userId, requestId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var items = outfits.lockRecommendationItems(userId, requestId);
+        var mockups = outfits.recommendationMockups(requestId);
+        if (items.isEmpty() && mockups.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        return outfits.insert(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new),
+                mockups.toArray(String[]::new));
+    }
+
     @Transactional
     public void replace(long userId, long savedId, Long[] ids, String[] mockups) {
         lockUser(userId);

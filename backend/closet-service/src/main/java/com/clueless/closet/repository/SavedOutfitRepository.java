@@ -51,6 +51,29 @@ public class SavedOutfitRepository {
                 .param(calendarId).query((rs, row) -> CalendarRepository.mockups(rs)).optional().orElse(List.of());
     }
 
+    /** 본인 추천이면 잠그고 true (outfit_recs, 추천 서비스가 쓰는 표를 읽기만). */
+    public boolean lockRecommendation(long userId, java.util.UUID requestId) {
+        return jdbc.sql("SELECT 1 FROM public.outfit_recs WHERE user_id = ? AND request_id = ? FOR SHARE")
+                .params(userId, requestId).query(Integer.class).optional().isPresent();
+    }
+
+    /** 추천에 든 옷 전부 (지운 옷 포함, 일부만 복사하지 않게 쓸 수 없는 옷도 같이 읽음). */
+    public List<CalendarItem> lockRecommendationItems(long userId, java.util.UUID requestId) {
+        return jdbc.sql("""
+                SELECT item.id, (item.id > 0 AND item.user_id = :userId AND item.status = 'CONFIRMED') AS usable
+                FROM public.outfit_recs_items link
+                JOIN public.closet_items item ON item.id = link.closet_item_id
+                WHERE link.request_id = :requestId
+                ORDER BY item.id FOR SHARE OF link, item
+                """).param("userId", userId).param("requestId", requestId)
+                .query((rs, row) -> new CalendarItem(rs.getLong("id"), rs.getBoolean("usable"))).list();
+    }
+
+    public List<String> recommendationMockups(java.util.UUID requestId) {
+        return jdbc.sql("SELECT ARRAY(SELECT jsonb_array_elements_text(r.mockups)) AS mockups FROM public.outfit_recs r WHERE r.request_id = ?")
+                .param(requestId).query((rs, row) -> CalendarRepository.mockups(rs)).optional().orElse(List.of());
+    }
+
     public List<CalendarItem> lockCalendarItems(long userId, long calendarId) {
         // Read every link; filtering unusable items here would permit a partial copy.
         return jdbc.sql("""

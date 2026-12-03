@@ -167,6 +167,43 @@ class SavedOutfitPostgresIntegrationTest {
     }
 
     @Test
+    void recommendationCanBeSavedWithItsDefaultClothesWithoutTouchingCalendarOrSelection() throws Exception {
+        String mock = "mock:bottom/denim_black";
+        org.mockito.Mockito.when(mockups.describe(mock)).thenReturn(
+                new MockupCatalog.Mockup(mock, "mockups/v1/bottom/denim_black.webp", "블랙 데님", "하의"));
+        long shirt = item(owner, 1, "흰 셔츠", "상의", "CONFIRMED", "Y", null);
+        long gone = item(owner, 2, "지운 니트", "상의", "CONFIRMED", "N", "items/" + owner + "/gone.webp");
+        long draft = item(owner, 3, "확정 전", "하의", "DRAFT", "Y", null);
+        long other = user();
+        String token = csrf(member);
+        UUID mine = recommendation(owner, "[\"" + mock + "\"]", shirt, gone);
+
+        // 내 옷 + 지운 옷 + 기본 옷 그대로 새 저장 코디 (지운 옷은 사진만 null)
+        String created = write(jsonRequest(post(SAVED), "{\"requestId\":\"%s\"}".formatted(mine)), token)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String savedId = json.readTree(created).get("savedOutfitId").stringValue();
+        mvc.perform(get(SAVED).session(member)).andExpect(status().isOk()).andExpect(content().json("""
+                {"outfits":[{"savedOutfitId":"%s","items":[
+                  {"id":"%d","name":"흰 셔츠","category":"상의","previewUrl":null},
+                  {"id":"%d","name":"지운 니트","category":"상의","previewUrl":null},
+                  {"id":"%s","name":"블랙 데님","category":"하의","previewUrl":"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp","mock":true}]}]}
+                """.formatted(savedId, shirt, gone, mock), JsonCompareMode.LENIENT));
+        // 보낼 때마다 새로, 캘린더·선택 상태는 그대로
+        write(jsonRequest(post(SAVED), "{\"requestId\":\"%s\"}".formatted(mine.toString().toUpperCase())), token).andExpect(status().isCreated());
+        assertThat(db.queryForObject("SELECT count(*) FROM public.saved_outfits WHERE user_id = ?", Integer.class, owner)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT count(*) FROM public.outfit_calendar WHERE user_id = ?", Integer.class, owner)).isZero();
+        assertThat(db.queryForObject("SELECT selected_yn FROM public.outfit_recs WHERE request_id = ?", String.class, mine)).isEqualTo("N");
+
+        // 남의 추천·없는 추천 404, 확정 전 옷이 든 추천 409, 형식·두 칸 400 — 아무것도 안 생김
+        write(jsonRequest(post(SAVED), "{\"requestId\":\"%s\"}".formatted(recommendation(other, "[]", item(other, 1, "남의 옷", "상의", "CONFIRMED", "Y", null)))), token).andExpect(status().isNotFound());
+        write(jsonRequest(post(SAVED), "{\"requestId\":\"%s\"}".formatted(UUID.randomUUID())), token).andExpect(status().isNotFound());
+        write(jsonRequest(post(SAVED), "{\"requestId\":\"%s\"}".formatted(recommendation(owner, "[]", shirt, draft))), token).andExpect(status().isConflict());
+        write(jsonRequest(post(SAVED), "{\"requestId\":\"not-a-uuid\"}"), token).andExpect(status().isBadRequest());
+        write(jsonRequest(post(SAVED), "{\"requestId\":\"%s\",\"calendarDate\":\"2024-02-29\"}".formatted(mine)), token).andExpect(status().isBadRequest());
+        assertThat(db.queryForObject("SELECT count(*) FROM public.saved_outfits WHERE user_id = ?", Integer.class, owner)).isEqualTo(2);
+    }
+
+    @Test
     void defaultClothesTravelThroughCalendarAndSavedOutfitsLikeOwnClothes() throws Exception {
         String mock = "mock:bottom/denim_black";
         org.mockito.Mockito.when(mockups.exists(mock)).thenReturn(true);
@@ -597,6 +634,15 @@ class SavedOutfitPostgresIntegrationTest {
                 INSERT INTO public.closet_items (id, user_id, name, category, color, status, disp_yn, image_blob)
                 OVERRIDING SYSTEM VALUE VALUES (?, ?, ?, ?, '검정', ?, ?, ?)
                 """, id, user, name, category, status, visible, key);
+        return id;
+    }
+
+    private UUID recommendation(long user, String mockupsJson, long... items) {
+        UUID id = UUID.randomUUID();
+        db.update("INSERT INTO public.outfit_recs (request_id, user_id, recommended_at, mockups) VALUES (?, ?, now(), CAST(? AS jsonb))", id, user, mockupsJson);
+        for (long item : items) {
+            db.update("INSERT INTO public.outfit_recs_items (request_id, closet_item_id) VALUES (?, ?)", id, item);
+        }
         return id;
     }
 

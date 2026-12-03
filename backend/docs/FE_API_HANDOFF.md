@@ -508,10 +508,13 @@ X-CSRF-TOKEN: <같은 세션의 토큰>
 | 동작 | 요청 | 성공 |
 |---|---|---|
 | 활성 날짜의 현재 구성 저장 | `POST /api/saved-outfits` · `{"calendarDate":"2026-12-02"}` | `201` · `{"savedOutfitId":"42"}` |
+| **추천 코디 저장 (#191, 12/3 추가)** | `POST /api/saved-outfits` · `{"requestId":"추천 UUID"}` (`calendarDate`와 둘 중 하나) | `201` · `{"savedOutfitId":"43"}` |
 | 기존 저장 코디 구성 전체 교체 | `PUT /api/saved-outfits/42` · `{"closetItemIds":["3","4"]}` | `204`, 빈 본문 |
 | 기존 저장 코디 물리 삭제 | `DELETE /api/saved-outfits/42` · **본문 없음** | `204`, 빈 본문 |
 
 위 ID와 날짜는 형식 예시다. POST·PUT은 `Content-Type: application/json`이며 JSON은 표에 지정한 필드만 정확히 보낸다. `user_id`, 추천 출처, `savedAt` 등을 추가하지 않는다. 잘못된 입력은 `400`, 본문 크기 초과는 `413`, 지원하지 않는 Content-Type은 `415`다. 세션·CSRF 오류는 기존 인증 계약을 따른다.
+
+**추천 코디 저장 (`requestId`)**: 내 추천(날짜 상관없음)의 **내 옷 + 기본 옷(`mock:…`)을 그대로** 새 저장 코디로 복사한다 (기본 옷만 있어도 저장). 캘린더·오늘 코디 선택·추천 횟수는 안 바뀐다. 보낼 때마다 새로 생성. 남의·없는 추천 `404`, 확정 전 옷이 섞였거나 비어 있으면 `409`, 두 칸 같이·UUID 형식 오류 `400`. **지운 옷은 그대로 남고 `previewUrl`만 null** → FE가 "삭제된 이미지입니다"로 표시.
 
 ### 저장·수정·삭제 경계
 

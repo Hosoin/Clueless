@@ -192,14 +192,16 @@ public class OpenApiDocs {
                                     {"outfits":[{"savedOutfitId":"15","savedAt":"2026-12-01T21:10:00+09:00",
                                      "items":[{"id":"42","name":"블랙 니트","category":"상의","previewUrl":"/api/closet/preview?id=42"}]}]}"""),
                             plain("401", "로그인 안 됨"), plain("503", "DB 오류")));
-            doc(api, "/api/saved-outfits", PathItem.HttpMethod.POST, "그날 코디를 저장", """
-                    `calendarDate`(`YYYY-MM-DD`)의 캘린더 코디를 복사해 저장한다 (다른 칸은 400).""", true)
+            doc(api, "/api/saved-outfits", PathItem.HttpMethod.POST, "그날 코디·추천 코디를 저장", """
+                    둘 중 정확히 하나: `calendarDate`(`YYYY-MM-DD`)의 캘린더 코디, 또는 `requestId`(내 추천 UUID)의 추천 코디를 복사해 새로 저장한다.
+                    추천 저장은 내 옷과 기본 옷(목업)을 그대로 복사하고 캘린더·선택 상태·추천 횟수는 바꾸지 않는다. 지운 옷은 그대로 남고 사진만 null.
+                    두 칸 같이·다른 칸은 400.""", true)
                     .requestBody(json("""
                             {"calendarDate":"2026-12-01"}"""))
                     .responses(responses(new ApiResponse().description("201 저장됨").content(new Content().addMediaType("application/json",
                                     new MediaType().schema(new ObjectSchema()).example(parse("{\"savedOutfitId\":\"16\"}")))),
                             plain("400", "형식 오류"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
-                            plain("404", "그날 코디 없음"), plain("409", "쓸 수 없는 옷이 섞임"), plain("503", "DB 오류")));
+                            plain("404", "그날 코디·내 추천 없음"), plain("409", "확정 전 옷이 섞였거나 비어 있음"), plain("503", "DB 오류")));
             doc(api, "/api/saved-outfits/{id}", PathItem.HttpMethod.PUT, "저장 코디 옷 바꾸기", """
                     `closetItemIds`(내 옷 id 목록, 중복 없이 1개 이상)로 통째로 바꾼다 (다른 칸은 400).""", true)
                     .requestBody(json("""
