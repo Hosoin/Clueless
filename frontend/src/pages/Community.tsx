@@ -88,7 +88,7 @@ export default function Community() {
               {toMe.map((a) => (
                 <button key={a.id} className="cm-row" onClick={() => nav(`/community/ask/${a.id}`)}>
                   <Face name={who(a.user)} className="cm-av" />
-                  <span className="mid"><b>{a.q}</b><small>{who(a.user)} · {wearDayLabel(a.date)}</small></span>
+                  <span className="mid"><b>{a.q}</b><small>{who(a.user)}{a.date ? ` · ${wearDayLabel(a.date)}` : ''}</small></span>
                   {askState(a) === 'chosen' ? <span className="cm-pill"><CheckIc />코디로 결정</span>
                     : askState(a) === 'sent' ? <span className="end">보냈어요</span> : <span className="end ink">골라 주기</span>}
                 </button>

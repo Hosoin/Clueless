@@ -2,8 +2,10 @@
 // - 주소: /community/ask/:id. 없는 부탁이면 커뮤니티로 돌려보낸다
 // - 친구 부탁(골라 주기): 종류마다 후보를 가로로 넘기며 하나씩 고른다. 상의·하의 등은 꼭, 덧입기·아우터는 골라도 안 골라도 된다(OPTIONAL_CATS).
 //   아래 줄에 고른 옷이 작게 쌓이고 필요한 종류를 다 고르면 [제안하기]가 켜진다.
-//   다른 친구의 조합은 내가 보낸 뒤에만 보인다 (먼저 보면 따라 고르게 돼서, 커뮤니티 목업 결정)
-// - 내 부탁: 받은 조합을 사진으로 비교하고 [이걸로 입기]로 정한다. 정하면 그 조합을 강조하고 나머지는 흐리게, [다시 고르기]로 되돌린다.
+//   다른 친구의 조합은 보내기 전에도 아래에 보인다 (팀 정책 이슈 #181, 12/3: 초대된 친구들은 서로의 조합과 한마디를 본다.
+//   예전 목업은 따라 고르지 않게 내가 보낸 뒤에만 보여 줬다)
+// - 내 부탁: 받은 조합을 사진으로 비교하고 [이걸로 입기]로 정한다. 정하면 그 조합을 강조하고 나머지는 흐리게 두고,
+//   다른 조합의 [이걸로 바꾸기]로 바로 바꾼다 (정책 #181: 채택은 최대 1개, 다른 조합으로 바꿀 수 있다. 예전의 [다시 고르기]는 뺐다)
 //   정해도 친구에게 알림은 가지 않는다(서버 알림 기능이 없음). 캘린더에도 아직 넣지 않는다: 후보가 예시 옷이라 서버 캘린더가 모르는 옷이다.
 //   커뮤니티 API와 진짜 옷장이 연결되면 a.date 날짜로 캘린더 API(PUT /api/calendar/{date})에 넣는다
 // - 내 부탁은 맨 아래 '부탁 취소'로 내린다 (12/3). 팀 정책(GitHub 이슈 #181)상 작성자는 부탁을 '취소'할 수 있고,
@@ -57,7 +59,8 @@ export default function CommunityAsk() {
     <div className="cm-ask">
       {!a.mine && <p className="cm-askby"><Face name={who(a.user)} className="cm-av sm" />{who(a.user)} · {a.ago}</p>}
       <h2 className="cm-title">{a.q}</h2>
-      <p className="sub">{a.sit} · {wearDayLabel(a.date)}{a.mine ? ` · ${a.to.map(who).join(', ')}에게` : ''}</p>
+      {/* 상황·입을 날은 선택이라(정책 #181) 있는 것만 잇는다 */}
+      <p className="sub">{[a.sit, a.date && wearDayLabel(a.date), a.mine && `${a.to.map(who).join(', ')}에게`].filter(Boolean).join(' · ')}</p>
       {a.note && <p className="cm-quote">{a.note}</p>}
     </div>
   )
@@ -65,23 +68,22 @@ export default function CommunityAsk() {
   // ── 내 부탁: 받은 조합 보고 정하기 ──
   if (a.mine) {
     const chosen = a.chosen
-    // 정했을 때 알림: 오늘이면 '오늘의 코디로', 다른 날이면 '12월 5일 코디로' (친구에게 알림은 보내지 않는다)
-    const decidedToast = a.date === todayDateKey() ? '오늘의 코디로 결정했어요' : `${formatDateKey(a.date)} 코디로 결정했어요`
+    // 정했을 때 알림: 오늘이면 '오늘의 코디로', 다른 날이면 '12월 5일 코디로', 입을 날이 없으면 '코디로' (친구에게 알림은 보내지 않는다)
+    const decidedToast = !a.date ? '코디로 결정했어요' : a.date === todayDateKey() ? '오늘의 코디로 결정했어요' : `${formatDateKey(a.date)} 코디로 결정했어요`
     return (
       <section className="screen on" id="s-ask">
         <div className="cm-toprow">
           <button className="backrow" onClick={() => nav(-1)}><Back />뒤로</button>
-          {chosen != null && <button className="link" onClick={() => chooseProposal(a.id, null)}>다시 고르기</button>}
         </div>
         {head}
         <div className="pad">
-          {chosen != null && <p className="cm-done"><b>{who(a.props[chosen].user)}의 조합</b>을 {a.date === todayDateKey() ? '오늘의' : `${wearDayLabel(a.date)}`} 코디로 결정했어요</p>}
+          {chosen != null && <p className="cm-done"><b>{who(a.props[chosen].user)}의 조합</b>을 {!a.date ? '' : a.date === todayDateKey() ? '오늘의 ' : `${wearDayLabel(a.date)} `}코디로 결정했어요</p>}
           {a.props.length ? (
             <>
               <p className="cm-label flat">도착한 조합 {a.props.length}</p>
               {a.props.map((p, i) => <div key={i}>{card(p,
                 chosen === i ? <span className="cm-pill"><CheckIc />코디로 결정</span>
-                  : chosen == null ? <button className="link ink" onClick={() => { chooseProposal(a.id, i); toast(decidedToast) }}>이걸로 입기</button> : null,
+                  : <button className="link ink" onClick={() => { chooseProposal(a.id, i); toast(decidedToast) }}>{chosen == null ? '이걸로 입기' : '이걸로 바꾸기'}</button>,
                 chosen === i ? 'chosen' : chosen != null ? 'faded' : '')}</div>)}
             </>
           ) : (
@@ -110,6 +112,8 @@ export default function CommunityAsk() {
 
   // ── 친구 부탁: 골라 주기 ──
   const mine = a.props.find((p) => p.mine)
+  /** 다른 친구가 보낸 조합 (보내기 전 화면 아래쪽 작은 카드에 쓴다) */
+  const others = a.props.filter((p) => !p.mine)
   // 후보를 종류별로 나눈다 (CATS 순서). 종류를 모르는 옷은 건너뛴다
   const groups = CATS.map((c) => [c, clothes(a.cands).filter((it) => it.cat === c)] as const).filter(([, l]) => l.length)
   const need = groups.filter(([c]) => !OPTIONAL_CATS.includes(c)).every(([c]) => pick[c])
@@ -133,6 +137,9 @@ export default function CommunityAsk() {
         </div>
       ) : (
         <>
+          {/* 내가 할 일(조합 고르기)을 먼저 보여 준다. 다른 친구의 조합은 맨 아래 작은 카드로 (12/3 디자인 피드백:
+              위에 큰 사진으로 두니 고르기가 밀려 내려가고 둘이 섞여 보였다) */}
+          <div className="pad"><p className="cm-label flat">내 조합 고르기</p></div>
           {groups.map(([c, list]) => (
             <div key={c} className="cm-lane">
               <p className="cm-lane-h"><b>{c}</b><span>{OPTIONAL_CATS.includes(c) ? '안 골라도 돼요' : '하나 고르기'}</span></p>
@@ -148,6 +155,22 @@ export default function CommunityAsk() {
             </div>
           ))}
           <div className="pad"><label className="field2"><span>한마디 (선택)</span><input maxLength={60} value={say} onChange={(e) => setSay(e.target.value)} placeholder="예: 코트까지 하면 단정해" /></label></div>
+          {/* 다른 친구가 이미 보낸 조합: 보내기 전에도 볼 수 있다 (팀 정책 이슈 #181). 작은 옷 사진 한 줄 + 이름 + 한마디 카드 */}
+          {others.length > 0 && (
+            <div className="pad cm-others">
+              <p className="cm-label flat">다른 친구의 조합 <em>{others.length}</em></p>
+              {others.map((p, i) => (
+                <div key={i} className={`cm-mini ${a.chosen != null && a.props[a.chosen] === p ? 'chosen' : ''}`}>
+                  <div className="mini-thumbs">{clothes(p.ids).map((it) => <span key={it.id}>{it.img && <img src={it.img} alt={it.name} />}</span>)}</div>
+                  <div className="mini-by">
+                    <Face name={who(p.user)} className="cm-av sm" /><b>{who(p.user)}</b>
+                    {a.chosen != null && a.props[a.chosen] === p && <span className="cm-pill"><CheckIc />코디로 결정</span>}
+                  </div>
+                  {p.say && <p className="mini-say">{p.say}</p>}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="row2 cm-dock cm-tray">
             <span className="slots">{groups.map(([c]) => { const it = pick[c] ? clothOf(items, pick[c]!) : null; return <span key={c} className={`slot ${it ? 'f' : ''}`}>{it?.img && <img src={it.img} alt="" />}</span> })}</span>
             <button className="btn solid" disabled={!need} onClick={send}>제안하기</button>
