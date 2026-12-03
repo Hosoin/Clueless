@@ -19,6 +19,7 @@
 | [`GIT_AND_DEPLOY.md`](playbooks/GIT_AND_DEPLOY.md) | 브랜치 따기, 커밋 범위, PR·CI, 실제 배포 브랜치, VM 배포, AI 작업 순서 | 브랜치를 만들 때, 커밋·푸시·PR 전에, 배포 영향을 따질 때 |
 | [`DECISIONS.md`](playbooks/DECISIONS.md) | 날짜별 설계·정책 결정과 이유 (되돌리지 말 것) | 기존 동작을 바꾸려 할 때 "왜 이렇게 했는지" 확인, 정책(커뮤니티·기본 옷·저장)을 다룰 때 |
 | [`TROUBLESHOOTING.md`](playbooks/TROUBLESHOOTING.md) | 증상 → 원인 → 해결 (API·프록시, 모바일·다크 모드, 상태, Git) | 버그를 고칠 때, 같은 문제가 전에 있었는지 찾을 때 |
+| [`CODE_REVIEW.md`](playbooks/CODE_REVIEW.md) | PR 리뷰 절차, 결론·심각도 기준, 체크리스트, **결과 양식** | PR을 리뷰할 때, 리뷰 결과를 PR 코멘트로 남길 때 |
 
 ## 기존 문서 (자세한 설명)
 
