@@ -12,8 +12,9 @@ const AUTH_TIMEOUT_MS = 10_000
 
 /** /api/auth/me가 주는 사용자 정보. id는 문자열이고, 이름·닉네임·이메일은 비어 있으면 null이다 (Google이 이름·이메일을 안 줄 수 있음).
  *  preferredStyles는 첫 설정에서 고른 좋아하는 스타일(0~3개)이고, 고르지 않았으면 빈 배열이다.
+ *  friendTag는 친구가 나를 찾을 때 쓰는 내 친구 코드(영문·숫자 8자리, 12/3 친구 API #177). 아직 발급되지 않았으면 null이다
  *  비어 있으면 첫 설정을 아직 마치지 않은 것으로 보고 첫 설정 화면으로 보낸다 (Layout.tsx) */
-export type Me = { id: string; userName: string | null; nickName: string | null; email: string | null; preferredStyles: string[] }
+export type Me = { id: string; userName: string | null; nickName: string | null; email: string | null; preferredStyles: string[]; friendTag: string | null }
 
 /**
  * Google 로그인 시작 주소. fetch가 아니라 화면 이동으로 부르므로 브라우저가 직접 갈 수 있는 백엔드 전체 주소여야 한다.
@@ -50,7 +51,7 @@ export async function fetchMe(): Promise<Me | null> {
   serverSession = true
   const me = (await res.json()) as Me
   // preferredStyles가 없거나 배열이 아니면(예전 백엔드) 빈 배열로 본다. 그러면 첫 설정으로 보내 다시 고르게 한다
-  return { ...me, preferredStyles: Array.isArray(me.preferredStyles) ? me.preferredStyles : [] }
+  return { ...me, preferredStyles: Array.isArray(me.preferredStyles) ? me.preferredStyles : [], friendTag: typeof me.friendTag === 'string' && me.friendTag ? me.friendTag : null }
 }
 
 /** 서버에 보내는 성별 값. 대문자 그대로만 받는다(소문자·빈 값·null은 400). 앱 안의 'female'·'male'은 gender.ts의 toServerSex로 바꾼다 */

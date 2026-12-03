@@ -4,7 +4,7 @@
 //   그래서 같은 입력이면 늘 같은 결과이고, 화면·저장소 어디서 불러도 된다 (docs/STATE_MANAGEMENT.md)
 // 예전 store.ts에 함께 있던 규칙을 옮겨 왔다
 import { COLORS, TRENDS, exampleItem } from './data/seed'
-import type { Friend, Hist, Item, Look, Post } from './data/types'
+import type { Hist, Item, Look, Post } from './data/types'
 
 import { dateKeyDaysAgo, daysBetweenDateKeys, formatDateKey, todayDateKey } from './data/dates'
 
@@ -158,7 +158,7 @@ export const owned = (p: Post, items: Item[]) => p.wear.filter((w) => w[2] && fi
  *  앞의 기호·숫자를 모두 지우고 첫 글자를 쓴다 (g가 없으면 앞 기호를 하나만 지웠다, 코드 리뷰 24번) */
 export const ini = (u: string) => (u || '?').replace(/[^a-z가-힣]/gi, '').slice(0, 1).toUpperCase()
 /** 커뮤니티 화면에 보일 이름: 내 아이디면 내 닉네임, 친구면 친구 닉네임, 그 밖에는 아이디 그대로 (12/2) */
-export const nameOf = (user: string, friends: Friend[], me: { handle: string; nick: string }) =>
+export const nameOf = (user: string, friends: { user: string; nick: string }[], me: { handle: string; nick: string }) =>
   user === me.handle ? me.nick : friends.find((f) => f.user === user)?.nick ?? user
 /** 코디 부탁·친구 옷장의 옷 하나: 내 옷장에 있으면 그 옷(새로 등록한 옷 포함), 없으면 예시 옷 (12/2) */
 export const clothOf = (items: Item[], id: number) => findItem(items, id) ?? exampleItem(id)
