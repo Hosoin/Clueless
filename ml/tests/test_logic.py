@@ -179,6 +179,8 @@ assert retake_reason(-0.05, 0.10, 0.9) == "small" and retake_reason(-0.05, 0.5, 
 assert retake_reason(-0.05, 0.003, 0.03) == "low_contrast" and retake_reason(-0.05, 0.02, 0.5) == "small"  # 거의 못 찾음 vs 작게 찍힘
 assert retake_reason(0.04, 0.003, 0.03) == "worn"  # 착용 사진이 먼저
 assert retake_reason(-0.014, 0.5, 0.9) is None  # 실사용 비착용 사진 중 가장 높은 점수
+assert retake_reason(-0.05, 0.5, 0.9, 0.055) == "cluttered"  # 12/3 실사용: 의자에 걸친 패딩 + 가방
+assert retake_reason(0.04, 0.5, 0.9, 0.055) == "worn" and retake_reason(-0.05, 0.5, 0.9, -0.007) is None  # 착용이 먼저, fruits 상위 1%는 통과
 
 print("ok")
 

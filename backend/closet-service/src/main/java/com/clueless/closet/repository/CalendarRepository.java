@@ -58,7 +58,8 @@ public class CalendarRepository {
     }
 
     public List<String> savedMockups(long savedOutfitId) {
-        return jdbc.sql("SELECT " + MOCKUPS.replace("cal.", "saved.") + " AS mockups FROM public.saved_outfits saved WHERE saved.outfit_id = ?")
+        // 저장 코디의 목업은 스냅샷 객체 목록({id,key,name,category}, 012) → id만
+        return jdbc.sql("SELECT ARRAY(SELECT e ->> 'id' FROM jsonb_array_elements(saved.mockups) e) AS mockups FROM public.saved_outfits saved WHERE saved.outfit_id = ?")
                 .param(savedOutfitId).query((rs, row) -> mockups(rs)).optional().orElse(List.of());
     }
 

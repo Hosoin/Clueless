@@ -58,7 +58,8 @@ CREATE TABLE public.outfit_recs (
     recommended_at timestamptz NOT NULL DEFAULT now(),
     selected_yn char(1) NOT NULL DEFAULT 'N'
         CONSTRAINT outfit_recs_selected_yn_chk CHECK (selected_yn IN ('Y', 'N')),
-    mockups jsonb NOT NULL DEFAULT '[]'::jsonb  -- 코디에 섞인 기본 옷(목업) id (010)
+    mockups jsonb NOT NULL DEFAULT '[]'::jsonb,  -- 코디에 섞인 기본 옷(목업) id (010)
+    history_details jsonb  -- 아이템 순서·목업 표시 정보·추천 이유 (011)
 );
 
 CREATE TABLE public.outfit_recs_items (
@@ -73,7 +74,7 @@ CREATE TABLE public.saved_outfits (
     saved_at timestamptz NOT NULL DEFAULT now(),
     outfit_id BIGSERIAL NOT NULL UNIQUE
         CONSTRAINT saved_outfits_outfit_id_positive_chk CHECK (outfit_id > 0),
-    mockups jsonb NOT NULL DEFAULT '[]'::jsonb  -- 기본 옷(목업) id (012)
+    mockups jsonb NOT NULL DEFAULT '[]'::jsonb
 );
 
 CREATE TABLE public.saved_outfit_items (
@@ -88,7 +89,7 @@ CREATE TABLE public.outfit_calendar (
     outfit_date date NOT NULL,
     disp_yn char(1) NOT NULL DEFAULT 'Y',
     CONSTRAINT outfit_calendar_disp_yn_chk CHECK (disp_yn IN ('Y', 'N')),
-    mockups jsonb NOT NULL DEFAULT '[]'::jsonb  -- 기본 옷(목업) id (012)
+    mockups jsonb NOT NULL DEFAULT '[]'::jsonb  -- 기본 옷(목업) id 목록 (014)
 );
 
 CREATE UNIQUE INDEX outfit_calendar_user_date_visible_uidx

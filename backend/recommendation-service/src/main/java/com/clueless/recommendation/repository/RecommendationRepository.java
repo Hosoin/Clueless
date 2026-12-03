@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -26,7 +27,7 @@ public class RecommendationRepository {
             """;
 
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-    private static final String IN_DAY = "user_id = :userId AND recommended_at >= :start AND recommended_at < :end";
+    private static final String IN_DAY = "r.user_id = :userId AND r.recommended_at >= :start AND r.recommended_at < :end";
 
     private final JdbcClient jdbc;
 
@@ -72,8 +73,36 @@ public class RecommendationRepository {
     }
 
     public int usage(long userId, Day day) {
-        return inDay("SELECT count(*) FROM public.outfit_recs WHERE " + IN_DAY, userId, day)
+        return inDay("SELECT count(*) FROM public.outfit_recs r WHERE " + IN_DAY, userId, day)
                 .query(Integer.class).single();
+    }
+
+    public List<HistoryRow> history(long userId, Day day) {
+        return inDay("""
+                SELECT r.request_id, r.recommended_at, r.style, r.selected_yn, r.history_details, r.mockups,
+                       c.id, c.name, c.category, c.subcategory, c.color, c.color_hex, c.styles, c.tags, c.meta_json,
+                       NULLIF(btrim(c.image_blob), '') IS NOT NULL AS has_image
+                FROM public.outfit_recs r
+                LEFT JOIN public.outfit_recs_items i ON i.request_id = r.request_id
+                LEFT JOIN public.closet_items c ON c.id = i.closet_item_id AND c.user_id = r.user_id
+                     AND c.status = 'CONFIRMED' AND c.disp_yn = 'Y'
+                WHERE """ + " " + IN_DAY + " ORDER BY r.recommended_at, r.request_id, c.id", userId, day)
+                .query(rs -> {
+                    List<HistoryRow> rows = new ArrayList<>();
+                    while (rs.next()) {
+                        var id = rs.getObject("request_id", UUID.class);
+                        if (rows.isEmpty() || !rows.getLast().requestId().equals(id)) {
+                            rows.add(new HistoryRow(id, rs.getObject("recommended_at", OffsetDateTime.class)
+                                    .atZoneSameInstant(SEOUL).toOffsetDateTime(), rs.getString("style"),
+                                    "Y".equals(rs.getString("selected_yn")), rs.getString("history_details"),
+                                    rs.getString("mockups"), new ArrayList<>()));
+                        }
+                        if (rs.getObject("id") != null) {
+                            rows.getLast().items().add(item(rs, 0));
+                        }
+                    }
+                    return rows;
+                });
     }
 
     /** 오늘 추천한 코디들의 조합 (사용자 옷 id + 목업 id). */
@@ -83,16 +112,17 @@ public class RecommendationRepository {
                          SELECT i.closet_item_id::text FROM public.outfit_recs_items i WHERE i.request_id = r.request_id
                          UNION ALL SELECT jsonb_array_elements_text(r.mockups)), ',')
                 FROM public.outfit_recs r
-                """ + " WHERE " + IN_DAY.replace("user_id", "r.user_id").replace("recommended_at", "r.recommended_at"), userId, day)
+                """ + " WHERE " + IN_DAY, userId, day)
                 .query((rs, row) -> Set.of(rs.getString(1).split(","))).list());
     }
 
-    public void save(long userId, Day day, UUID requestId, String style, Collection<Long> ids, Collection<String> mockups) {
+    public void save(long userId, Day day, UUID requestId, String style, Collection<Long> ids,
+            Collection<String> mockups, String historyDetails) {
         jdbc.sql("""
-                INSERT INTO public.outfit_recs (request_id, user_id, style, recommended_at, mockups)
-                VALUES (:requestId, :userId, :style, :at, to_jsonb(CAST(:mockups AS text[])))""")
+                INSERT INTO public.outfit_recs (request_id, user_id, style, recommended_at, mockups, history_details)
+                VALUES (:requestId, :userId, :style, :at, to_jsonb(CAST(:mockups AS text[])), CAST(:details AS jsonb))""")
                 .param("requestId", requestId).param("userId", userId).param("style", style, Types.VARCHAR)
-                .param("at", day.now()).param("mockups", mockups.toArray(String[]::new)).update();
+                .param("at", day.now()).param("mockups", mockups.toArray(String[]::new)).param("details", historyDetails).update();
         int inserted = jdbc.sql("""
                 INSERT INTO public.outfit_recs_items (request_id, closet_item_id)
                 SELECT :requestId, id FROM public.closet_items WHERE id IN (:ids)
@@ -103,18 +133,18 @@ public class RecommendationRepository {
     }
 
     public boolean select(long userId, Day day, UUID requestId) {
-        var target = inDay("SELECT selected_yn FROM public.outfit_recs WHERE " + IN_DAY
+        var target = inDay("SELECT selected_yn FROM public.outfit_recs r WHERE " + IN_DAY
                 + " AND request_id = :requestId FOR UPDATE", userId, day)
                 .param("requestId", requestId).query(String.class).optional();
         if (target.isEmpty()) {
             return false;
         }
         var ids = selectionItems(userId, requestId);
-        inDay("UPDATE public.outfit_recs SET selected_yn = 'N' WHERE " + IN_DAY
+        inDay("UPDATE public.outfit_recs r SET selected_yn = 'N' WHERE " + IN_DAY
                 + " AND selected_yn = 'Y' AND request_id <> :requestId", userId, day)
                 .param("requestId", requestId).update();
         if ("N".equals(target.get())) {
-            inDay("UPDATE public.outfit_recs SET selected_yn = 'Y' WHERE " + IN_DAY + " AND request_id = :requestId", userId, day)
+            inDay("UPDATE public.outfit_recs r SET selected_yn = 'Y' WHERE " + IN_DAY + " AND request_id = :requestId", userId, day)
                     .param("requestId", requestId).update();
         }
         replaceCalendar(userId, day, ids, requestId);
@@ -181,6 +211,9 @@ public class RecommendationRepository {
             array.free();
         }
     }
+
+    public record HistoryRow(UUID requestId, OffsetDateTime recommendedAt, String style, boolean selected,
+            String details, String mockups, List<ClosetItem> items) { }
 
     public record ClosetItem(long id, String name, String category, String subcategory, String color, String hex,
             List<String> styles, List<String> tags, String metadata, boolean hasImage) { }

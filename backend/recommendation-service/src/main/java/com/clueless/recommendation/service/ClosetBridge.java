@@ -60,11 +60,19 @@ public class ClosetBridge implements AutoCloseable {
         if (csrf == null || values.hasMoreElements() || !CSRF.matcher(csrf).matches()) {
             throw failure(FORBIDDEN);
         }
-        var verify = at("/api/internal/session/verify")
+        return verifiedUser(at("/api/internal/session/verify")
                 .header("Cookie", SESSION_COOKIE + "=" + session)
-                .header(CSRF_HEADER, csrf).POST(HttpRequest.BodyPublishers.noBody()).build();
+                .header(CSRF_HEADER, csrf).POST(HttpRequest.BodyPublishers.noBody()).build(), 1024);
+    }
+
+    public long requireSessionUser(HttpServletRequest request) {
+        return verifiedUser(at("/api/auth/me").header("Cookie", SESSION_COOKIE + "=" + session(request))
+                .GET().build(), 8192);
+    }
+
+    private long verifiedUser(HttpRequest verify, int limit) {
         try {
-            var response = send(verify, AUTH_TIMEOUT, 1024);
+            var response = send(verify, AUTH_TIMEOUT, limit);
             switch (response.statusCode()) {
                 case 401 -> throw failure(UNAUTHORIZED);
                 case 403 -> throw failure(FORBIDDEN);

@@ -2,6 +2,7 @@
 실행: uv run python -m tests.test_fitting"""
 
 import base64
+import http.client
 import io
 import json
 import os
@@ -196,6 +197,24 @@ finally:
 assert data == jpg.getvalue() and usage == {"output_tokens": 10}
 assert sent[0].count(b'name="image[]"') == 3 and b'name="output_format"' in sent[0] and b"jpeg" in sent[0]
 assert b'name="output_format"' not in sent[1] and sent[1].count(b'name="image[]"') == 3 and b'name="size"\r\n\r\n1024x1536' in sent[1]
+
+
+def dropped(req, timeout=0):
+    raise http.client.RemoteDisconnected("Remote end closed connection without response")
+
+
+for k in ("AOAI_ENDPOINT", "AOAI_KEY", "AOAI_DEPLOYMENT"):
+    os.environ[k] = "x" if k != "AOAI_ENDPOINT" else "https://aoai.example.com"
+urllib.request.urlopen = dropped
+try:
+    F.generate([b"img-a"], "hello")
+    raise AssertionError("끊김은 오류여야 함")
+except tidy.TidyError as e:  # 응답 없이 끊기면 500이 아니라 502
+    assert e.status == 502 and isinstance(e.__cause__, http.client.RemoteDisconnected)
+finally:
+    urllib.request.urlopen = real
+    for k in ("AOAI_ENDPOINT", "AOAI_KEY", "AOAI_DEPLOYMENT"):
+        os.environ[k] = ""
 
 # 다시 만들기: 색 검사에 실패해 다시 만들다가 한도(429)에 걸리면 첫 결과를 돌려준다. 첫 생성 실패는 그대로 오류
 calls = []

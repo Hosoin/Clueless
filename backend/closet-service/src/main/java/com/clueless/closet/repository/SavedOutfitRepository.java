@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -22,8 +23,7 @@ public class SavedOutfitRepository {
 
     public List<SavedOutfitRow> findAll(long userId) {
         return jdbc.sql("""
-                SELECT saved.outfit_id, saved.saved_at, item.id AS item_id, item.name, item.category,
-                    ARRAY(SELECT jsonb_array_elements_text(saved.mockups)) AS mockups,
+                SELECT saved.outfit_id, saved.saved_at, saved.mockups, item.id AS item_id, item.name, item.category,
                     CASE WHEN item.disp_yn = 'Y' THEN item.image_blob END AS preview_key
                 FROM public.saved_outfits saved
                 LEFT JOIN public.saved_outfit_items link ON link.saved_outfit_id = saved.outfit_id
@@ -35,7 +35,8 @@ public class SavedOutfitRepository {
                 """).param(userId)
                 .query((rs, row) -> new SavedOutfitRow(rs.getLong("outfit_id"),
                         rs.getObject("saved_at", OffsetDateTime.class).toInstant(), rs.getObject("item_id", Long.class),
-                        rs.getString("name"), rs.getString("category"), rs.getString("preview_key"), CalendarRepository.mockups(rs)))
+                        rs.getString("name"), rs.getString("category"), rs.getString("preview_key"),
+                        rs.getString("mockups")))
                 .list();
     }
 
@@ -44,11 +45,6 @@ public class SavedOutfitRepository {
                 SELECT id FROM public.outfit_calendar
                 WHERE user_id = ? AND outfit_date = ? AND disp_yn = 'Y' FOR UPDATE
                 """).params(userId, date).query(Long.class).optional();
-    }
-
-    public List<String> calendarMockups(long calendarId) {
-        return jdbc.sql("SELECT ARRAY(SELECT jsonb_array_elements_text(cal.mockups)) AS mockups FROM public.outfit_calendar cal WHERE cal.id = ?")
-                .param(calendarId).query((rs, row) -> CalendarRepository.mockups(rs)).optional().orElse(List.of());
     }
 
     public List<CalendarItem> lockCalendarItems(long userId, long calendarId) {
@@ -61,6 +57,28 @@ public class SavedOutfitRepository {
                 ORDER BY item.id FOR SHARE OF link, item
                 """).param("userId", userId).param("calendarId", calendarId)
                 .query((rs, row) -> new CalendarItem(rs.getLong("id"), rs.getBoolean("usable"))).list();
+    }
+
+    public Optional<Recommendation> lockRecommendation(long userId, UUID requestId) {
+        return jdbc.sql("""
+                SELECT (recommended_at AT TIME ZONE 'Asia/Seoul')::date =
+                       (clock_timestamp() AT TIME ZONE 'Asia/Seoul')::date AS today, history_details, mockups
+                FROM public.outfit_recs WHERE user_id = ? AND request_id = ? FOR SHARE
+                """).params(userId, requestId)
+                .query((rs, row) -> new Recommendation(rs.getBoolean("today"), rs.getString("history_details"),
+                        rs.getString("mockups")))
+                .optional();
+    }
+
+    public List<Long> lockSaveableRecommendationItems(long userId, UUID requestId) {
+        // shortcut: links have no positions; record item ordinals in both tables to preserve ML order.
+        return jdbc.sql("""
+                SELECT item.id FROM public.outfit_recs_items link
+                JOIN public.closet_items item ON item.id = link.closet_item_id
+                WHERE link.request_id = :requestId AND item.user_id = :userId AND item.id > 0
+                    AND item.status = 'CONFIRMED' AND item.disp_yn = 'Y'
+                ORDER BY item.id FOR SHARE OF link, item
+                """).param("requestId", requestId).param("userId", userId).query(Long.class).list();
     }
 
     public List<Long> lockReplacementItems(long userId, long savedId, Long[] ids) {
@@ -78,16 +96,42 @@ public class SavedOutfitRepository {
                 .query(Long.class).list();
     }
 
-    public long insert(long userId, Long[] ids, String[] mockups) {
-        long savedId = jdbc.sql("INSERT INTO public.saved_outfits (user_id, mockups) VALUES (:userId, to_jsonb(CAST(:mockups AS text[]))) RETURNING outfit_id")
-                .param("userId", userId).param("mockups", mockups, Types.ARRAY).query(Long.class).single();
+    /** 캘린더 코디의 기본 옷(목업) id 목록 (014). */
+    public List<String> calendarMockupIds(long calendarId) {
+        return jdbc.sql("SELECT ARRAY(SELECT jsonb_array_elements_text(cal.mockups)) AS mockups FROM public.outfit_calendar cal WHERE cal.id = ?")
+                .param(calendarId).query((rs, row) -> CalendarRepository.mockups(rs)).optional().orElse(List.of());
+    }
+
+    public Optional<String> lockSavedMockups(long userId, long savedId) {
+        return jdbc.sql("SELECT mockups FROM public.saved_outfits WHERE user_id = ? AND outfit_id = ? FOR UPDATE")
+                .params(userId, savedId).query(String.class).optional();
+    }
+
+    public List<Long> matchingOutfitIds(long userId, Long[] ids, String mockups) {
+        return jdbc.sql("""
+                WITH expected AS (SELECT jsonb_path_query_array(CAST(:mockups AS jsonb), '$[*].id') AS mock_ids)
+                SELECT saved.outfit_id FROM public.saved_outfits saved
+                JOIN public.saved_outfit_items link ON link.saved_outfit_id = saved.outfit_id
+                CROSS JOIN expected
+                WHERE saved.user_id = :userId
+                    AND jsonb_path_query_array(saved.mockups, '$[*].id') @> expected.mock_ids
+                    AND jsonb_path_query_array(saved.mockups, '$[*].id') <@ expected.mock_ids
+                GROUP BY saved.outfit_id
+                HAVING count(*) = cardinality(CAST(:ids AS bigint[]))
+                    AND bool_and(link.closet_item_id = ANY(CAST(:ids AS bigint[])))
+                """).param("userId", userId).param("ids", ids, Types.ARRAY).param("mockups", mockups)
+                .query(Long.class).list();
+    }
+
+    public long insert(long userId, Long[] ids, String mockups) {
+        long savedId = jdbc.sql("""
+                INSERT INTO public.saved_outfits (user_id, mockups) VALUES (?, CAST(? AS jsonb)) RETURNING outfit_id
+                """).params(userId, mockups).query(Long.class).single();
         insertItems(savedId, ids);
         return savedId;
     }
 
-    public void replaceItems(long savedId, Long[] ids, String[] mockups) {
-        jdbc.sql("UPDATE public.saved_outfits SET mockups = to_jsonb(CAST(:mockups AS text[])) WHERE outfit_id = :savedId")
-                .param("mockups", mockups, Types.ARRAY).param("savedId", savedId).update();
+    public void replaceItems(long savedId, Long[] ids) {
         jdbc.sql("DELETE FROM public.saved_outfit_items WHERE saved_outfit_id = ?").param(savedId).update();
         insertItems(savedId, ids);
     }
@@ -109,6 +153,8 @@ public class SavedOutfitRepository {
 
     public record CalendarItem(long id, boolean usable) { }
 
+    public record Recommendation(boolean today, String historyDetails, String mockups) { }
+
     public record SavedOutfitRow(long savedId, Instant savedAt, Long itemId, String name, String category,
-            String previewKey, List<String> mockups) { }
+            String previewKey, String mockups) { }
 }
