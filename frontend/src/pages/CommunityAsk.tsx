@@ -29,6 +29,7 @@ import { useSessionStore } from '../stores/session'
 import { formatDateKey, todayDateKey } from '../data/dates'
 import { closeAll, openModal, toast } from '../ui'
 import { go } from '../nav'
+import { askEditSheet } from '../sheets'
 
 /** 조합 사진 판: 옷 사진을 한 줄로 붙여 보여 준다 (3벌이면 3칸, 4벌 이상이면 4칸) */
 function Board({ items }: { items: Item[] }) {
@@ -85,6 +86,8 @@ export default function CommunityAsk() {
       <section className="screen on" id="s-ask">
         <div className="cm-toprow">
           <button className="backrow" onClick={() => nav(-1)}><Back />뒤로</button>
+          {/* 부탁 고치기 (12/3, 정책 #181): 제목·상황·메모, 조합이 오기 전이면 후보 옷도. 마감된 부탁은 고치지 않는다 */}
+          {!closed && <button className="link" onClick={() => askEditSheet(a)}>부탁 고치기</button>}
         </div>
         {head}
         <div className="pad">

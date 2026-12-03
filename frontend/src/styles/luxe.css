@@ -765,6 +765,10 @@ html.winscroll .cm-fab{bottom:calc(var(--navh) + 10px)}
 .cm-thread .th-edit{display:flex;align-items:center;gap:10px}
 .cm-thread .th-edit input{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font:inherit;font-size:14px;color:var(--ink)}
 .cm-thread.sm .th-row p{font-size:13px}
+/* 부탁 고치기 창 (12/3, 정책 #181): 후보 옷 개수 제목, 후보가 고정됐을 때 안내, 후보 격자는 창 안에서 조금 작게 */
+.ae-k{margin:16px 0 0;font-size:12px;letter-spacing:.06em;color:var(--soft)}
+.ae-note{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.ae-grid{margin-top:10px}
 /* '내 조합 고치기' 제목 줄: 오른쪽에 [취소] */
 .cm-pickhead{display:flex;align-items:center;justify-content:space-between}
 .cm-pickhead .link{min-height:0;padding:0;font-size:13px}

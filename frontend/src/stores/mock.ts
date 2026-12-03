@@ -133,6 +133,9 @@ type MockActions = {
   /** 내 코디 부탁을 취소한다 (12/3, 정책 이슈 #181). 서버에서는 기록을 남기고 새 제안만 막는 취소지만,
    *  취소한 부탁을 어떻게 보여 줄지는 FE·BE 합의 전이라 가짜 데이터에서는 목록에서 뺀다 */
   cancelAsk: (id: number) => void
+  /** 내 부탁을 고친다: 제목·상황·메모, 그리고 첫 조합이 오기 전이면 후보 옷도 (12/3, 정책 #181: 첫 제안이 오면 후보는 고정).
+   *  조합이 하나라도 왔는데 후보를 바꾸려 하거나, 제목이 비었거나, 후보가 비면 바꾸지 않는다. 입을 날은 마감 기준이라 고치지 않는다. 결과: 고쳤으면 true */
+  updateAsk: (id: number, up: Partial<Pick<Ask, 'q' | 'sit' | 'note' | 'cands'>>) => boolean
   /** 옷 등록에서 확정한 옷을 홈 코디 줄에도 넣는다 (맨 앞) */
   addItems: (items: Item[]) => void
   setItemExcluded: (id: number, on: boolean) => void
@@ -254,6 +257,12 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     // 내 조합이 없거나, 그 조합이 채택됐거나, 옷이 비었으면 바꾸지 않는다
     if (!a || i < 0 || a.chosen === i || !ids.length) return false
     set((s) => ({ asks: s.asks.map((x) => (x.id === id ? { ...x, props: x.props.map((p, j) => (j === i ? { ...p, ids: [...ids] } : p)) } : x)) }))
+    return true
+  },
+  updateAsk: (id, up) => {
+    const a = get().asks.find((x) => x.id === id)
+    if (!a || (up.q !== undefined && !up.q.trim()) || (up.cands && (a.props.length > 0 || !up.cands.length))) return false
+    set((s) => ({ asks: s.asks.map((x) => (x.id === id ? { ...x, ...up, ...(up.q !== undefined ? { q: up.q.trim() } : {}) } : x)) }))
     return true
   },
   cancelAsk: (id) => set((s) => ({ asks: s.asks.filter((a) => a.id !== id) })),
