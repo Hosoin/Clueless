@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * 확정된 옷의 AI 정리 사진을 하나씩 만든다 (확정 API는 PENDING만 남기고 바로 응답).
- * 30초마다 대기 중인 옷 하나 → 크롭을 ML 정리 API에 보냄 → 옷장 화면용 WebP·아바타용 PNG를 items/{user}/tidy|avatar/에 저장 → DONE.
+ * 30초마다 대기 중인 옷 하나 → 크롭을 ML 정리 API에 보냄 → 옷장 화면용 WebP를 items/{user}/tidy/에 저장 → DONE.
+ * 아바타용 사진은 저장하지 않는다 (가상 피팅이 옷 사진을 직접 가공).
  * 품질 검사 실패(passed=false)면 FAILED로 두고 원래 크롭을 계속 쓴다. ML 처리량 한도(429)는 횟수를 세지 않고 다시 대기.
  * 서버가 여러 대여도 같은 옷을 두 번 처리하지 않는다 (claimTidy의 SKIP LOCKED). TIDY_WORKER_ENABLED=true일 때만 켜진다.
  */
@@ -49,7 +50,7 @@ public class ClosetTidyWorker {
     void process(TidyJob job) {
         var image = blobs.readPreview(job.userId(), job.imageBlob());
         if (image.isEmpty()) {
-            items.finishTidy(job.id(), job.token(), false, null, null);
+            items.finishTidy(job.id(), job.token(), false, null);
             return;
         }
         var fields = new HashMap<String, String>();
@@ -65,18 +66,15 @@ public class ClosetTidyWorker {
             return;
         }
         if (!result.passed()) {
-            items.finishTidy(job.id(), job.token(), false, null, null);
+            items.finishTidy(job.id(), job.token(), false, null);
             return;
         }
         // 시도마다 다른 경로: 멈췄다가 늦게 끝난 앞 시도가 지금 시도의 사진을 덮어쓰지 못하게
         String base = "items/" + job.userId() + "/";
         String tidy = base + "tidy/" + job.id() + "-" + job.token() + ".webp";
-        String avatar = base + "avatar/" + job.id() + "-" + job.token() + ".png";
         blobs.upload(tidy, result.display(), "image/webp");
-        blobs.upload(avatar, result.avatar(), "image/png");
-        if (!items.finishTidy(job.id(), job.token(), true, tidy, avatar)) {
+        if (!items.finishTidy(job.id(), job.token(), true, tidy)) {
             blobs.deleteQuietly(tidy); // 이미 다른 시도가 맡음 → 내 사진은 버린다
-            blobs.deleteQuietly(avatar);
         }
     }
 }

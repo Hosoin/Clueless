@@ -311,12 +311,12 @@ class ClosetDraftPostgresTest {
         // A가 멈춘 사이 B가 다시 가져가면, 늦게 끝난 A는 성공이든 실패든 아무것도 바꾸지 못한다
         db.update("UPDATE public.closet_items SET tidy_at = clock_timestamp() - interval '11 minutes' WHERE id = ?", id);
         var b = items.claimTidy(3, 600).orElseThrow();
-        assertThat(items.finishTidy(id, job.token(), true, "items/" + owner + "/tidy/a.webp", "items/" + owner + "/avatar/a.png")).isFalse();
-        assertThat(items.finishTidy(id, job.token(), false, null, null)).isFalse();
+        assertThat(items.finishTidy(id, job.token(), true, "items/" + owner + "/tidy/a.webp")).isFalse();
+        assertThat(items.finishTidy(id, job.token(), false, null)).isFalse();
         assertThat(db.queryForMap("SELECT tidy_status, tidy_blob FROM public.closet_items WHERE id = ?", id))
                 .containsEntry("tidy_status", "RUNNING").containsEntry("tidy_blob", null);
         String tidy = "items/" + owner + "/tidy/" + id + "-" + b.token() + ".webp";
-        assertThat(items.finishTidy(id, b.token(), true, tidy, "items/" + owner + "/avatar/" + id + "-" + b.token() + ".png")).isTrue();
+        assertThat(items.finishTidy(id, b.token(), true, tidy)).isTrue();
         assertThat(items.findImageBlob(owner, id)).contains(tidy);
         assertThat(db.queryForObject("SELECT tidy_token FROM public.closet_items WHERE id = ?", Object.class, id)).isNull();
 

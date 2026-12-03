@@ -466,7 +466,7 @@ def fetch_image(url: str, item_id: str) -> Image.Image:
 
 @v1.post("/outfits/fitting", response_model=FittingResult)
 def fit_outfit(req: FittingRequest, clf: GarmentClassifier = Depends(get_classifier)) -> FittingResult:
-    """코디(옷 1~5벌) → 마네킹에 입힌 사진. 15~20초, 1장 약 $0.03~0.05 (남성 마네킹·옷이 많을수록 조금 더).
+    """코디(옷 1~5벌) → 마네킹에 입힌 사진. 15~20초, 1장 약 $0.04~0.05 (남성 마네킹·옷이 많을수록 조금 더).
     백엔드가 사용자가 아바타에서 "입혀 보기"를 누를 때 부르고, 같은 cache_key면 다시 부르지 않는다.
     오류: 400 옷 구성·사진 링크, 413 사진 크기, 422 형식, 429 생성 한도(잠시 뒤 다시), 502 생성 실패, 503 설정·마네킹·저장소."""
     specs = req.items

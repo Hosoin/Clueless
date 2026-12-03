@@ -34,12 +34,12 @@
 4. 앱 → 백엔드: 좋아요·싫어요·입을래요 → 평가 저장 (추천 id와 연결)
 
 **가상 피팅 (아바타에 코디 입히기)**
-1. 앱 → 백엔드 `POST /api/outfits/fitting` (코디 옷 + 칸 + 아바타 성별): 사용자가 "입혀 보기"를 누를 때만. 1장 15~20초, 약 50~70원
+1. 앱 → 백엔드 `POST /api/outfits/fitting` (코디 옷 + 칸 + 아바타 성별): 사용자가 "입혀 보기"를 누를 때만. 1장 15~20초, 약 65~80원(옷 3벌 기준)
 2. 백엔드(BE #179): 내 옷·기본 옷(`mock:`) 확인 → 같은 조합(마네킹·옷·칸·사진 경로, 백엔드가 ML을 부르기 **전에** 계산한 키)을 전에 만들어 `passed`였으면 저장한 사진을 바로 → 아니면 작업 표(`outfit_fittings`)에 넣고 `jobId` 응답. 앱은 3초마다 상태 확인
 3. 백엔드 작업자(`FittingWorker`)가 하나씩 ML `POST /v1/outfits/fitting` (JSON, 아래). 옷 사진은 10분 읽기 SAS 링크 (정리 끝난 옷은 정리 사진, 기본 옷은 `mockups/v1/…`). 옷 사진을 정리 중이면 최대 5분 기다림. **응답 대기 150초**
 4. 응답 `image_webp_base64`(세로 1024x1536 WebP)를 `closet-images/fittings/{user}/{jobId}-{token}.webp`에 저장 → 앱은 `GET /api/outfits/fitting/{jobId}/image`. `passed`가 false(색이 원본과 다름)면 보여 주되 같은 코디 재사용에는 쓰지 않음
 5. 오류: 429(생성 한도) → 시도로 세지 않고 다시 대기, 그 밖(400·502·503·시간 초과) → 3번까지 재시도 후 `FAILED`
-6. 생성 한도: ML `.env`의 `FITTING_DEPLOYMENT=gpt-image-25-fitting`(피팅 전용, 1분 3장)으로 옷 사진 정리(`AOAI_DEPLOYMENT=gpt-image-25`, 1분 1장)와 나눔 (12/3 VM 적용)
+6. 생성 한도: 피팅 전용 배포 `FITTING_DEPLOYMENT=gpt-image-25-fitting`(sunburst 4단위, 1분 약 4장)과 옷 사진 정리 `AOAI_DEPLOYMENT=gpt-image-25-flare`(flare 4단위)로 나눔 (12/3 VM 적용)
 
 ```json
 POST /v1/outfits/fitting
@@ -172,7 +172,8 @@ config/       MlProperties (@ConfigurationProperties("ml"))
       BLOB_DRAFTS_SAS: ${BLOB_DRAFTS_SAS}  # closet-drafts 쓰기 전용 SAS (.env, Git에 올리지 않음)
       AOAI_ENDPOINT: ${AOAI_ENDPOINT}  # 옷 정리·가상 피팅 (Azure OpenAI gpt-image). 없으면 이 두 기능만 503
       AOAI_KEY: ${AOAI_KEY}
-      AOAI_DEPLOYMENT: ${AOAI_DEPLOYMENT}  # gpt-image-25 (gpt-image-2.5-sunburst)
+      AOAI_DEPLOYMENT: ${AOAI_DEPLOYMENT}  # gpt-image-25-flare (옷 정리, gpt-image-2.5-flare, 1분 4장)
+      FITTING_DEPLOYMENT: ${FITTING_DEPLOYMENT}  # gpt-image-25-fitting (피팅, gpt-image-2.5-sunburst, 1분 4장). 비우면 AOAI_DEPLOYMENT
     volumes:
       - ./ml/weights:/app/weights:ro   # Release 가중치 + 팀 내부 공유 가중치(소매·색·스타일)
     mem_limit: 3g                      # ML 서버 약 1GB. 넘치면 ML만 정리되고 백엔드·DB는 지킴
