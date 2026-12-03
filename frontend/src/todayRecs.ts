@@ -83,6 +83,13 @@ export function markTodayRecSaved(requestId: string, savedOutfitId: string) {
   writeStored({ ...v, saved: { ...v.saved, [requestId]: savedOutfitId } })
 }
 
+/** 홈 카드에서 저장을 취소한 추천을 지운다 (저장 버튼을 한 번 더 눌러 저장한 코디를 지웠을 때) */
+export function unmarkTodayRecSaved(requestId: string) {
+  const v = readStored(); if (!v) return
+  const saved = { ...v.saved }; delete saved[requestId]
+  writeStored({ ...v, saved })
+}
+
 /** 지금 로그인한 계정을 알려 준다 (Layout.tsx가 /me를 받은 뒤). 저장된 추천이 다른 계정 것이면 지운다 */
 export function setTodayRecsOwner(id: string) {
   try {

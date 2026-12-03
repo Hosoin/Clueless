@@ -6,10 +6,11 @@
 import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/error'
 import { recommendOutfit, saveRecommendation, selectOutfit } from '../api/outfits'
+import { deleteSavedOutfit } from '../api/calendar'
 import type { RecommendLocation, RecommendStyle } from '../api/outfits'
 import { todayDateKey } from '../data/dates'
 import { useHomeStore } from '../stores/home'
-import { addTodayRec, markTodayRecPicked, markTodayRecSaved } from '../todayRecs'
+import { addTodayRec, markTodayRecPicked, markTodayRecSaved, unmarkTodayRecSaved } from '../todayRecs'
 import { toast } from '../ui'
 import { calendarKeys, savedOutfitKeys } from './calendar'
 import { isUnauthorized, queryClient } from './client'
@@ -63,5 +64,22 @@ export const useSaveRec = () => useMutation({
   },
 })
 
-/** 추천 받기·고르기가 진행 중인지 (버튼 연타 막기). 홈을 떠났다 돌아와도 진행 중이면 true */
+/** 홈 카드에서 저장한 추천의 저장을 취소한다 (저장 버튼을 한 번 더 누름, DELETE /api/saved-outfits/{id}).
+ *  - 서버에 이미 없으면(404: 캘린더의 저장한 코디에서 먼저 지움, 가짜 데이터는 새로고침하면 저장 목록이 사라짐) 이미 취소된 것이라 성공으로 본다
+ *  - 성공하면 이 기기의 저장 표시를 지우고 저장한 코디 목록을 다시 받게 한다 */
+export const useUnsaveRec = () => useMutation({
+  mutationKey: ['outfits', 'unsave'],
+  mutationFn: async ({ savedOutfitId }: { requestId: string; savedOutfitId: string }) => {
+    await deleteSavedOutfit(savedOutfitId).catch((e) => { if (!(e instanceof ApiError && e.status === 404)) throw e })
+  },
+  onSuccess: (_, { requestId }) => unmarkTodayRecSaved(requestId),
+  onError: (e) => { if (!isUnauthorized(e)) toast(errorText(e)) },
+  onSettled: () => { void queryClient.invalidateQueries({ queryKey: savedOutfitKeys.all }) },
+})
+
+/** 추천 받기가 진행 중인지. 홈 하단 [코디 추천받기]·스타일 버튼과 '다음 코디' 빈 카드의 '맞추는 중'은 이것만 본다
+ *  (12/3: 저장·고르기까지 보던 때는 카드의 저장을 누르면 하단 버튼이 '맞추는 중'으로 바뀌었다) */
+export const useRecommendBusy = () => useIsMutating({ mutationKey: ['outfits', 'recommend'] }) > 0
+
+/** 추천 받기·고르기·저장·저장 취소가 진행 중인지 (버튼 연타 막기). 홈을 떠났다 돌아와도 진행 중이면 true */
 export const useOutfitsBusy = () => useIsMutating({ mutationKey: ['outfits'] }) > 0
