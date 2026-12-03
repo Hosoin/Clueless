@@ -40,7 +40,7 @@ docker image tag clueless-ml:latest clueless-ml:previous 2>/dev/null
 G reset -q --hard "$new"
 if docker compose build -q ml >> build.log 2>&1 && docker compose up -d ml >/dev/null 2>&1; then
   for _ in $(seq 1 36); do
-    [ "$(curl -s -o /dev/null -w '%{http_code}' "$READY_URL")" = 200 ] && { log "${new:0:7} 배포 완료 (ready 200)"; docker image prune -f >/dev/null; exit 0; }
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "$READY_URL")" = 200 ] && { log "${new:0:7} 배포 완료 (ready 200)"; docker image prune -f >/dev/null; docker builder prune -f >/dev/null; exit 0; }  # 안 쓰는 빌드 캐시도 지운다 (디스크 29GB, 의존성이 바뀐 빌드 한 번에 약 5GB씩 늘었다)
     sleep 5
   done
 fi
