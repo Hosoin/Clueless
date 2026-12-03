@@ -8,8 +8,9 @@
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import { CMTS, MY_CMTS, SEED_SHARED, seedAsks, seedFriendIn, seedFriendOut, seedFriends, seedHistory, seedItems, seedOutfits, seedPosts, seedSaved } from '../data/seed'
-import type { Ask, Comment, Friend, FriendReq, Hist, Item, Look, Outfit, Plan, Post, Proposal, Saved } from '../data/types'
+import type { Ask, Comment, PropComment, Friend, FriendReq, Hist, Item, Look, Outfit, Plan, Post, Proposal, Saved } from '../data/types'
 import { todayDateKey } from '../data/dates'
+import { propComments } from '../rules'
 
 /** 예시 댓글 한 줄([작성자, 내용, 언제, 좋아요, 답글])을 Comment로 바꾼다. 답글은 그 댓글 쓴 사람을 부른 것으로(to) 둔다 */
 const toCmt = (x: (typeof CMTS)[number]): Comment => ({ u: x[0], t: x[1], ago: x[2], likes: x[3] || 0, liked: false, replies: (x[4] || []).map((r) => ({ u: r[0], t: r[1], ago: r[2], likes: r[3] || 0, liked: false, replies: [], to: x[0] })) })
@@ -120,6 +121,11 @@ type MockActions = {
   createAsk: (ask: Omit<Ask, 'id'>) => void
   /** 친구 부탁에 내 조합을 보낸다. 이미 보냈으면 보내지 않는다 */
   proposeAsk: (id: number, prop: Proposal) => void
+  /** 조합(askId의 pi번째)에 댓글을 단다 / ci번째 댓글을 고친다 / 지운다 (12/3, 정책 #181: 한마디는 조합의 일반 댓글).
+   *  예전 한마디(say)는 첫 댓글로 옮긴 뒤 다룬다(rules.ts의 propComments). 결과: 바꿨으면 true */
+  addPropComment: (id: number, pi: number, c: PropComment) => boolean
+  editPropComment: (id: number, pi: number, ci: number, text: string) => boolean
+  deletePropComment: (id: number, pi: number, ci: number) => boolean
   /** 친구 부탁에 보낸 내 조합의 옷을 바꾼다 (12/3, 정책 #181: 자기 조합은 수정 가능, 채택된 조합은 불가). 결과: 바꿨으면 true */
   updateProposal: (id: number, ids: number[]) => boolean
   /** 내 부탁에서 입을 조합을 정한다 (null이면 다시 고르기) */
@@ -141,6 +147,18 @@ type MockActions = {
   /** 코디를 저장한다. 같은 코디가 이미 있으면 저장하지 않는다. 결과: 이미 있었으면 true */
   saveLook: (look: Look) => boolean
   reset: () => void
+}
+
+/** 조합 댓글 목록을 바꾸는 공통 처리 (addPropComment·editPropComment·deletePropComment가 씀).
+ *  id 부탁의 pi번째 조합에서 지금 댓글 목록(예전 한마디 say는 첫 댓글로 본다, rules.ts의 propComments)을 change로 바꾼다.
+ *  change가 null을 주면(빈 글·없는 댓글) 바꾸지 않는다. 바꾸면 say는 비우고 cmts에 목록 전부를 둔다. 결과: 바꿨으면 true */
+function changeProp(id: number, pi: number, change: (list: PropComment[]) => PropComment[] | null): boolean {
+  const s = useMockStore.getState(), a = s.asks.find((x) => x.id === id), p = a?.props[pi]
+  if (!a || !p) return false
+  const next = change(propComments(p))
+  if (!next) return false
+  useMockStore.setState({ asks: s.asks.map((x) => (x.id === id ? { ...x, props: x.props.map((q, j) => (j === pi ? { ...q, say: '', cmts: next } : q)) } : x)) })
+  return true
 }
 
 export const useMockStore = create<MockData & MockActions>()(devtools((set, get) => ({
@@ -228,6 +246,9 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
     asks: s.asks.map((a) => (a.id === id && !a.props.some((p) => p.mine) ? { ...a, props: [...a.props, prop] } : a)),
   })),
   chooseProposal: (id, index) => set((s) => ({ asks: s.asks.map((a) => (a.id === id ? { ...a, chosen: index } : a)) })),
+  addPropComment: (id, pi, c) => changeProp(id, pi, (list) => (c.t.trim() ? [...list, { ...c, t: c.t.trim() }] : null)),
+  editPropComment: (id, pi, ci, text) => changeProp(id, pi, (list) => (list[ci] && text.trim() ? list.map((x, i) => (i === ci ? { ...x, t: text.trim() } : x)) : null)),
+  deletePropComment: (id, pi, ci) => changeProp(id, pi, (list) => (list[ci] ? list.filter((_, i) => i !== ci) : null)),
   updateProposal: (id, ids) => {
     const a = get().asks.find((x) => x.id === id), i = a ? a.props.findIndex((p) => p.mine) : -1
     // 내 조합이 없거나, 그 조합이 채택됐거나, 옷이 비었으면 바꾸지 않는다

@@ -183,5 +183,8 @@ export const askLeftLabel = (a: { date: string; at?: number }, now: number) => {
   // 하루가 넘으면 날 수는 내림한다: 입을 날이 4일 뒤면(마감은 그다음 날 0시) '4일 남음'으로 보여 날짜와 헷갈리지 않게
   return h < 24 ? `${h}시간 남음` : `${Math.floor(h / 24)}일 남음`
 }
+/** 조합의 댓글 목록 (12/3, 정책 #181). cmts가 있으면 그대로, 없으면 예전 한마디(say)를 보낸 사람의 첫 댓글로 본다 */
+export const propComments = (p: { user: string; say: string; ago: string; cmts?: { u: string; t: string; ago: string }[] }) =>
+  p.cmts ?? (p.say ? [{ u: p.user, t: p.say, ago: p.ago }] : [])
 /** 코디 부탁에서 안 골라도 되는 종류. 상의·하의(또는 원피스)만 있으면 한 벌이 되므로 덧입기·아우터는 고르지 않아도 제안할 수 있다 */
 export const OPTIONAL_CATS: readonly string[] = ['덧입기', '아우터']

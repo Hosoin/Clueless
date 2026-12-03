@@ -13,6 +13,7 @@
 //   확인 창을 거쳐 취소하고 커뮤니티로 돌아간다. 취소한 기록을 화면에 어떻게 보여 줄지는 FE·BE가 아직 합의 전이라 지금은 목록에서 뺀다
 // - 마감·조합 고치기·캘린더 묻기 (12/3, 정책 #181): 머리에 마감까지 남은 때를 보이고, 마감된 친구 부탁은 새 제안을 받지 않는다.
 //   보낸 내 조합은 [조합 고치기]로 옷을 바꿀 수 있다(채택됐거나 마감되면 막음). 채택하면 캘린더에 넣을지 묻는다(askCalendar)
+// - 한마디·댓글 (12/3, 정책 #181): 조합마다 아래에 댓글 줄과 [댓글 달기]. 처음 보낼 때 쓴 한마디가 첫 댓글이 된다 (PropThread)
 // 아직 API가 없어 useMockStore의 asks를 바꾼다 (proposeAsk, chooseProposal, cancelAsk). 커뮤니티 API가 생기면 취소는 서버 요청으로 바꾼다
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -22,7 +23,7 @@ import { Back, CheckIc } from '../components/Icons'
 import { Face } from '../components/Face'
 import { CATS } from '../data/seed'
 import type { Item, Proposal } from '../data/types'
-import { OPTIONAL_CATS, askDeadline, askLeftLabel, clothOf, nameOf, wearDayLabel } from '../rules'
+import { OPTIONAL_CATS, askDeadline, askLeftLabel, clothOf, nameOf, propComments, wearDayLabel } from '../rules'
 import { useMockStore } from '../stores/mock'
 import { useSessionStore } from '../stores/session'
 import { formatDateKey, todayDateKey } from '../data/dates'
@@ -58,7 +59,8 @@ export default function CommunityAsk() {
     <div className={`cm-prop ${cls}`}>
       <Board items={clothes(p.ids)} />
       <div className="by"><Face name={who(p.user)} mine={p.mine} className={`cm-av sm ${p.mine ? 'me' : ''}`} /><b>{p.mine ? '나' : who(p.user)}</b>{extra}</div>
-      {p.say && <p className="say">{p.say}</p>}
+      {/* 한마디·댓글 (정책 #181: 한마디는 그 조합의 일반 댓글. 누구나 여러 개) */}
+      <PropThread askId={a.id} pi={a.props.indexOf(p)} p={p} who={who} />
     </div>
   )
   const dl = askDeadline(a), closed = dl != null && now >= dl, left = askLeftLabel(a, now)
@@ -128,7 +130,9 @@ export default function CommunityAsk() {
   const need = groups.filter(([c]) => !OPTIONAL_CATS.includes(c)).every(([c]) => pick[c])
   const picked = groups.map(([c]) => pick[c]).filter((x): x is number => !!x)
   const send = () => {
-    proposeAsk(a.id, { user: me.handle, ids: picked, say: say.trim(), ago: '방금', mine: true })
+    // 처음 보내며 쓴 한마디는 이 조합의 첫 댓글이 된다 (정책 #181)
+    const first = say.trim()
+    proposeAsk(a.id, { user: me.handle, ids: picked, say: '', ago: '방금', mine: true, cmts: first ? [{ u: me.handle, t: first, ago: '방금' }] : [] })
     setPick({}); setSay(''); toast(`${who(a.user)}에게 보냈어요`)
   }
   /** 내 조합이 채택됐는지 (채택된 조합은 고칠 수 없다, 정책 #181) */
@@ -182,7 +186,7 @@ export default function CommunityAsk() {
             </div>
           ))}
           {/* 고칠 때는 옷만 바꾼다 (한마디는 처음 보낼 때만) */}
-          {!fixing && <div className="pad"><label className="field2"><span>한마디 (선택)</span><input maxLength={60} value={say} onChange={(e) => setSay(e.target.value)} placeholder="예: 코트까지 하면 단정해" /></label></div>}
+          {!fixing && <div className="pad"><label className="field2"><span>한마디 (선택)</span><input maxLength={100} value={say} onChange={(e) => setSay(e.target.value)} placeholder="예: 코트까지 하면 단정해" /></label></div>}
           </>}
           {/* 다른 친구가 이미 보낸 조합: 보내기 전에도 볼 수 있다 (팀 정책 이슈 #181). 작은 옷 사진 한 줄 + 이름 + 한마디 카드 */}
           {others.length > 0 && (
@@ -195,7 +199,7 @@ export default function CommunityAsk() {
                     <Face name={who(p.user)} className="cm-av sm" /><b>{who(p.user)}</b>
                     {a.chosen != null && a.props[a.chosen] === p && <span className="cm-pill"><CheckIc />코디로 결정</span>}
                   </div>
-                  {p.say && <p className="mini-say">{p.say}</p>}
+                  <PropThread askId={a.id} pi={a.props.indexOf(p)} p={p} who={who} compact />
                 </div>
               ))}
             </div>
@@ -243,5 +247,55 @@ function CalendarAsk({ date }: { date: string }) {
         <button className="btn solid" onClick={() => { closeAll(); toast('커뮤니티가 서버에 연결되면 캘린더에 넣을 수 있어요') }}>넣기</button>
       </div>
     </>
+  )
+}
+
+/**
+ * 조합에 달린 한마디·댓글 (12/3, 팀 정책 이슈 #181).
+ * - 한마디는 따로 된 메모가 아니라 그 조합의 일반 댓글이다. 부탁한 사람과 초대된 친구 누구나 여러 개 달 수 있다(100자, 좋아요·대댓글 없음)
+ * - 내 댓글만 [수정]·[삭제]. 부탁한 사람이라도 남의 댓글은 지울 수 없다 (정책: OOTD 글 작성자의 남의 댓글 삭제 권한을 코디 부탁에 적용하지 않음)
+ * - compact: 친구 부탁 화면 아래의 작은 카드용(글자를 조금 작게)
+ * 아직 API가 없어 useMockStore의 addPropComment 등을 부른다. API가 생기면 /proposals/{id}/comments·/comments/{id}로 바꾼다
+ */
+function PropThread({ askId, pi, p, who, compact = false }: { askId: number; pi: number; p: Proposal; who: (u: string) => string; compact?: boolean }) {
+  const me = useSessionStore((s) => s.me)
+  const { addPropComment, editPropComment, deletePropComment } = useMockStore(useShallow((s) => ({
+    addPropComment: s.addPropComment, editPropComment: s.editPropComment, deletePropComment: s.deletePropComment,
+  })))
+  const [writing, setWriting] = useState(false), [text, setText] = useState('')
+  const [editing, setEditing] = useState<number | null>(null), [editText, setEditText] = useState('')
+  const list = propComments(p)
+  const isMe = (u: string) => u === me.handle
+  return (
+    <div className={`cm-thread ${compact ? 'sm' : ''}`}>
+      {list.map((c, i) => (
+        <div key={i} className="th-row">
+          {editing === i ? (
+            <div className="th-edit">
+              <input autoFocus maxLength={100} value={editText} onChange={(e) => setEditText(e.target.value)} aria-label="댓글 고치기" />
+              <button className="link xs ink" disabled={!editText.trim()} onClick={() => { if (editPropComment(askId, pi, i, editText)) { setEditing(null); toast('댓글을 고쳤어요') } }}>저장</button>
+              <button className="link xs" onClick={() => setEditing(null)}>취소</button>
+            </div>
+          ) : <p><b>{isMe(c.u) ? '나' : who(c.u)}</b>{c.t}</p>}
+          {editing !== i && (
+            <span className="th-meta">{c.ago}
+              {isMe(c.u) && <>
+                <button className="link xs" onClick={() => { setEditing(i); setEditText(c.t) }}>수정</button>
+                <button className="link xs" onClick={() => { if (deletePropComment(askId, pi, i)) { if (editing !== null && editing >= i) setEditing(null); toast('댓글을 지웠어요') } }}>삭제</button>
+              </>}
+            </span>
+          )}
+        </div>
+      ))}
+      {writing ? (
+        <div className="th-edit">
+          <input autoFocus maxLength={100} value={text} onChange={(e) => setText(e.target.value)} placeholder="이 조합에 댓글 달기" aria-label="이 조합에 댓글 달기" />
+          <button className="link xs ink" disabled={!text.trim()} onClick={() => {
+            if (addPropComment(askId, pi, { u: me.handle, t: text, ago: '방금' })) { setText(''); setWriting(false); toast('댓글을 달았어요') }
+          }}>등록</button>
+          <button className="link xs" onClick={() => { setWriting(false); setText('') }}>취소</button>
+        </div>
+      ) : <button className="link xs th-add" onClick={() => setWriting(true)}>댓글 달기</button>}
+    </div>
   )
 }
