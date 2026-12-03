@@ -92,12 +92,24 @@ public class FittingBlobs {
         return Optional.of(blob.getBlobUrl() + "?" + blob.generateSas(sas));
     }
 
-    /** 결과 사진 저장 (등록 의류 컨테이너의 fittings/{user}/{job}.webp). */
-    public String saveResult(long userId, String jobId, byte[] webp) {
-        String key = "fittings/" + userId + "/" + jobId + ".webp";
+    /** 결과 사진 저장 (등록 의류 컨테이너의 fittings/{user}/{job}-{token}.webp). 시도마다 경로가 달라 늦게 끝난 앞 시도가 덮어쓰지 못한다. */
+    public String saveResult(long userId, String jobId, String token, byte[] webp) {
+        String key = "fittings/" + userId + "/" + jobId + "-" + token + ".webp";
         var options = new BlobParallelUploadOptions(BinaryData.fromBytes(webp)).setHeaders(new BlobHttpHeaders().setContentType("image/webp"));
         items.getBlobClient(key).uploadWithResponse(options, TIMEOUT, Context.NONE);
         return key;
+    }
+
+    /** 쓰이지 않게 된 결과 사진을 지운다 (없거나 실패해도 조용히). */
+    public void deleteQuietly(String key) {
+        if (items == null || key == null || !key.startsWith("fittings/")) {
+            return;
+        }
+        try {
+            items.getBlobClient(key).deleteIfExists();
+        } catch (RuntimeException ignored) {
+            // DB가 가리키지 않는 파일이라 화면에 쓰이지 않는다
+        }
     }
 
     /** 결과 사진 읽기 (없으면 빈 값). 10MB를 넘으면 오류. */

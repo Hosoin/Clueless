@@ -13,7 +13,7 @@ CREATE TABLE public.outfit_fittings (
     error_code text,
     attempts integer NOT NULL DEFAULT 0,
     token uuid,                                 -- 지금 처리 중인 시도 (멈춘 작업을 다시 가져가면 바뀜)
-    image_blob text,                            -- closet-images 안 경로 (fittings/{user}/{job}.webp)
+    image_blob text,                            -- closet-images 안 경로 (fittings/{user}/{job}-{token}.webp)
     passed boolean,                             -- ML 색 검사 통과 (통과한 사진만 다시 씀)
     created_at timestamptz NOT NULL DEFAULT now(),
     started_at timestamptz,

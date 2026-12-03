@@ -87,8 +87,10 @@ public class FittingWorker {
             if (!FittingBlobs.isWebp(webp) || webp.length > FittingBlobs.MAX_IMAGE_BYTES) {
                 throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY, "ML_BAD_RESPONSE");
             }
-            String key = blobs.saveResult(job.userId(), job.jobId().toString(), webp);
-            fittings.finish(job.jobId(), job.token(), true, null, key, result.path("passed").asBoolean(false));
+            String key = blobs.saveResult(job.userId(), job.jobId().toString(), job.token().toString(), webp);
+            if (!fittings.finish(job.jobId(), job.token(), true, null, key, result.path("passed").asBoolean(false))) {
+                blobs.deleteQuietly(key); // 이미 다른 시도가 맡았거나 끝냄 → 내 사진은 버린다 (DB의 사진은 그대로)
+            }
         } catch (ResponseStatusException ex) {
             String reason = ex.getReason() == null ? "" : ex.getReason();
             boolean busy = "ML_BUSY".equals(reason);

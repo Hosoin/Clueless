@@ -37,7 +37,7 @@
 1. 앱 → 백엔드 `POST /api/outfits/fitting` (코디 옷 + 칸 + 아바타 성별): 사용자가 "입혀 보기"를 누를 때만. 1장 15~20초, 약 50~70원
 2. 백엔드(BE #179): 내 옷·기본 옷(`mock:`) 확인 → 같은 조합(마네킹·옷·칸·사진 경로, 백엔드가 ML을 부르기 **전에** 계산한 키)을 전에 만들어 `passed`였으면 저장한 사진을 바로 → 아니면 작업 표(`outfit_fittings`)에 넣고 `jobId` 응답. 앱은 3초마다 상태 확인
 3. 백엔드 작업자(`FittingWorker`)가 하나씩 ML `POST /v1/outfits/fitting` (JSON, 아래). 옷 사진은 10분 읽기 SAS 링크 (정리 끝난 옷은 정리 사진, 기본 옷은 `mockups/v1/…`). 옷 사진을 정리 중이면 최대 5분 기다림. **응답 대기 150초**
-4. 응답 `image_webp_base64`(세로 1024x1536 WebP)를 `closet-images/fittings/{user}/{jobId}.webp`에 저장 → 앱은 `GET /api/outfits/fitting/{jobId}/image`. `passed`가 false(색이 원본과 다름)면 보여 주되 같은 코디 재사용에는 쓰지 않음
+4. 응답 `image_webp_base64`(세로 1024x1536 WebP)를 `closet-images/fittings/{user}/{jobId}-{token}.webp`에 저장 → 앱은 `GET /api/outfits/fitting/{jobId}/image`. `passed`가 false(색이 원본과 다름)면 보여 주되 같은 코디 재사용에는 쓰지 않음
 5. 오류: 429(생성 한도) → 시도로 세지 않고 다시 대기, 그 밖(400·502·503·시간 초과) → 3번까지 재시도 후 `FAILED`
 6. 생성 한도: ML `.env`의 `FITTING_DEPLOYMENT=gpt-image-25-fitting`(피팅 전용, 1분 3장)으로 옷 사진 정리(`AOAI_DEPLOYMENT=gpt-image-25`, 1분 1장)와 나눔 (12/3 VM 적용)
 

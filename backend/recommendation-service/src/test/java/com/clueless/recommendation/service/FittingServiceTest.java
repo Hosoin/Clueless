@@ -121,7 +121,9 @@ class FittingServiceTest {
         when(blobs.readLink(any())).thenAnswer(i -> Optional.of("https://blob/" + i.getArgument(0) + "?sas"));
         byte[] webp = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA");
         when(ml.fitting(any())).thenReturn(json.readTree("{\"image_webp_base64\":\"" + Base64.getEncoder().encodeToString(webp) + "\",\"passed\":true}"));
-        when(blobs.saveResult(USER, JOB_ID.toString(), webp)).thenReturn("fittings/7/" + JOB_ID + ".webp");
+        String key = "fittings/7/" + JOB_ID + "-" + TOKEN + ".webp";
+        when(blobs.saveResult(USER, JOB_ID.toString(), TOKEN.toString(), webp)).thenReturn(key);
+        when(repo.finish(JOB_ID, TOKEN, true, null, key, true)).thenReturn(true);
 
         worker.process(job(1));
 
@@ -132,7 +134,24 @@ class FittingServiceTest {
                   {"id":"42","category":"상의","image_url":"https://blob/items/7/tidy/42-a.webp?sas","slot":"top","subcategory":"니트","color":"블랙","sleeve":"긴팔","print":"무지"},
                   {"id":"mock:bottom/denim_black","category":"하의","image_url":"https://blob/mockups/v1/bottom/denim_black.webp?sas","slot":"bottom","subcategory":"데님","color":"블랙"}]}
                 """).toString());
-        verify(repo).finish(JOB_ID, TOKEN, true, null, "fittings/7/" + JOB_ID + ".webp", true);
+        verify(repo).finish(JOB_ID, TOKEN, true, null, key, true);
+        verify(blobs, never()).deleteQuietly(any());
+    }
+
+    @Test
+    void lateAttemptKeepsTheNewerResultAndDropsItsOwnImage() {
+        when(blobs.readLink(any())).thenReturn(Optional.of("https://blob/x?sas"));
+        byte[] webp = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA");
+        when(ml.fitting(any())).thenReturn(json.readTree("{\"image_webp_base64\":\"" + Base64.getEncoder().encodeToString(webp) + "\",\"passed\":true}"));
+        var old = UUID.fromString("00000000-0000-4000-8000-000000000099");
+        String oldKey = "fittings/7/" + JOB_ID + "-" + old + ".webp";
+        when(blobs.saveResult(USER, JOB_ID.toString(), old.toString(), webp)).thenReturn(oldKey);
+        when(repo.finish(eq(JOB_ID), eq(old), anyBoolean(), any(), any(), any())).thenReturn(false); // 새 시도가 이미 끝냄
+
+        worker.process(new Claimed(JOB_ID, old, 1, USER, "male", ITEMS));
+
+        verify(blobs).deleteQuietly(oldKey); // 늦게 온 앞 시도는 자기 경로에만 쓰고 지움 → 새 시도의 사진(다른 경로)은 그대로
+        verify(blobs, never()).deleteQuietly(argThat(k -> !k.equals(oldKey)));
     }
 
     @Test

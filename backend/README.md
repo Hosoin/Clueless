@@ -158,7 +158,7 @@ curl -i http://localhost:8082/test
 - 옷은 내 확정 옷 id 또는 추천에 섞인 기본 옷 id(`mock:…`). 기본 옷 정보는 Blob `mockups/v1/manifest.json`에서 읽는다.
 - 하루 5장(서울 자정 기준, 같은 코디 재사용·실패는 안 셈), 같은 사용자는 한 번에 하나. 옷 사진을 정리 중이면 최대 5분 기다렸다가 정리 사진으로 만든다.
 - `FITTING_WORKER_ENABLED=true`인 서버의 `FittingWorker`가 3초마다 하나씩 ML `POST /v1/outfits/fitting`을 부른다(`FOR UPDATE SKIP LOCKED` + 시도별 `token`). 429는 시도로 세지 않고 다시 대기, 그 밖은 3번까지. 10분 넘게 안 끝나면 `FAILED`.
-- 결과 사진은 `BLOB_CONTAINER_NAME`의 `fittings/{user}/{job}.webp`. 추천 서비스에도 `AZURE_STORAGE_CONNECTION_STRING`(계정 키 포함, 옷 사진 읽기 링크 발급용)·`BLOB_CONTAINER_NAME`·`BLOB_DRAFTS_CONTAINER`가 필요하다(`compose.recommendation.yaml`). 없으면 `503 FITTING_UNAVAILABLE`.
+- 결과 사진은 `BLOB_CONTAINER_NAME`의 `fittings/{user}/{job}-{token}.webp`. 추천 서비스에도 `AZURE_STORAGE_CONNECTION_STRING`(계정 키 포함, 옷 사진 읽기 링크 발급용)·`BLOB_CONTAINER_NAME`·`BLOB_DRAFTS_CONTAINER`가 필요하다(`compose.recommendation.yaml`). 없으면 `503 FITTING_UNAVAILABLE`.
 - 테이블은 `011` 마이그레이션(`outfit_fittings`). 배포 전에 적용.
 - ML 서버에 `FITTING_DEPLOYMENT`(피팅 전용 이미지 배포)를 넣어야 옷 사진 정리와 생성 한도를 나눠 쓴다.
 
