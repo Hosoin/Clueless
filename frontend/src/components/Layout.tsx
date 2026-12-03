@@ -9,6 +9,7 @@ import { errorText } from '../api/error'
 import { regionLabel } from '../api/region'
 import { locateNow } from '../locate'
 import { resetTab, rollDay } from '../actions'
+import { prefetchCloset } from '../queries/items'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
 import { useSessionStore } from '../stores/session'
@@ -115,6 +116,9 @@ export function Layout() {
       // 오늘 받은 추천 코디를 이 기기에 계정별로 남기므로 지금 계정을 알려 준다. 다른 계정 것이면 지운다 (todayRecs.ts)
       setTodayRecsOwner(me.id)
       useSessionStore.getState().acceptServerSession(nick, me.preferredStyles)
+      // 로그인이 확인되면 바로 내 옷장 목록을 받아 둔다 (12/3). 홈의 [코디 추천받기]가 옷이 0벌이면 추천 서버를 부르지 않고
+      // 앱에서 바로 옷 등록을 안내하려고 쓴다 (queries/items.ts의 useClosetCount). 기다리지 않는다: 화면 열기를 늦추지 않으려고
+      void prefetchCloset()
       // 첫 설정 전이면 어느 주소로 열렸든 첫 설정으로 보낸다 (옷장 등에서 새로고침해도 첫 설정을 마쳐야 앱을 쓴다)
       if (needsOnboarding) { if (pathname !== '/onboard') nav('/onboard', { replace: true }) }
       // 첫 설정을 마친 계정이 로그인 화면·첫 설정 주소로 열렸으면 홈으로. 그 밖의 화면(옷장 등)에서 새로고침한 경우는 그대로 둔다
