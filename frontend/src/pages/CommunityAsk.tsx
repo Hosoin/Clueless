@@ -3,6 +3,7 @@
 // - 친구 부탁(골라 주기): 종류마다 후보를 가로로 넘기며 고른다. 후보 중 한 벌 이상을 겹치지 않게 고르면 된다
 //   (12/3 코디 부탁 정책: '후보 중 한 벌 이상 중복 없이'. 예전에는 종류마다 하나씩, 상의·하의는 꼭 골라야 했다).
 //   아래 줄에 고른 옷이 작게 쌓이고 한 벌이라도 고르면 [제안하기]가 켜진다.
+// - 친구 여부·이름은 서버 친구 목록(useFriends, 12/3 친구 API #177)으로 정한다. 부탁·조합은 아직 가짜 데이터(useMockStore)다
 // - 보이는 범위 (12/3 코디 부탁 정책): 취소한 부탁과 지금 친구가 아닌 사람의 부탁은 직접 링크로 와도 커뮤니티로 돌려보낸다.
 //   내 부탁에서는 지금 친구가 보낸 조합만 보이고, 내가 비공개로 돌리거나 지운 옷은 후보·조합에서 '숨긴 옷' 칸으로만 보인다(isHiddenCand)
 //   다른 친구의 조합은 보내기 전에도 아래에 보인다 (팀 정책 이슈 #181, 12/3: 초대된 친구들은 서로의 조합과 한마디를 본다.
@@ -28,6 +29,8 @@ import { CATS } from '../data/seed'
 import type { Item, Proposal } from '../data/types'
 import { askDeadline, askLeftLabel, clothOf, isHiddenCand, nameOf, propComments, wearDayLabel } from '../rules'
 import { useMockStore } from '../stores/mock'
+import { useFriends } from '../queries/friends'
+import { errorText } from '../api/error'
 import { useSessionStore } from '../stores/session'
 import { formatDateKey, todayDateKey } from '../data/dates'
 import { closeAll, openModal, toast } from '../ui'
@@ -46,10 +49,13 @@ function Board({ items }: { items: (Item | null)[] }) {
 export default function CommunityAsk() {
   const nav = useNavigate()
   const { id } = useParams()
-  const { asks, items, friends, shared, proposeAsk, updateProposal, chooseProposal, cancelAsk } = useMockStore(useShallow((s) => ({
-    asks: s.asks, items: s.items, friends: s.friends, shared: s.shared, proposeAsk: s.proposeAsk, updateProposal: s.updateProposal, chooseProposal: s.chooseProposal, cancelAsk: s.cancelAsk,
+  const { asks, items, shared, proposeAsk, updateProposal, chooseProposal, cancelAsk } = useMockStore(useShallow((s) => ({
+    asks: s.asks, items: s.items, shared: s.shared, proposeAsk: s.proposeAsk, updateProposal: s.updateProposal, chooseProposal: s.chooseProposal, cancelAsk: s.cancelAsk,
   })))
   const me = useSessionStore((s) => s.me)
+  // 서버 친구 목록 (12/3 친구 API #177). 친구 여부·이름은 이것으로 정한다
+  const friendList = useFriends()
+  const friends = friendList.data ?? []
   // 골라 주기에서 고른 옷 id(고른 순서)와 한마디. 보내기 전까지 이 화면에서만 쓴다
   const [pick, setPick] = useState<number[]>([])
   const [say, setSay] = useState('')
@@ -59,6 +65,12 @@ export default function CommunityAsk() {
   const [now] = useState(() => Date.now())
   const a = asks.find((x) => x.id === Number(id))
   const isFriend = (user: string) => friends.some((f) => f.user === user)
+  // 친구 부탁인데 친구 목록을 아직 불러오는 중(또는 실패)이면 돌려보내지 않고 기다린다. 목록 없이 판단하면 친구 부탁도 '친구 아님'으로 보여 쫓겨난다
+  if (a && !a.mine && !a.canceled && !friendList.data) {
+    return <section className="screen on" id="s-ask"><div className="pad">{friendList.isError
+      ? <div className="empty">{errorText(friendList.error)}<br /><button className="btn mt8" onClick={() => void friendList.refetch()}>다시 불러오기</button></div>
+      : <p className="note">불러오는 중이에요</p>}</div></section>
+  }
   // 없거나 취소한 부탁, 지금 친구가 아닌 사람의 부탁은 볼 수 없다 (코디 부탁 정책: 취소·친구 해제 뒤에는 직접 링크로도 못 봄)
   if (!a || a.canceled || (!a.mine && !isFriend(a.user))) return <Navigate to="/community" replace />
   const who = (user: string) => nameOf(user, friends, me)

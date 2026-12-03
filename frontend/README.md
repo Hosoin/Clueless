@@ -26,7 +26,7 @@ npm run lint     # oxlint로 코드 검사
 | `src/App.tsx` | 화면 주소 연결 |
 | `src/pages/` | 화면 하나 = 파일 하나 (홈, 옷장, 옷 등록, 캘린더, 커뮤니티와 그 안의 친구·코디 부탁 화면, 글 보기, MY, 설정, 회원 탈퇴, 로그인, 첫 설정) |
 | `src/components/` | 공통 부품 (폰 틀·하단 탭, 옷 사진 칸, 아이콘, 코디 올리기) |
-| `src/queries/` | 서버 데이터 (TanStack Query). 옷장·캘린더·저장한 코디·날씨·코디 추천을 훅(`useItems` 등)으로 읽고 바꾼다 |
+| `src/queries/` | 서버 데이터 (TanStack Query). 옷장·캘린더·저장한 코디·날씨·코디 추천·친구를 훅(`useItems` 등)으로 읽고 바꾼다 |
 | `src/stores/` | 화면 상태 저장소 (Zustand). 탭·필터, 홈 선택, 로그인 상태, 열린 창, 아직 API가 없는 가짜 데이터(`mock.ts`) |
 | `src/rules.ts`, `src/actions.ts` | 상태가 없는 규칙·계산(조사, 날짜 문구, 홈 줄 계산) / 여러 저장소를 함께 바꾸는 일(로그아웃 정리, 하단 탭 다시 누르기) |
 | `src/ui.tsx` | 알림·아래 창·가운데 창 (`toast`, `openSheet`, `openModal`) |
@@ -58,6 +58,7 @@ frontend/
 │  │  ├─ client.ts        캐시 하나(queryClient)와 기본 규칙: 다시 시도, 401이면 로그인 화면으로
 │  │  ├─ items.ts         옷장 목록·상세(useItems), 수정·추천 제외·삭제(useUpdateItem 등)
 │  │  ├─ calendar.ts      달·하루·저장한 코디, 캘린더 쓰기 요청
+│  │  ├─ friends.ts       친구 목록·받은/보낸 요청·내 친구 코드, 찾기·신청·수락/거절·취소·끊기
 │  │  ├─ outfits.ts       코디 추천 받기·고르기 (useRecommend, useSelectOutfit)
 │  │  └─ weather.ts       내 지역 날씨 (useWeather)
 │  ├─ stores/             화면 상태 (Zustand 저장소)
@@ -75,6 +76,7 @@ frontend/
 │  │  ├─ items.ts         옷 요청: 사진 분석(analyzeItemPhoto), 확정 저장(createItem), 옷장 목록·상세·삭제·수정(getItems, getItem, deleteItem, updateItem)
 │  │  ├─ outfits.ts       코디 추천(recommendOutfit)·추천 선택(selectOutfit). 홈이 부름
 │  │  ├─ calendar.ts      캘린더 월·하루 조회·등록·지우기, 저장한 코디 목록·저장·교체·지우기. 캘린더 화면이 부름 (교체는 쓰는 화면 없음)
+│  │  ├─ friends.ts       친구 API(12/3 #177): 코드로 찾기, 신청, 요청함, 수락·거절, 목록, 끊기, 신청 취소
 │  │  ├─ error.ts         요청 실패 에러(ApiError)
 │  │  ├─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름, 날씨·추천용 기상청 격자(toGrid)
 │  │  └─ weather.ts       날씨 불러오기(fetchWeather): 기상청 격자로 GET /api/weather, 응답을 { now, low, high, sky }로
@@ -88,14 +90,14 @@ frontend/
 │  │  ├─ Upload.tsx       옷 등록: AI가 고른 값을 한 벌씩 확인하고 고치기
 │  │  ├─ Calendar.tsx     캘린더: 입은 기록, 입을 계획, 저장한 코디
 │  │  ├─ Community.tsx    커뮤니티: 친구 줄, 골라 달라는 부탁, 내 부탁, 오늘의 친구들(친구 글 격자), 올리기 버튼
-│  │  ├─ CommunityFriends.tsx  친구: 닉네임#코드로 찾기, 받은·보낸 친구 요청, 친구 목록
-│  │  ├─ CommunityFriend.tsx   친구 프로필: 친구가 보여 주는 옷, 친구 글
+│  │  ├─ CommunityFriends.tsx  친구: 친구 코드(8자리)로 찾기, 받은·보낸 친구 요청, 친구 목록 (서버)
+│  │  ├─ CommunityFriend.tsx   친구 프로필: 이름·공개한 옷 수, 친구 끊기 (공개 옷·글 목록은 API 전까지 비워 둠)
 │  │  ├─ CommunityShare.tsx    친구에게 보여 줄 내 옷 고르기
 │  │  ├─ CommunityOotd.tsx     오늘 코디 올리기 (착용 사진 한 장 + 한 줄)
 │  │  ├─ CommunityAskWrite.tsx 코디 골라 달라고 하기 (누구에게 → 상황 → 후보 옷, 3단계)
 │  │  ├─ CommunityAsk.tsx      코디 부탁 보기: 친구 부탁은 골라 주기, 내 부탁은 받은 조합 보고 정하기
 │  │  ├─ Post.tsx         글 보기: 사진·한 줄·좋아요, 댓글·답글
-│  │  ├─ My.tsx           MY: 프로필(닉네임#코드·소개), 친구 수, 내 OOTD 격자
+│  │  ├─ My.tsx           MY: 프로필(친구 코드·소개), 친구 수, 내 OOTD 격자
 │  │  ├─ Settings.tsx     설정
 │  │  ├─ Withdraw.tsx     회원 탈퇴 안내 (탈퇴 API 전까지 '준비 중' 알림만)
 │  │  ├─ Login.tsx        로그인 (Google은 백엔드 로그인, 카카오·Apple은 가짜)

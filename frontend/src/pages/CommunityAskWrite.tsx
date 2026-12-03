@@ -1,6 +1,7 @@
 // 코디 골라 달라고 하기: 누구에게 → 언제·어떤 상황 → 후보 옷, 세 단계로 부탁을 쓴다 (담당: C)
 // - 한 화면에 질문 하나씩 (커뮤니티 목업 v2). 위쪽 진행 막대와 'n / 3', 뒤로 가기는 이전 단계(첫 단계에서는 닫기)
 // - 주소에 ?to=친구아이디가 있으면 그 친구를 골라 둔 채 시작한다 (친구 프로필의 [코디 골라 달라고 하기])
+// - 부탁할 친구는 서버 친구 목록(useFriends, 12/3 친구 API #177)에서 고른다. 부탁 자체는 아직 가짜 데이터(createAsk)다
 // - 후보 옷은 '친구에게 보여 줄 옷'(useMockStore의 shared, 서버 closet_items.share_yn)으로 고른 옷에서만 1벌 이상 고른다. 친구는 이 후보 안에서만 조합을 만든다
 //   (12/2: 처음에는 내 옷 전체에서 골라 보여 주기 설정과 따로 놀았다). 보여 준 옷이 없으면 [보여 줄 옷 고르기]로 보낸다
 // - 팀 정책(이슈 #181, 12/3): 제목만 필수(100자 이하), 입을 날·상황·메모는 선택(메모 200자 이하), 후보는 1벌 이상.
@@ -18,6 +19,7 @@ import { CATS } from '../data/seed'
 import { dateKeyDaysAgo, todayDateKey } from '../data/dates'
 import { wearDayShort } from '../rules'
 import { useMockStore } from '../stores/mock'
+import { useFriends } from '../queries/friends'
 import { useSessionStore } from '../stores/session'
 import { toast } from '../ui'
 
@@ -34,13 +36,18 @@ const STEPS = 3
 export default function CommunityAskWrite() {
   const nav = useNavigate()
   const [params] = useSearchParams()
-  const { friends, items, shared, createAsk } = useMockStore(useShallow((s) => ({ friends: s.friends, items: s.items, shared: s.shared, createAsk: s.createAsk })))
+  const { items, shared, createAsk } = useMockStore(useShallow((s) => ({ items: s.items, shared: s.shared, createAsk: s.createAsk })))
+  // 부탁할 친구 목록: 서버 친구 목록 (12/3 친구 API #177). 불러오는 중이면 빈 목록
+  const friendList = useFriends()
+  const friends = friendList.data ?? []
   // 후보로 고를 수 있는 옷: 친구에게 보여 주기로 고른 옷만
   const pool = items.filter((it) => shared.has(it.id))
   const handle = useSessionStore((s) => s.me.handle)
   // 쓰는 동안의 값. 이 화면을 떠나면 버려도 되는 값이라 useState에 둔다
   const [step, setStep] = useState(1)
-  const [to, setTo] = useState<string[]>(() => { const t = params.get('to'); return t && friends.some((f) => f.user === t) ? [t] : [] })
+  // 고른 친구 id. ?to=로 온 친구는 친구 목록을 불러오기 전이라도 일단 넣어 두고, 화면·보내기에는 지금 친구인 사람만 쓴다(to)
+  const [toPicked, setTo] = useState<string[]>(() => { const t = params.get('to'); return t ? [t] : [] })
+  const to = toPicked.filter((u) => friends.some((f) => f.user === u))
   const [sit, setSit] = useState('') // 고른 상황 (목록 중 하나). 직접 입력이면 ''
   // [직접 입력]을 골랐는지와 적은 글자. 목록에 없는 상황(졸업식·소개팅 등)을 적는다 (12/2)
   const [isOtherSit, setIsOtherSit] = useState(false)
@@ -78,7 +85,7 @@ export default function CommunityAskWrite() {
       {step === 1 && (
         <div className="cm-step">
           <h2 className="cm-title">누구에게<br />부탁할까요?</h2><p className="sub">여러 명에게 보낼 수 있어요</p>
-          {friends.length ? friends.map((f) => (
+          {!friendList.data ? <p className="note">{friendList.isError ? '친구 목록을 불러오지 못했어요' : '불러오는 중이에요'}</p> : friends.length ? friends.map((f) => (
             <button key={f.user} className={`cm-pickrow ${to.includes(f.user) ? 'on' : ''}`} aria-pressed={to.includes(f.user)} onClick={() => setTo(toggle(f.user))}>
               <Face name={f.nick} className="cm-av" /><span className="nm">{f.nick}</span><span className="cm-radio"><CheckIc /></span>
             </button>

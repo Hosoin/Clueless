@@ -8,7 +8,10 @@
 // - 내 부탁: 내가 올린 부탁과 상태(제안 N개 도착·결정함). 누르면 받은 조합 보기(CommunityAsk.tsx)
 // - 오늘의 친구들: 친구와 내 글을 2열 격자로(PostCard). 누르면 글 보기(Post.tsx, 댓글·답글·댓글 좋아요)
 // - 오른쪽 아래 + 버튼: '오늘 코디 올리기'(CommunityOotd.tsx) / '코디 골라 달라고 하기'(CommunityAskWrite.tsx) 창
-// 아직 API가 없어 모두 useMockStore의 가짜 데이터다. 로그인하지 않으면 친구·부탁 대신 로그인 안내를 보여 주고, + 버튼은 로그인 화면으로 보낸다
+// - 12/3 친구 API(#177) 연결: '누가 친구인지'는 서버 친구 목록(useFriends)으로 정한다. 친구 줄·오늘의 친구들(글)·받은 부탁·받은 조합을
+//   모두 이 목록으로 거르고, 친구 버튼의 점은 서버의 받은 요청(useFriendRequests('incoming'))으로 띄운다.
+//   글·부탁은 아직 API가 없어 useMockStore의 가짜 데이터다. 그래서 실제 서버에서는 글·부탁을 쓴 예시 친구가 내 친구가 아니라 비어 보인다.
+// 로그인하지 않으면 친구·부탁 대신 로그인 안내를 보여 주고, + 버튼은 로그인 화면으로 보낸다
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigate } from 'react-router'
@@ -19,6 +22,7 @@ import type { Ask } from '../data/types'
 import { askLeftLabel, clothOf, isHiddenCand, nameOf, wearDayLabel } from '../rules'
 import { go, toLogin } from '../nav'
 import { useMockStore } from '../stores/mock'
+import { useFriendRequests, useFriends } from '../queries/friends'
 import { useSessionStore } from '../stores/session'
 import { closeAll, openSheet } from '../ui'
 
@@ -43,9 +47,13 @@ export default function Community() {
   const nav = useNavigate()
   // 부탁 마감을 셀 지금 시각 (화면을 열 때 한 번 정한다. 그리는 중에 Date.now를 부르지 않게)
   const [now] = useState(() => Date.now())
-  const { posts, items, liked, friends, friendIn, asks, shared } = useMockStore(useShallow((s) => ({
-    posts: s.posts, items: s.items, liked: s.liked, friends: s.friends, friendIn: s.friendIn, asks: s.asks, shared: s.shared,
+  const { posts, items, liked, asks, shared } = useMockStore(useShallow((s) => ({
+    posts: s.posts, items: s.items, liked: s.liked, asks: s.asks, shared: s.shared,
   })))
+  // 서버 친구 목록 (불러오는 중이면 빈 목록으로 보고 그린다: 친구 글·부탁이 잠깐 비었다가 채워짐)
+  const friends = useFriends().data ?? []
+  // 받은 친구 요청 수 (친구 버튼의 점)
+  const inCount = useFriendRequests('incoming').data?.length ?? 0
   const loggedIn = useSessionStore((s) => s.loggedIn)
   const me = useSessionStore((s) => s.me)
   const who = (user: string) => nameOf(user, friends, me)
@@ -72,8 +80,8 @@ export default function Community() {
         <h1>Commu<i>nity</i></h1>
         <div className="cm-head-acts">
           <button className="cm-iconbtn" aria-label="친구에게 보여 줄 옷" onClick={() => { if (!needLogin()) nav('/community/share') }}><HangerIc /></button>
-          <button className="cm-iconbtn" aria-label={friendIn.length ? `친구, 받은 요청 ${friendIn.length}개` : '친구'} onClick={() => { if (!needLogin()) nav('/community/friends') }}>
-            <PeopleIc />{loggedIn && friendIn.length > 0 && <span className="dot" />}
+          <button className="cm-iconbtn" aria-label={inCount ? `친구, 받은 요청 ${inCount}개` : '친구'} onClick={() => { if (!needLogin()) nav('/community/friends') }}>
+            <PeopleIc />{loggedIn && inCount > 0 && <span className="dot" />}
           </button>
         </div>
       </div>

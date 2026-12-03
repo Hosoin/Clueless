@@ -4,7 +4,7 @@
 //   그래서 같은 입력이면 늘 같은 결과이고, 화면·저장소 어디서 불러도 된다 (docs/STATE_MANAGEMENT.md)
 // 예전 store.ts에 함께 있던 규칙을 옮겨 왔다
 import { COLORS, TRENDS, exampleItem } from './data/seed'
-import type { Friend, Hist, Item, Look, Post } from './data/types'
+import type { Hist, Item, Look, Post } from './data/types'
 
 import { dateKeyDaysAgo, daysBetweenDateKeys, formatDateKey, todayDateKey } from './data/dates'
 
@@ -42,6 +42,8 @@ export const eun = (w: string) => (jongOf(w) ? '은' : '는')
 export const iga = (w: string) => (jongOf(w) ? '이' : '가')
 /** '을/를' */
 export const eulreul = (w: string) => (jongOf(w) ? '을' : '를')
+/** '과/와' (예: 소연과, 지우와). 친구 수락 알림 '○○와 친구가 됐어요'에 쓴다 (12/3) */
+export const wagwa = (w: string) => (jongOf(w) ? '과' : '와')
 /** '으로/로'. ㄹ 받침도 '로'다 (예: 니트로, 데님으로, 팔로워만으로, 원피스 한 벌로) */
 export const euro = (w: string) => { const j = jongOf(w); return j === 0 || j === 8 ? '로' : '으로' }
 
@@ -158,7 +160,7 @@ export const owned = (p: Post, items: Item[]) => p.wear.filter((w) => w[2] && fi
  *  앞의 기호·숫자를 모두 지우고 첫 글자를 쓴다 (g가 없으면 앞 기호를 하나만 지웠다, 코드 리뷰 24번) */
 export const ini = (u: string) => (u || '?').replace(/[^a-z가-힣]/gi, '').slice(0, 1).toUpperCase()
 /** 커뮤니티 화면에 보일 이름: 내 아이디면 내 닉네임, 친구면 친구 닉네임, 그 밖에는 아이디 그대로 (12/2) */
-export const nameOf = (user: string, friends: Friend[], me: { handle: string; nick: string }) =>
+export const nameOf = (user: string, friends: { user: string; nick: string }[], me: { handle: string; nick: string }) =>
   user === me.handle ? me.nick : friends.find((f) => f.user === user)?.nick ?? user
 /** 코디 부탁·친구 옷장의 옷 하나: 내 옷장에 있으면 그 옷(새로 등록한 옷 포함), 없으면 예시 옷 (12/2) */
 export const clothOf = (items: Item[], id: number) => findItem(items, id) ?? exampleItem(id)
