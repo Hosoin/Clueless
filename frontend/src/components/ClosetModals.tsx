@@ -146,7 +146,9 @@ export function EditClosetField({ d, field, onCancel, onSaved }: {
  * - 삭제 중에는 '삭제' 버튼을 비활성화한다. 또 누르면 같은 요청이 두 번 가서 두 번째는 404가 되기 때문이다 (API_CONVENTION 3장)
  * - 이미 없는 옷(404)이면 실패가 아니라 '사라진 옷'이므로 창을 닫는다 (itemChangeFailed)
  * - 그 밖의 실패는 창을 그대로 두고 알림만 띄워서 다시 누를 수 있게 한다. onCancel: 취소(상세로 돌아가기)
- * - 저장한 코디에 들어 있는 옷이면 '※ 저장된 코디에 포함된 옷입니다.'를 한 줄 더 보여 준다 (12/3).
+ * - 저장한 코디에 들어 있는 옷이면 '※ 저장된 코디에 포함된 옷입니다. 해당 코디는 삭제되지 않습니다.'를 더 보여 준다 (12/3).
+ *   서버는 옷을 지워도 저장한 코디는 그대로 둔다(옷만 숨김 처리). 코디까지 사라질까 봐 걱정하지 않게 같이 알려 준다.
+ *   ※와 문구를 따로 감싸서, 두 번째 줄도 ※ 뒤 첫 글자 위치에 맞춰 시작하게 한다 (luxe.css .del-note)
  *   지우면 그 코디에서도 빠지므로, 모르고 지우지 않게 미리 알려 주려는 것이다.
  *   목록은 캘린더 화면과 같은 캐시(GET /api/saved-outfits)를 쓴다. 받아 둔 게 있으면 바로, 없으면 받는 대로 나타난다.
  *   목록을 못 받으면 안내만 빠지고 삭제는 그대로 할 수 있다 (안내는 덤이라 삭제를 막지 않는다)
@@ -163,7 +165,7 @@ export function DeleteClosetItem({ d, onCancel }: { d: ClosetDetail; onCancel: (
     <>
       <h3>이 옷을 삭제할까요?</h3>
       <p className="sub">{d.name ? `${d.name}${iga(d.name)} ` : '이 옷이 '}옷장에서 사라져요. 되돌릴 수 없어요.</p>
-      {inSaved && <p className="del-note">※ 저장된 코디에 포함된 옷입니다.</p>}
+      {inSaved && <p className="del-note"><span aria-hidden="true">※</span><span>저장된 코디에 포함된 옷입니다.<br />해당 코디는 삭제되지 않습니다.</span></p>}
       <div className="row2 mt18">
         <button className="btn" onClick={onCancel}>취소</button>
         <button className="btn solid danger" disabled={del.isPending} onClick={remove}>삭제</button>
