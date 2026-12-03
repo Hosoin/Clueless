@@ -18,7 +18,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | --- | --- |
 | `GET /oauth2/authorization/google` | `fetch`가 아니라 화면 이동. 성공하면 BE가 신규 `#/onboard`, 기존 회원 `#/`로 돌려보냄 |
 | `GET /api/auth/me` | `{ id, userName, nickName, email, preferredStyles, friendTag }` + 응답 헤더 CSRF 토큰. `preferredStyles`가 비었으면 첫 설정 전으로 봄. **성별은 돌려주지 않음** |
-| `PATCH /api/auth/me` | `{ sex: 'MALE'|'FEMALE', nickName?, preferredStyles? }`. **`sex` 필수** (빠지면 400, 2026-12-02) |
+| `PATCH /api/auth/me` | `{ sex: 'MALE'\|'FEMALE', nickName?, preferredStyles? }`. **`sex` 필수** (빠지면 400, 2026-12-02) |
 | `POST /api/auth/logout` | 204, CSRF 필요 |
 
 ## 옷장 (`api/items.ts`)
@@ -27,7 +27,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | --- | --- |
 | `POST /api/closet/analyze` | multipart `image` 1개, JPEG·PNG·WebP, 최대 10 MiB. 한 번에 200 응답 (BE가 ML을 최대 10초 기다리고 넘으면 504). `previewImg`는 5분 유효 주소. `sub_category`·`color`·`hex`는 `null`, `styles`는 `[]`일 수 있음. 422 = 옷을 알아보지 못함 |
 | `POST /api/closet/items/{id}/confirm` | 바꾼 값만 보냄, 204 |
-| `PATCH /api/closet/items/{id}` | 바꿀 칸만, 204. 추천 제외는 `recommend_yn: 'N'|'Y'` |
+| `PATCH /api/closet/items/{id}` | 바꿀 칸만, 204. 추천 제외는 `recommend_yn: 'N'\|'Y'` |
 | `GET /api/closet/items` | `category`·`color`·`recommend_yn`·`sort` 모두 선택. `sort`: `least_recently_worn`·`recently_worn`·`most_worn`·`most_recommended`, 없으면 최근 넣은 순. 순서는 서버가 정함 |
 | `GET /api/closet/items/{id}` / `DELETE` | 상세 / 삭제. 지운 옷도 캘린더·저장 코디에는 남음 (프론트가 '옷장에서 삭제된 옷입니다.'로 표시) |
 | `GET /api/closet/preview?id=` | 확정한 옷 사진 (이미지 자체, 세션 쿠키 필요) |
@@ -39,7 +39,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 
 | 요청 | 프론트가 알아야 할 것 |
 | --- | --- |
-| `GET /api/calendar?month=YYYY-MM` | 기록 있는 날만, `{ date, status: WORN|PLANNED, previewUrl }`. 상태는 서버가 한국 시간으로 정함 |
+| `GET /api/calendar?month=YYYY-MM` | 기록 있는 날만, `{ date, status: WORN\|PLANNED, previewUrl }`. 상태는 서버가 한국 시간으로 정함 |
 | `GET /api/calendar/{date}` | 하루 상세, 기록 없으면 404. `items`에 기본 옷이 `mock: true`로 섞여 옴 (내 옷에는 `mock` 칸 없음) |
 | `PUT /api/calendar/{date}` | `{ savedOutfitId }` 또는 `{ closetItemIds }` 중 하나, **통째로 교체**. 빈 배열은 400 (지우려면 DELETE). 저장 코디가 비었거나 쓸 수 없으면 409 |
 | `DELETE /api/calendar/{date}` | 그날 기록 지우기 |
@@ -79,7 +79,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 
 | PR | 바뀌는 계약 | 프론트 상태 |
 | --- | --- | --- |
-| #179 가상 피팅 (`recommendation-service`) | `POST /api/outfits/fitting` `{ items: [{ id, slot?, role? }], avatar: 'female'|'male' }` → 202 `jobId` (같은 코디는 200 DONE). `GET /api/outfits/fitting/{jobId}`(상태), `.../image`(WebP, `<img src>`로 씀). GET은 세션만, POST만 CSRF. 하루 5장, 사용자당 동시 1개. 옷 1~5벌, 하의나 원피스 필수. 상의끼리는 같은 칸 허용, 덧입기·재킷·코트 칸이 겹치면 400, 상의 3벌 이상 400. ML 400은 다시 시도하지 않음 | FE PR #220 (머지 전). **BE #179가 머지·배포된 뒤 머지** |
+| #179 가상 피팅 (`recommendation-service`) | `POST /api/outfits/fitting` `{ items: [{ id, slot?, role? }], avatar?: 'female'\|'male' }` (`avatar`를 빼면 프로필 성별) → 202 `jobId` (같은 코디는 200 DONE). `GET /api/outfits/fitting/{jobId}`(상태), `.../image`(WebP, `<img src>`로 씀). GET은 세션만, POST만 CSRF. 하루 5장, 사용자당 동시 1개. 옷 1~5벌, 하의나 원피스 필수. 상의끼리는 같은 칸 허용, 덧입기·재킷·코트 칸이 겹치면 400, 상의 3벌 이상 400. ML 400은 다시 시도하지 않음 | FE PR #220 (머지 전). **BE #179가 머지·배포된 뒤 머지** |
 | #212 ML 겹쳐 입기 | 피팅 때 추천의 `roles`로 상의 안·밖을 정함 | #220이 `role`을 보냄 |
 | #186 캘린더 기본 옷 | `PUT /api/calendar/{date}`의 `closetItemIds`에 `mock:` id를 섞을 수 있고(기본 옷만도 가능), **보낸 목록으로 기본 옷도 통째로 교체**. 없는 기본 옷 404, 같은 id 두 번 400. 추천 선택·저장 코디 배정도 기본 옷을 같이 복사. 달 보기 사진은 내 옷 우선, 없으면 기본 옷 | **FE PR #221에서 대응함 (머지 전)**: `checkItemIds`가 캘린더 PUT에 `mock:` id 허용, `EditDay`가 기본 옷도 [빼기]·함께 전송, 기본 옷만 남아도 저장, 가짜 `setCalendarDay`도 통째 교체. `frontend-dev`(지금 배포)는 아직 내 옷 id만 보내므로 **BE #186과 같이 머지**해야 함 (한쪽만 머지되면 BE 먼저: 기본 옷이 지워짐 / FE 먼저: 지금 서버가 `mock:` id를 거절해 [수정하기]가 실패) |
 | #194, #184 옷 사진 정리 | 없음 (BE 내부) | 할 일 없음 |

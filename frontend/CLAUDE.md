@@ -36,7 +36,7 @@
 흐름: `frontend-dev`에서 작업 브랜치 생성 → 작업 → `frontend-dev`로 PR(팀장 승인) → VM에 `frontend-dev` 배포 → 개발 서버에서 테스트
 
 - `frontend-dev`, `frontend`, `main`에는 직접 커밋하지 않고 항상 PR로 반영합니다.
-- 작업 브랜치는 `git switch -c FE/<type>/<설명> --no-track origin/frontend-dev`로 땁니다. `--no-track` 없이 따면 `git push`가 `frontend-dev`로 갑니다 (`docs/knowledge/playbooks/GIT_AND_DEPLOY.md`).
+- 작업 브랜치는 `git switch -c FE/<type>/<설명> --no-track origin/frontend-dev`로 땁니다. `--no-track` 없이 따면 추적 대상이 `frontend-dev`가 되어 PR 없이 `frontend-dev`로 올라갈 수 있습니다 (`docs/knowledge/playbooks/GIT_AND_DEPLOY.md`).
 - 브랜치 이름, 커밋, PR, 머지 방식은 @GIT_CONVENTION.md 를 따릅니다.
 - PR 제목은 맨 앞에 `[FE]`를 붙입니다. (예: `[FE] feat(upload): 후보 아래에 직접 선택 추가`)
 - 푸시, PR 생성, 머지는 사용자가 요청했을 때만 합니다.

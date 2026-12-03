@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | 세션 | 모든 요청에 쿠키(`credentials: 'include'`). 사용자 id나 Bearer 토큰은 보내지 않음 | `api/client.ts` |
 | CSRF | `/api/auth/me` 응답 헤더 `X-CSRF-TOKEN`을 메모리에 두고 GET이 아닌 모든 요청에 같은 이름 헤더로 붙임. 새로고침하면 `/me`에서 다시 받음 | `api/client.ts` |
-| 403 | 쓰기 요청이 403이면 `/me`로 토큰을 새로 받아 한 번만 다시 보냄 (추천·선택 `sendWithCsrf`, 캘린더·친구도 같은 규칙). 그래도 403이면 '새로고침한 뒤 다시 해 주세요'. 옷(`items.ts`)은 다시 보내지 않고 안내만 함 | `api/outfits.ts`, `api/calendar.ts`, `api/friends.ts` |
+| 403 | 쓰기 요청이 403이면 `/me`로 토큰을 새로 받아 한 번만 다시 보냄 (추천·선택 `sendWithCsrf`, 옷·캘린더·친구도 같은 규칙). 그래도 403이면 '새로고침한 뒤 다시 해 주세요' | `api/outfits.ts`, `api/items.ts`, `api/calendar.ts`, `api/friends.ts` |
 | 401 | 쿼리·뮤테이션 캐시가 한곳에서 로그인 화면으로 보냄. 로그인 뒤 보던 화면으로 돌아옴 | `queries/client.ts` |
 | 다시 시도 | 연결 실패·5xx만 1번. 400번대는 다시 보내지 않음. mutation은 다시 시도 없음 | `queries/client.ts` |
 | 연결 실패·시간 초과 | `ApiError(0, 'NETWORK_ERROR' / 'TIMEOUT')` | `api/client.ts` |
@@ -54,7 +54,7 @@
 
 - 프록시는 `/api/outfits`를 `/api`보다 **먼저** 적어야 합니다 (먼저 맞는 규칙이 이김).
 - `VITE_`로 시작하는 값은 빌드 결과에 그대로 들어가 누구나 봅니다. 키·비밀번호·토큰을 넣지 않습니다. 카카오 **JavaScript** 키는 등록한 사이트에서만 동작해서 예외입니다.
-- 실제 주소·키는 `.env.local`(커밋 안 됨)이나 Docker 빌드 인자에만 적습니다. 문서·코드에 배포 주소·IP를 적지 않습니다.
+- 실제 주소·키는 `.env.local`(커밋 안 됨)이나 Docker 빌드 인자에만 적습니다. 문서·코드에 배포 주소·IP를 새로 적지 않습니다 (`README.md` 배포 안내에는 이미 있음. 정리는 따로 정함).
 - Google 로그인은 `fetch`가 아니라 화면 이동이라 프록시를 쓸 수 없습니다. `VITE_CLOSET_LOGIN_URL`(없으면 `VITE_CLOSET_API_URL`, 그것도 없으면 `localhost:8081`)로 갑니다.
 
 ## 가짜 데이터 스위치 (`MOCK`, `api/client.ts`)

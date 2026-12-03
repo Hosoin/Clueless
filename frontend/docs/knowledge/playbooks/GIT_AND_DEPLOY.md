@@ -17,7 +17,7 @@ git fetch origin
 git switch -c FE/<type>/<짧은-설명> --no-track origin/frontend-dev
 ```
 
-- **`--no-track`을 꼭 붙입니다.** `origin/frontend-dev`에서 그냥 따면 추적 대상이 `frontend-dev`가 되어, 그 브랜치에서 `git push`만 해도 `frontend-dev`에 PR 없이 올라갑니다 (2026-12-03 사고, [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)).
+- **`--no-track`을 꼭 붙입니다.** `origin/frontend-dev`에서 그냥 따면 추적 대상이 `frontend-dev`가 되어, 편집기의 동기화 버튼이나 `git push origin HEAD:frontend-dev`(이름이 달라 `git push`가 거부될 때 Git이 제안하는 명령)로 PR 없이 `frontend-dev`에 올라갈 수 있습니다 (2026-12-03 사고. 실제로 쓴 명령은 `[확인 필요]`, [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)).
 - 처음 올릴 때 `git push -u origin FE/<type>/<짧은-설명>`으로 같은 이름의 원격 브랜치를 추적하게 합니다.
 - 이름: `FE/<type>/<영어-소문자-설명>`. type은 커밋 type과 같습니다.
 - `frontend-dev`가 앞서 나가면 `git merge origin/frontend-dev`로 반영합니다 (rebase 아님).

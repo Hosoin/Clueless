@@ -42,5 +42,5 @@
 
 | 증상 | 원인 | 해결 | 출처 |
 | --- | --- | --- | --- |
-| 작업 브랜치에서 `git push`했는데 `frontend-dev`에 PR 없이 올라감 | `git switch -c X origin/frontend-dev`로 따서 추적 대상이 `frontend-dev` | 브랜치는 `--no-track`으로 따고 처음 푸시는 `git push -u origin X`. 이미 그런 브랜치는 `git branch --unset-upstream X`. 잘못 올라간 커밋은 뒤에 쌓인 커밋이 없을 때 `git push --force-with-lease=frontend-dev:<잘못된 커밋> origin <바로 앞 커밋>:refs/heads/frontend-dev`로 빼고, 받은 팀원은 `git reset --hard origin/frontend-dev` | 2026-12-03·04 이 세션 |
+| 작업 브랜치의 커밋이 `frontend-dev`에 PR 없이 올라감 | `git switch -c X origin/frontend-dev`로 따서 추적 대상이 `frontend-dev`였음. 기본 설정(`push.default=simple`)의 `git push`는 이름이 달라 거부하므로, 실제로 올린 명령(편집기 동기화, `git push origin HEAD:frontend-dev` 등)은 `[확인 필요]` | 브랜치는 `--no-track`으로 따고 처음 푸시는 `git push -u origin X`. 이미 그런 브랜치는 `git branch --unset-upstream X`. 잘못 올라간 커밋은 뒤에 쌓인 커밋이 없을 때 `git push --force-with-lease=frontend-dev:<잘못된 커밋> origin <바로 앞 커밋>:refs/heads/frontend-dev`로 빼고, 받은 팀원은 `git fetch origin` 뒤 `git reset --keep origin/frontend-dev` (`--hard`는 커밋 안 한 변경까지 지움) | 2026-12-03·04 이 세션 |
 | 커밋에 남의 파일(`.serena/`, `backend/*/bin/`)이 같이 들어감 | 작업 트리에 이미 스테이징되어 있었음 | `git commit -- <내 경로>`로 경로를 지정해 커밋 | 이 세션 |

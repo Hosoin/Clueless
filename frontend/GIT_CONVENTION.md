@@ -43,7 +43,7 @@ git push -u origin FE/feat/my-work
 # GitHub에서 base를 frontend-dev로 해서 PR 생성
 ```
 
-- `--no-track`을 꼭 붙입니다. 빼면 작업 브랜치의 추적 대상이 `frontend-dev`가 되어, `git push`만 해도 PR 없이 `frontend-dev`(곧 배포)에 올라갑니다. 처음 푸시할 때 `-u`로 같은 이름의 원격 브랜치를 추적하게 합니다.
+- `--no-track`을 꼭 붙입니다. 빼면 작업 브랜치의 추적 대상이 `frontend-dev`가 되어, 편집기의 동기화 버튼 등으로 PR 없이 `frontend-dev`(곧 배포)에 올라갈 수 있습니다. 처음 푸시할 때 `-u`로 같은 이름의 원격 브랜치를 추적하게 합니다.
 - 작업 중 `frontend-dev`가 앞서 나가면 `git fetch origin` 뒤 `git merge origin/frontend-dev`로 최신 상태를 반영한 뒤 PR을 올립니다.
 - 머지가 끝난 작업 브랜치는 삭제합니다.
 
