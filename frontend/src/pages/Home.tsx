@@ -208,6 +208,10 @@ export default function Home() {
   const firstScroll = useRef(true)
   /** 코드가 부드럽게 넘기는 중인 칸 번호. 넘어가는 동안 지나치는 칸을 '보고 있는 칸'으로 잘못 잡지 않게 그동안 손 넘기기 처리를 쉰다 */
   const autoTo = useRef<number | null>(null)
+  /** 손으로 넘겨서 바뀐 칸 번호. 이 칸으로 바뀐 것은 코드가 다시 스크롤하지 않는다.
+   *  (12/3 버그: 손으로 미는 도중 카드가 절반쯤 넘어가 보는 칸이 바뀌면, 코드가 그 칸으로 부드럽게 넘기기를 다시 걸어
+   *   손가락 움직임과 부딪쳐 카드가 움찔했다) */
+  const userTo = useRef<number | null>(null)
   /** 칸 i의 왼쪽 끝 스크롤 위치 (줄의 왼쪽 여백만큼 빼서 카드가 여백 자리에 맞게) */
   const leftOf = (el: HTMLDivElement, i: number) => {
     const card = el.children[i] as HTMLElement | undefined
@@ -215,6 +219,8 @@ export default function Home() {
   }
   useEffect(() => {
     const el = trackRef.current; if (!el) return
+    if (userTo.current === at) { userTo.current = null; firstScroll.current = false; return }
+    userTo.current = null
     const left = leftOf(el, at)
     if (Math.abs(el.scrollLeft - left) < 4) { firstScroll.current = false; return }
     // 처음 그릴 때(탭에서 돌아왔을 때)는 바로 그 자리에, 그 뒤에는 부드럽게 넘긴다
@@ -237,6 +243,7 @@ export default function Home() {
     const step = leftOf(el, 1) - leftOf(el, 0)
     const i = Math.max(0, Math.min(slots - 1, Math.round(el.scrollLeft / step)))
     if (i === at) return
+    userTo.current = i
     setPos(i)
     if (i < got) { setTodayRecIndex(i); setDay(loadTodayRecs(today)) }
   }
