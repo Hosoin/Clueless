@@ -165,8 +165,9 @@ export default function Settings() {
                 // 성공하면 내 정보를 비우고 로그인 화면으로 보낸다. replace로 이동해 뒤로가기로 설정 화면에 돌아오지 않게 한다
                 clearMe(); toast('로그아웃했어요'); nav('/login', { replace: true })
               }}>{loggingOut ? '로그아웃하는 중' : '로그아웃'}</button>
-              {/* 회원 탈퇴 (Figma v4 5-6): 실수로 누르지 않게 맨 아래에 흐린 글자로 둔다. 누르면 탈퇴 안내 화면으로 */}
-              <button className="setrow setlink wd-link" onClick={() => nav('/withdraw')}><p>회원 탈퇴</p></button></>
+              {/* 회원 탈퇴는 숨김 (12/3): 탈퇴 기능은 하지 않기로 함 (백엔드 탈퇴 API도 없음, 누르면 '준비 중' 알림뿐이었다).
+                  탈퇴 화면(Withdraw.tsx)과 주소(/withdraw)는 그대로 두고 설정의 메뉴만 가린다. 다시 보이려면 아래 주석을 푼다
+              <button className="setrow setlink wd-link" onClick={() => nav('/withdraw')}><p>회원 탈퇴</p></button> */}</>
           ) : <div className="login"><button className="btn solid" onClick={() => toLogin('/settings')}>로그인하기</button></div>}
         </div>
       </div>
