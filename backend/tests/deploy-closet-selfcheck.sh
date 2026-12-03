@@ -36,6 +36,7 @@ esac
 file=$9
 shift 9
 grep -Fxq "    image: \"$MOCK_IMAGE\"" "$file"
+grep -Fxq '    restart: unless-stopped' "$file"
 case "$*" in
     'config --quiet')
         [ "$file" != "$override" ]

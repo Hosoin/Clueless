@@ -271,6 +271,12 @@ class ClosetDraftPostgresTest {
         assertThat(status(() -> service.detail(owner, clean))).isEqualTo(404);
         assertThat(status(() -> service.delete(owner, clean))).isEqualTo(404);
 
+        // 정리 대기 중에 지운 옷은 대기 표시가 내려간다 (작업자는 안 보이는 옷을 가져가지 않아, 안 내리면 PENDING이 남는다)
+        long queued = items.insertDraft(owner, "대기 중 삭제", "하의", null, "검정", "#000000", List.of(), ml, BLOB);
+        db.update("UPDATE public.closet_items SET status = 'CONFIRMED', tidy_status = 'PENDING' WHERE id = ?", queued);
+        service.delete(owner, queued);
+        assertThat(db.queryForObject("SELECT tidy_status FROM public.closet_items WHERE id = ?", String.class, queued)).isEqualTo("NONE");
+
         long contested = items.insertDraft(owner, "경쟁 확정", "하의", null, "검정", "#000000", List.of(), ml, BLOB);
         var confirmedOnce = race(i -> status(() -> tx.executeWithoutResult(s -> service.confirm(owner, contested,
                 json.readTree("{\"memo\":\"confirm-" + i + "\"}")))));
