@@ -154,7 +154,8 @@ class GarmentAnalysis(BaseModel):
     print: Print | None = None  # 프린트. meta_json에 보관, 표시 이름·비슷한 옷 구분용
     mask_ratio: float  # 사진에서 옷이 차지하는 비율
     retake: bool  # true면 "다시 찍어 주세요" 안내 (옷이 너무 작거나 배경 제거 실패)
-    retake_reason: Literal["worn", "low_contrast", "small", "bg_fail"] | None = None  # worn: 사람이 입고 찍음 → "옷만 펴 놓거나 걸어서 찍어 주세요", low_contrast: 옷을 거의 못 찾음 → "옷 전체가 보이게, 옷과 다른 색 바닥에서", small: 옷이 너무 작음, bg_fail: 배경 제거 실패
+    retake_reason: Literal["worn", "cluttered", "low_contrast", "small", "bg_fail"] | None = None  # worn: 사람이 입고 찍음 → "옷만 펴 놓거나 걸어서 찍어 주세요", cluttered: 의자·가구에 걸치거나 다른 물건과 섞임 → "옷만 바닥에 펴 놓거나 옷걸이에 걸어, 다른 물건 없이", low_contrast: 옷을 거의 못 찾음 → "옷 전체가 보이게, 옷과 다른 색 바닥에서", small: 옷이 너무 작음, bg_fail: 배경 제거 실패
+    clutter_score: float | None = None  # 의자·물건과 섞인 정도 (CLUTTER_MARGIN 0.03 넘으면 cluttered). 기준 조정용으로 meta_json에 남는다
     needs_review: bool  # true면 카테고리를 사용자에게 고르게 한다
     crop_blob: str | None = None  # 흰 배경 정사각 크롭 WebP의 Blob 경로 "closet-drafts/<id>.webp" (1일 뒤 자동 삭제, 저장 확정 때 백엔드가 확정 컨테이너로 복사)
     crop_png_base64: str | None = None  # Blob 설정이 없을 때만(로컬 개발·테스트) 크롭 PNG를 base64로
@@ -198,7 +199,7 @@ def analyze(image: UploadFile, clf: GarmentClassifier = Depends(get_classifier))
     with _lock:
         result, crop, emb = clf.analyze(img)
     log_event(event="analyze", ms=round((time.perf_counter() - start) * 1000), category=result["category"]["name"],
-              category_prob=result["category"]["prob"], needs_review=result["needs_review"], retake=result["retake"], retake_reason=result.get("retake_reason"), worn_score=result.get("worn_score"),
+              category_prob=result["category"]["prob"], needs_review=result["needs_review"], retake=result["retake"], retake_reason=result.get("retake_reason"), worn_score=result.get("worn_score"), clutter_score=result.get("clutter_score"),
               color_review=(result.get("color_name") or {}).get("needs_review"), sleeve_review=(result.get("sleeve") or {}).get("needs_review"))
     buf = io.BytesIO()
     crop_blob = crop_b64 = None
