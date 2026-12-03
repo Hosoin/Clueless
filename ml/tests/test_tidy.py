@@ -18,6 +18,13 @@ assert tidy.describe("덧입기", "카디건", "네이비", "긴팔", "스트라
 assert tidy.describe("하의", "데님", "데님", "긴팔") == "denim blue denim jeans"
 assert tidy.describe("아우터") == "outerwear"
 
+# 아바타용 PNG: 투명·반투명 픽셀이 저장 뒤에도 그대로 (무손실)
+_rgba = Image.new("RGBA", (4, 4), (10, 20, 30, 0))
+_rgba.putpixel((1, 1), (200, 100, 50, 128))
+_rgba.putpixel((2, 2), (1, 2, 3, 255))
+_back = Image.open(io.BytesIO(tidy.to_rgba_png(_rgba)))
+assert _back.format == "PNG" and _back.mode == "RGBA" and _back.tobytes() == _rgba.tobytes()
+
 # 프롬프트: 하의는 집게 옷걸이, 상의는 나무 옷걸이, 지어내지 않기·잘린 프린트 규칙 (v2)
 p, desc = tidy.build_prompt("하의", "슬랙스", "블랙", version="v2")
 assert "clip trouser hanger" in p and desc in p and "never invent" in p and "cut off" in p
