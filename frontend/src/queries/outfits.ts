@@ -20,9 +20,9 @@ import { itemKeys } from './items'
 export const useRecommend = () => useMutation({
   mutationKey: ['outfits', 'recommend'],
   mutationFn: ({ grid, style }: { grid: RecommendLocation; style: RecommendStyle | null }) => recommendOutfit(grid, style),
-  onSuccess: (rec) => {
-    // 이 기기에 먼저 남긴다. 홈은 srvRec이 바뀐 것을 보고 이 기기의 묶음을 다시 읽는다
-    addTodayRec(rec)
+  onSuccess: (rec, { style }) => {
+    // 이 기기에 먼저 남긴다(받을 때 고른 스타일도 같이). 홈은 srvRec이 바뀐 것을 보고 이 기기의 묶음을 다시 읽는다
+    addTodayRec(rec, style)
     useHomeStore.getState().setServerRec(rec)
     void queryClient.invalidateQueries({ queryKey: itemKeys.lists })
   },

@@ -1,6 +1,6 @@
 // 오늘 받은 서버 추천 코디를 이 기기(localStorage)에 남겨 두는 모듈 (12/2 홈 개편).
 // - 서버는 지난 추천을 다시 주지 않아서(GET 없음) 새로고침하면 받은 추천이 사라진다. 그래서 오늘 받은 추천(최대 5개)을
-//   이 기기에 두고, 홈이 [다음 추천 코디]로 1→5→1 돌려 볼 때와 새로고침 뒤 다시 보여 줄 때 쓴다
+//   이 기기에 두고, 홈의 코디 카드 줄(옆으로 넘겨 보기)과 새로고침 뒤 다시 보여 줄 때 쓴다
 // - 계정·날짜별로 나눈다: 저장할 때 계정 id(owner)와 날짜(day, 한국 시간 YYYY-MM-DD)를 같이 적고,
 //   읽을 때 지금 계정·오늘 날짜와 다르면 없는 것으로 본다(다음 날이면 저절로 처음 안내로 돌아감)
 // - 계정 id는 앱을 켤 때 Layout.tsx가 /api/auth/me를 받은 뒤 setTodayRecsOwner로 알려 준다.
@@ -17,13 +17,16 @@ export type TodayRecs = {
   idx: number
   /** 오늘 코디로 고른(서버 오늘 캘린더에 넣은) 추천의 requestId. 안 골랐으면 null */
   picked: string | null
+  /** 추천마다 받을 때 고른 스타일 (requestId → '미니멀' 등, '추천'으로 받았으면 null). 홈 카드의 스타일 태그에 쓴다 (12/3).
+   *  서버 응답에는 스타일이 없어서 이 기기에 같이 적어 둔다 */
+  styles: Record<string, string | null>
 }
 /** 이 기기에 저장하는 모양: 오늘 받은 추천 묶음 + 계정 id + 날짜 */
 type Stored = TodayRecs & { owner: string | null; day: string }
 
 const KEY = 'clueless.todayRecs'
 const OWNER_KEY = 'clueless.recOwner'
-const EMPTY: TodayRecs = { recs: [], idx: 0, picked: null }
+const EMPTY: TodayRecs = { recs: [], idx: 0, picked: null, styles: {} }
 
 /** 지금 로그인한 계정 id (모르면 null. 가짜 추천 모드 등) */
 function owner(): string | null {
@@ -35,7 +38,8 @@ function readStored(): Stored | null {
     const raw = localStorage.getItem(KEY); if (!raw) return null
     const v = JSON.parse(raw) as Partial<Stored>
     if (!v || !Array.isArray(v.recs) || typeof v.day !== 'string' || typeof v.idx !== 'number') return null
-    return { recs: v.recs, idx: v.idx, picked: typeof v.picked === 'string' ? v.picked : null, owner: typeof v.owner === 'string' ? v.owner : null, day: v.day }
+    const styles = v.styles && typeof v.styles === 'object' && !Array.isArray(v.styles) ? v.styles : {}
+    return { recs: v.recs, idx: v.idx, picked: typeof v.picked === 'string' ? v.picked : null, styles, owner: typeof v.owner === 'string' ? v.owner : null, day: v.day }
   } catch { return null }
 }
 function writeStored(v: Stored) {
@@ -46,17 +50,18 @@ function writeStored(v: Stored) {
 export function loadTodayRecs(day: string = todayDateKey()): TodayRecs {
   const v = readStored()
   if (!v || v.day !== day || v.owner !== owner() || !v.recs.length) return EMPTY
-  return { recs: v.recs, idx: Math.min(Math.max(0, v.idx), v.recs.length - 1), picked: v.picked }
+  return { recs: v.recs, idx: Math.min(Math.max(0, v.idx), v.recs.length - 1), picked: v.picked, styles: v.styles }
 }
 
-/** 새로 받은 추천을 뒤에 붙이고 그 추천을 보여 줄 번호로 둔다. 날짜·계정이 바뀌었으면 새로 시작한다 (queries/outfits.ts의 useRecommend가 부름) */
-export function addTodayRec(rec: Recommendation) {
+/** 새로 받은 추천을 뒤에 붙이고 그 추천을 보여 줄 번호로 둔다. style은 받을 때 고른 스타일('추천'이면 null).
+ *  날짜·계정이 바뀌었으면 새로 시작한다 (queries/outfits.ts의 useRecommend가 부름) */
+export function addTodayRec(rec: Recommendation, style: string | null = null) {
   const day = todayDateKey(), cur = loadTodayRecs(day)
   const recs = [...cur.recs.filter((r) => r.requestId !== rec.requestId), rec]
-  writeStored({ recs, idx: recs.length - 1, picked: cur.picked, owner: owner(), day })
+  writeStored({ recs, idx: recs.length - 1, picked: cur.picked, styles: { ...cur.styles, [rec.requestId]: style }, owner: owner(), day })
 }
 
-/** 보여 줄 추천 번호를 바꾼다 (홈이 1→5→1로 돌려 볼 때) */
+/** 마지막으로 본 추천 번호를 적어 둔다 (홈에서 카드를 옆으로 넘길 때) */
 export function setTodayRecIndex(idx: number) {
   const v = readStored(); if (!v) return
   writeStored({ ...v, idx })
