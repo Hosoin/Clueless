@@ -28,6 +28,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevUp, Plus, SaveIc, SpinIc, StyleIc, TabIcon } from '../components/Icons'
 import { Ph, PhPair } from '../components/Ph'
+import { openClosetItem } from '../components/lightbox'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
 import { wearToday } from '../actions'
@@ -490,12 +491,17 @@ function LookCard({ rec, n, style, saved, busy, onSave }: { rec: Recommendation;
   return (
     <div className="lookcard">
       <div className={`lc-photos n${Math.min(its.length, 5)}`}>
-        {its.slice(0, 5).map((it) => (
-          <div key={it.id} className="lc-slot">
+        {/* 옷을 누르면 옷장 화면과 같은 옷 상세 창을 연다 (12/3, components/lightbox.tsx의 openClosetItem).
+            추천 옷의 id는 내 옷장 옷 id(숫자)라 그대로 상세를 불러온다. 기본 옷(목업, id가 숫자가 아님)은 내 옷장 옷이 아니라 상세가 없어 누를 수 없다 */}
+        {its.slice(0, 5).map((it) => {
+          const inner = <>
             {it.preview_url ? <img src={it.preview_url} alt="" /> : <span className="lbl">{nameOf(it)}</span>}
             <span className="cat">{it.category}</span>
-          </div>
-        ))}
+          </>
+          return /^\d+$/.test(it.id)
+            ? <button key={it.id} type="button" className="lc-slot" aria-label={`${nameOf(it)} 자세히 보기`} onClick={() => openClosetItem({ id: it.id, name: nameOf(it), previewUrl: it.preview_url })}>{inner}</button>
+            : <div key={it.id} className="lc-slot">{inner}</div>
+        })}
       </div>
       <div className="lc-meta">
         <span className="no">Look {String(n).padStart(2, '0')}</span>
