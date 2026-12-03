@@ -3,15 +3,15 @@
 운영 VM(`vm-1jo-clueless-server`)의 상태를 외부에서 볼 수 있는 대시보드와, Docker 저장소·Azure 비용 정보를 모으는 구성을 정리한 문서입니다. 확정된 구성(1~10)과 제안·미결 사항(11)을 나눠 적습니다.
 
 - 작성일: 2026-12-03 (구축 작업 기록 포함)
-- 이 문서에는 서버 내부 구조(컨테이너 이름, 경로, 포트)가 들어 있습니다. 저장소가 공개이므로 커밋하기 전에 공개해도 되는 내용인지 확인하세요. 비밀번호, 해시, 키, 토큰, 구독 ID, IP 주소는 적지 않습니다.
+- 이 문서에는 서버 내부 구조(컨테이너 이름, 경로, 포트)가 들어 있습니다. 저장소가 공개이므로 커밋하기 전에 공개해도 되는 내용인지 확인하세요. 비밀번호, 해시, 키, 토큰, 구독 ID, IP 주소, 로그인 계정 이름은 적지 않습니다.
 
 ## 1. 한눈에 보기
 
 
 | 항목            | 내용                                                                                                    |
 | ------------- | ----------------------------------------------------------------------------------------------------- |
-| 대시보드 주소       | `https://api-closet-service.p-e.kr/monitor/clueless.html` (로그인 `admin`)                               |
-| Netdata 원본 화면 | `https://api-closet-service.p-e.kr/monitor/`                                                          |
+| 대시보드 주소       | 서비스 도메인의 `/monitor/clueless.html` (로그인 필요. 계정은 운영 담당에게 받음) |
+| Netdata 원본 화면 | 서비스 도메인의 `/monitor/` (같은 로그인) |
 | 서버 작업 폴더      | `~/clueless-monitoring/`                                                                              |
 | 모니터링 컨테이너     | `clueless-netdata`, `clueless-docker-socket-proxy`, `clueless-disk-usage`, `clueless-azure-collector` |
 | 기존 서비스 영향     | 없음. 변경할 때마다 `/`, `/test`, `/api/auth/me`, `/api/outfits/` 응답이 그대로인지 확인함                               |
@@ -58,7 +58,7 @@ graph LR
 
 ## 5. Caddy `/monitor/` 경로와 로그인
 
-- `Caddyfile.closet`에 `/monitor/*` → `netdata:19999`, basic auth(`admin`) 블록을 다른 경로 규칙보다 앞에 둠. 비밀번호는 사용자가 정하고 `caddy hash-password`로 만든 해시만 넣음.
+- `Caddyfile.closet`에 `/monitor/*` → `netdata:19999`, basic auth 블록을 다른 경로 규칙보다 앞에 둠. 비밀번호는 사용자가 정하고 `caddy hash-password`로 만든 해시만 넣음. 계정 이름과 비밀번호는 저장소에 적지 않음.
 - 적용 절차: 백업 → 컨테이너 안에서 `caddy validate` → **파일 내용만 덮어쓰기(inode 유지)** → `caddy reload` → 기존 경로 응답 비교(다르면 자동 복원).
 - 백업: `~/caddy-backups/monitor-20261203T064732Z/Caddyfile.closet`
 
@@ -75,12 +75,18 @@ graph LR
 
 - **수집:** `clueless-disk-usage`(`docker:29.9.3-cli`)가 10분마다 프록시를 거쳐 `docker system df`를 실행해 `dashboard/data/docker-df.json`에 저장. 프록시보다 먼저 요청해 실패하는 문제가 있어, 실패하면 30초 뒤 재시도하고 `depends_on`을 둠.
 - **표시:** 정리 가능 용량(이미지·멈춘 컨테이너·빌드 캐시, 볼륨 제외)과 **명령 복사 버튼**. 정리는 대시보드에서 실행하지 않고 SSH로 직접 실행.
-- 복사되는 명령(순서대로):
+- 정리 순서. 복사 버튼은 1번과 3번만 복사하고, 2번은 사람이 1번 결과를 보고 이름을 골라 직접 칩니다.
   ```bash
-  docker container prune -f --filter "until=24h"   # 먼저 지워야 2번에서 이미지가 풀림
+  # 1. 멈춘 컨테이너 확인. STATUS의 "Exited (...) N hours ago"가 멈춘 지 얼마나 됐는지
+  docker ps -a --filter status=exited --filter status=created --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+  # 2. 정리해도 되는 컨테이너만 지우기 (장애 조사 중인 컨테이너는 남김)
+  docker rm <컨테이너 이름> [<컨테이너 이름> ...]
+  # 3. 이미지·빌드 캐시 정리 (2번에서 컨테이너를 지워야 그 컨테이너가 붙잡던 이미지가 풀림)
   docker image prune -f
   docker builder prune -f
   ```
+- `docker container prune --filter "until=…"`은 쓰지 않습니다. `until`은 컨테이너를 **만든 시각** 기준이라, 하루 넘게 돌다가 방금 멈춘 컨테이너도 바로 지워집니다. 그러면 장애를 조사할 때 필요한 컨테이너 상태·로그·쓰기 레이어가 사라집니다. ([Docker 문서: container prune 필터](https://docs.docker.com/reference/cli/docker/container/prune/#filtering---filter))
+- `[VM 반영 필요]` 대시보드(`~/clueless-monitoring/dashboard/clueless.html`)의 복사 버튼은 아직 예전 명령(`docker container prune -f --filter "until=24h"` → image → builder)을 복사합니다. 위 1·3번으로 바꿔야 합니다.
 - `docker image prune -f`만 실행했을 때 지워지는 게 없던 원인: 이름 없는 이미지 4개를 멈춘 컨테이너 4개가 붙잡고 있었음. 용량 대부분은 태그가 붙은 이전 버전 이미지와 빌드 캐시였음.
 - **이전 버전 이미지 규칙(팀 결정):** 서비스별로 바로 이전 버전 1개만 남김. 배포 스크립트가 만든 `rollback-[[ORCA_RICH_MD:e4b644aba63a762c87894ec8bb0fa2df:inline-html:%3CID%3E]]` 태그도 함께 지워야 공간이 비워짐.
 
