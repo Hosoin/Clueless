@@ -850,6 +850,15 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 #s-post .cmt span{gap:14px;margin-top:4px;font-size:12px;color:var(--soft)}
 #s-post .cmt span i{font-style:normal}
 #s-post .cmt .link.xs{min-height:0;padding:0;font-size:12px;font-weight:500;color:var(--soft);text-decoration:none}
+/* 글 수정 창의 사진 (12/3, 정책 #180: 사진도 수정 가능): 지금 사진(또는 새로 고른 사진)과 [사진 바꾸기] */
+.wr-photo{display:flex;align-items:flex-end;gap:12px;margin:14px 0 4px}
+.wr-photo img{width:96px;height:128px;object-fit:cover;border-radius:12px;background:var(--ph)}
+.wr-photo .btn{min-height:38px;padding:0 14px;font-size:13px}
+/* 내 댓글 고치기 칸 (12/3): 댓글 자리에서 바로 고친다. 칸 + [저장]·[취소] 한 줄 */
+#s-post .cmt-edit{display:flex;align-items:center;gap:10px}
+#s-post .cmt-edit input{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font:inherit;font-size:14px;color:var(--ink)}
+#s-post .cmt-edit .link.xs.ink{color:var(--ink)}
+#s-post .cmt-edit .link.xs:disabled{opacity:.35}
 #s-post .cmt .clike{width:28px;height:28px;min-width:28px;padding:0;margin-top:2px;justify-content:center}
 #s-post .cmt .clike .ic{width:15px;height:15px}
 #s-post .cmto{margin-top:8px;padding:0 2px}

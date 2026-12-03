@@ -89,7 +89,8 @@ type MockActions = {
   /** 글 좋아요를 누르거나 푼다. 결과: 이제 눌렀으면 true */
   toggleLike: (id: number) => boolean
   createPost: (post: Omit<Post, 'id'>) => Post
-  updatePost: (id: number, updates: Partial<Pick<Post, 'body' | 't'>>) => void
+  /** 내 글을 고친다. 설명(body·카드 제목 t)과 사진(img)을 바꿀 수 있다 (12/3, 정책 #180: 사진·본문 모두 수정 가능) */
+  updatePost: (id: number, updates: Partial<Pick<Post, 'body' | 't' | 'img'>>) => void
   deletePost: (id: number) => void
   /** 내 글의 쓴 사람 아이디를 바꾼다 (프로필에서 아이디를 바꿀 때) */
   renameMyPosts: (handle: string) => void
@@ -98,6 +99,8 @@ type MockActions = {
   /** 댓글(replyIndex가 없으면) 또는 답글을 단다. 결과: 달았으면 true */
   addComment: (postId: number, replyIndex: number | undefined, comment: Comment) => boolean
   deleteComment: (postId: number, index: number, replyIndex?: number) => boolean
+  /** index번째 댓글의 내용을 고친다 (12/3, 정책 #180: 댓글 작성자는 자기 댓글 수정 가능). 결과: 고쳤으면 true */
+  editComment: (postId: number, index: number, text: string) => boolean
   /** 댓글 좋아요. 결과: 이제 눌렀으면 true */
   toggleCommentLike: (postId: number, index: number, replyIndex?: number) => boolean
   /** 받은 친구 요청을 수락한다: 요청 목록에서 빼고 친구로 넣는다 (예시라 그 친구가 보여 주는 옷은 비어 있다) */
@@ -180,6 +183,12 @@ export const useMockStore = create<MockData & MockActions>()(devtools((set, get)
         return { ...p, replyTo, cmts: Math.max(0, p.cmts - 1 - list[index].replies.length), cmList: list.filter((_, i) => i !== index) }
       }),
     }))
+    return true
+  },
+  editComment: (postId, index, text) => {
+    const post = get().posts.find((p) => p.id === postId)
+    if (!post?.cmList?.[index] || !text.trim()) return false
+    set((s) => ({ posts: mapPost(s.posts, postId, (p) => ({ ...p, cmList: (p.cmList ?? []).map((c, i) => (i === index ? { ...c, t: text.trim() } : c)) })) }))
     return true
   },
   toggleCommentLike: (postId, index, replyIndex) => {
