@@ -68,6 +68,11 @@ class SecurityConfig {
             @Value("${closet.security.google.success-url}") String successUrl) {
         var paths = PathPatternRequestMatcher.withDefaults();
         var profilePatch = paths.matcher(HttpMethod.PATCH, "/api/auth/me");
+        var friendsApi = paths.matcher("/api/friends/**");
+        var friendRequestsApi = paths.matcher("/api/friend-requests/**");
+        var createPost = paths.matcher(HttpMethod.POST, "/api/community/posts");
+        var patchPost = paths.matcher(HttpMethod.PATCH, "/api/community/posts/{postId}");
+        var deletePost = paths.matcher(HttpMethod.DELETE, "/api/community/posts/{postId}");
         var putLike = paths.matcher(HttpMethod.PUT, "/api/community/posts/{postId}/like");
         var deleteLike = paths.matcher(HttpMethod.DELETE, "/api/community/posts/{postId}/like");
         var postComment = paths.matcher(HttpMethod.POST, "/api/community/posts/{postId}/comments");
@@ -91,8 +96,10 @@ class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler((request, response, denied) -> {
                             // CSRF runs before authorization, so distinguish a missing login here.
-                            if ((profilePatch.matches(request) || putLike.matches(request) || deleteLike.matches(request)
-                                    || postComment.matches(request) || patchComment.matches(request) || deleteComment.matches(request))
+                            if ((profilePatch.matches(request) || friendsApi.matches(request) || friendRequestsApi.matches(request)
+                                    || createPost.matches(request) || patchPost.matches(request) || deletePost.matches(request)
+                                    || putLike.matches(request) || deleteLike.matches(request) || postComment.matches(request)
+                                    || patchComment.matches(request) || deleteComment.matches(request))
                                     && !trustResolver.isAuthenticated(SecurityContextHolder.getContext().getAuthentication())) {
                                 unauthorized.commence(request, response, null);
                             } else {

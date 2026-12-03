@@ -1,9 +1,13 @@
 -- Test-only subset of the community DDL; the base closet schema supplies public.user_info.
+ALTER TABLE public.user_info ADD COLUMN IF NOT EXISTS friend_tag text UNIQUE CHECK (friend_tag ~ '^[A-Za-z0-9]{8}$');
+
 CREATE TABLE IF NOT EXISTS public.friend_relations (
     relation_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     requester_id bigint NOT NULL REFERENCES public.user_info(id),
     recipient_id bigint NOT NULL REFERENCES public.user_info(id),
     status text NOT NULL DEFAULT 'SEND' CHECK (status IN ('SEND', 'MADE', 'REJECT')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK (requester_id <> recipient_id)
 );
 

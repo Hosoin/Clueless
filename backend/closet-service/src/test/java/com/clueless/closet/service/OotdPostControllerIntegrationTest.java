@@ -73,7 +73,7 @@ class OotdPostControllerIntegrationTest {
     void setup(@Autowired WebApplicationContext context, @Autowired FilterChainProxy security) throws Exception {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
         member = memberSession(USER);
-        when(users.findProfileById(USER)).thenReturn(Optional.of(new UserRepository.UserProfile(USER, null, null, null, List.of())));
+        when(users.findProfileById(USER)).thenReturn(Optional.of(new UserRepository.UserProfile(USER, null, null, null, List.of(), null)));
         csrf = mvc.perform(get("/api/auth/me").session(member)).andExpect(status().isOk())
                 .andExpect(header().exists(CSRF)).andReturn().getResponse().getHeader(CSRF);
     }
@@ -93,10 +93,13 @@ class OotdPostControllerIntegrationTest {
     }
 
     @Test
-    void enforcesCsrfForEveryWriteAndAllowsPartialMultipart() throws Exception {
+    void requiresSessionAndCsrfForEveryWriteAndAllowsPartialMultipart() throws Exception {
         var url = POSTS + "/" + POST;
         String maxCaption = "🧥".repeat(500);
         when(service.create(eq(USER), eq(maxCaption), any())).thenReturn(POST);
+        mvc.perform(multipart(POSTS).part(caption(maxCaption), photo())).andExpect(status().isUnauthorized());
+        mvc.perform(multipart(HttpMethod.PATCH, url).part(caption("new"))).andExpect(status().isUnauthorized());
+        mvc.perform(delete(url)).andExpect(status().isUnauthorized());
         mvc.perform(multipart(POSTS).part(caption(maxCaption), photo()).session(member)).andExpect(status().isForbidden());
         mvc.perform(multipart(HttpMethod.PATCH, url).part(caption("new")).session(member).header(CSRF, "invalid"))
                 .andExpect(status().isForbidden());

@@ -59,6 +59,7 @@ public class ClosetTidyWorker {
         fields.put("color", job.color());
         fields.put("sleeve", job.sleeve());
         fields.put("print", job.print());
+        fields.put("photo_color", job.photoColor()); // 분석이 사진에서 고른 색. 사용자가 다른 색을 골랐으면 ML이 그 색으로 바꿔 그리고 그 색 기준으로 검사
         var result = ml.tidy(image.get().bytes(), image.get().mediaType().getSubtype(), fields);
         if (result.status() != HttpStatus.OK) {
             log.info("tidy item {} not done: {}", job.id(), result.status().value());

@@ -210,12 +210,13 @@ public class ClosetItemRepository {
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
                 RETURNING id, tidy_token, user_id, image_blob, category, subcategory, color,
-                          meta_json -> 'sleeve' ->> 'name' AS sleeve, meta_json -> 'print' ->> 'name' AS print
+                          meta_json -> 'sleeve' ->> 'name' AS sleeve, meta_json -> 'print' ->> 'name' AS print,
+                          meta_json -> 'color_name' ->> 'name' AS photo_color
                 """)
                 .param("max", maxAttempts).param("stale", staleSeconds)
                 .query((rs, row) -> new TidyJob(rs.getLong("id"), rs.getObject("tidy_token", UUID.class), rs.getLong("user_id"), rs.getString("image_blob"),
                         rs.getString("category"), rs.getString("subcategory"), rs.getString("color"),
-                        rs.getString("sleeve"), rs.getString("print")))
+                        rs.getString("sleeve"), rs.getString("print"), rs.getString("photo_color")))
                 .optional();
     }
 
@@ -256,5 +257,5 @@ public class ClosetItemRepository {
     }
 
     public record TidyJob(long id, UUID token, long userId, String imageBlob, String category, String subcategory, String color,
-            String sleeve, String print) { }
+            String sleeve, String print, String photoColor) { }
 }

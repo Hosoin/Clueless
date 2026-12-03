@@ -1,5 +1,6 @@
 package com.clueless.recommendation.mapper;
 
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -7,11 +8,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import com.clueless.recommendation.repository.RecommendationRepository.ClosetItem;
+import com.clueless.recommendation.repository.RecommendationRepository.HistoryRow;
+import com.clueless.recommendation.service.RecommendationService.HistoryEntry;
 import com.clueless.recommendation.service.RecommendationService.Item;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -20,7 +26,7 @@ import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 @Component
 public class RecommendationMapper {
     static final int CHOICES = 5;
-    private static final Pattern MOCK_ID = Pattern.compile("mock:((top|bottom|outer|dress|layer)/[a-z][a-z_]{0,40}_(white|black))");
+    private static final Pattern MOCK_ID = Pattern.compile("mock:((top|bottom|outer|dress|layer)/([a-z][a-z_]{0,40})_(white|black))");
     private static final Pattern MOCK_KEY = Pattern.compile("mockups/v[0-9]{1,3}/(.+)\\.webp");
     private static final Pattern HEX = Pattern.compile("#[0-9A-Fa-f]{6}");
     private static final Set<String> CATEGORIES = Set.of("상의", "덧입기", "하의", "아우터", "원피스");
@@ -179,6 +185,58 @@ public class RecommendationMapper {
         return new Item(id, item.name(), item.category(), item.subcategory(), item.color(), item.hex(),
                 item.hasImage() ? "/api/closet/preview?id=" + id : null, false);
     }
+
+    public String historyDetails(Match match) {
+        return mapper.writeValueAsString(new HistoryDetails(match.order(), match.reasons(), match.mocks()));
+    }
+
+    public HistoryEntry history(HistoryRow row) {
+        List<Item> items;
+        List<String> reasons = List.of();
+        try {
+            if (row.details() == null) {
+                // shortcut: legacy rows have only item IDs; use closet ID order then v1 mock IDs unless an original snapshot exists.
+                items = new ArrayList<>(row.items().stream().map(this::display).toList());
+                for (var node : mapper.readTree(row.mockups())) {
+                    var mock = legacyMock(node.asString());
+                    if (mock != null) {
+                        items.add(mock);
+                    }
+                }
+            } else {
+                var details = mapper.readValue(row.details(), HistoryDetails.class);
+                var visible = row.items().stream().map(this::display).collect(Collectors.toMap(Item::id, item -> item));
+                visible.putAll(details.mocks());
+                items = details.order().stream().filter(visible::containsKey).map(visible::get).toList();
+                reasons = details.reasons();
+            }
+        } catch (JacksonException ex) {
+            throw new DataIntegrityViolationException("Invalid stored recommendation history", ex);
+        }
+        return new HistoryEntry(row.requestId(), row.recommendedAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
+                row.style(), row.selected(), reasons, items);
+    }
+
+    private static Item legacyMock(String id) {
+        var match = MOCK_ID.matcher(id);
+        if (!match.matches()) {
+            return null;
+        }
+        String category = switch (match.group(2)) {
+            case "top" -> "상의";
+            case "bottom" -> "하의";
+            case "outer" -> "아우터";
+            case "dress" -> "원피스";
+            default -> "덧입기";
+        };
+        String subcategory = match.group(3).replace('_', ' ');
+        boolean white = "white".equals(match.group(4));
+        String color = white ? "화이트" : "블랙";
+        return new Item(id, color + " " + subcategory, category, subcategory, color, white ? "#FFFDF7" : "#222222",
+                "/api/closet/mockup?key=mockups/v1/" + match.group(1) + ".webp", true);
+    }
+
+    private record HistoryDetails(List<String> order, List<String> reasons, Map<String, Item> mocks) { }
 
     /** ids: 사용자 옷 (저장·잠금용), order: ML 순서대로 사용자 옷 id + 목업 id, mocks: 목업 id → 화면용 값. */
     public record Match(List<Long> ids, List<String> reasons, String template, Map<String, String> roles,
