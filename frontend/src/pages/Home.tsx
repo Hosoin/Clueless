@@ -45,6 +45,7 @@ import type { Recommendation, RecommendStyle } from '../api/outfits'
 import { errorText } from '../api/error'
 import { isUnauthorized } from '../queries/client'
 import { useOutfitsBusy, useRecommend, useRecommendBusy, useSelectOutfit } from '../queries/outfits'
+import { useIsDeletedItem } from '../queries/items'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
 import { useHomeCombo, useHomeStore } from '../stores/home'
@@ -476,12 +477,16 @@ const CheckIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12
 function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: string }) {
   const its = [...rec.items].sort((a, b) => cardRank(a.category) - cardRank(b.category))
   const nameOf = (it: Recommendation['items'][number]) => it.name ?? it.sub_category ?? it.category
+  const gone = useIsDeletedItem()
   return (
     <div className="lookcard">
       <div className={`lc-photos n${Math.min(its.length, 5)}`}>
         {/* 옷을 누르면 옷장 화면과 같은 옷 상세 창을 연다 (12/3, components/lightbox.tsx의 openClosetItem).
             추천 옷의 id는 내 옷장 옷 id(숫자)라 그대로 상세를 불러온다. 기본 옷(목업, id가 숫자가 아님)은 내 옷장 옷이 아니라 상세가 없어 누를 수 없다 */}
+        {/* 추천을 받은 뒤 옷장에서 지운 옷(12/3, queries/items.ts useIsDeletedItem)은 사진 자리에 안내만 두고 종류 표시·이름 줄은 그대로 둔다.
+            지운 옷은 상세가 없어(404) 누를 수 없게 div로 그린다 */}
         {its.slice(0, 5).map((it) => {
+          if (gone(it.id)) return <div key={it.id} className="lc-slot gone">옷장에서 삭제된 옷입니다.<span className="cat">{it.category}</span></div>
           const inner = <>
             {it.preview_url ? <img src={it.preview_url} alt="" /> : <span className="lbl">{nameOf(it)}</span>}
             <span className="cat">{it.category}</span>

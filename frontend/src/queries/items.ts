@@ -49,6 +49,23 @@ export function itemChangeFailed(e: unknown) {
 /** 옷장 목록 (GET /api/closet/items). 실패하면 error에 ApiError가 든다. 로그인이 풀린 401은 queries/client.ts가 로그인 화면으로 보낸다 */
 export const useItems = (filter: ClosetFilter) => useQuery({ queryKey: itemKeys.list(filter), queryFn: () => itemsApi.getItems(filter) })
 
+/**
+ * 지운 옷인지 알려 주는 함수를 돌려준다 (12/3). 오늘의 추천 코디·달력의 입은/입을 코디·저장한 코디에서
+ * 나중에 옷장에서 지운 옷은 사진 자리에 '옷장에서 삭제된 옷입니다.'를 보여 주려고 쓴다.
+ * - 서버는 옷을 지워도 실제로 없애지 않고 숨김 처리만 해서(closet_items.disp_yn = 'N'), 캘린더·저장한 코디 응답에
+ *   지운 옷이 이름 그대로 들어 있고 '지운 옷'이라는 표시도 없다. 그래서 지금 옷장 전체 목록(GET /api/closet/items, 필터 없음)에
+ *   없는 옷을 지운 옷으로 본다. 필터 없는 목록이라 추천에서 뺀 옷도 들어 있다
+ * - 옷장 화면의 '최근 넣은 순'(필터 없음)과 같은 캐시라 받아 둔 게 있으면 요청이 더 가지 않는다.
+ *   옷을 지우면 invalidateItems가 이 목록을 다시 받게 해서 바로 반영된다
+ * - 목록을 아직 못 받았거나 실패하면 아무 옷도 지운 옷으로 보지 않는다(원래대로 보여 줌)
+ * - 기본 옷(목업, id가 숫자가 아님 'mock:…')은 원래 옷장에 없는 옷이라 지운 옷으로 보지 않는다
+ * - shortcut: BE가 응답에 지운 옷 표시를 넣어 주면 이 비교 없이 그 값을 쓰면 된다
+ */
+export function useIsDeletedItem(): (id: string) => boolean {
+  const ids = useQuery({ queryKey: itemKeys.list({}), queryFn: () => itemsApi.getItems({}), select: (d) => new Set(d.items.map((i) => i.id)) }).data
+  return (id) => !!ids && /^\d+$/.test(id) && !ids.has(id)
+}
+
 /** 종류별 전체 옷장. 옷장 목록에는 종류가 없어서 종류마다 따로 부른다. enabled가 false면 부르지 않는다 */
 export const useItemsByCategory = (enabled = true) => useQuery({
   queryKey: itemKeys.byCategory,
