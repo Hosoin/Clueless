@@ -7,7 +7,9 @@ import java.util.List;
 
 import com.clueless.closet.repository.OotdCommentRepository;
 import com.clueless.closet.repository.OotdPostRepository.Cursor;
+import com.clueless.closet.repository.ProposalCommentRepository;
 import com.clueless.closet.service.ClosetOidcUser;
+import com.clueless.closet.service.ProposalCommentService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
@@ -41,15 +43,21 @@ import static com.clueless.closet.controller.OotdPostController.validText;
 public class OotdCommentController {
 
     private static final String POST_COMMENTS = OotdPostController.POSTS + "/{postId}/comments";
+    private static final String PROPOSAL_COMMENTS = "/api/community/proposals/{proposalId}/comments";
     private static final String COMMENT = "/api/community/comments/{commentId}";
     private static final int MAX_BODY = 100;
     private static final int MAX_JSON_BYTES = 64 * 1024;
 
     private final OotdCommentRepository comments;
+    private final ProposalCommentRepository proposalComments;
+    private final ProposalCommentService proposalWrites;
     private final ObjectReader json;
 
-    public OotdCommentController(OotdCommentRepository comments, JsonMapper mapper) {
+    public OotdCommentController(OotdCommentRepository comments, ProposalCommentRepository proposalComments,
+            ProposalCommentService proposalWrites, JsonMapper mapper) {
         this.comments = comments;
+        this.proposalComments = proposalComments;
+        this.proposalWrites = proposalWrites;
         this.json = mapper.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
                 DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
@@ -57,8 +65,18 @@ public class OotdCommentController {
     @GetMapping(path = POST_COMMENTS, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Page> list(@AuthenticationPrincipal ClosetOidcUser principal, @PathVariable String postId,
             HttpServletRequest request) {
-        var page = comments.list(user(principal), id(postId), parseCursor(request.getParameterValues("cursor")), PAGE_SIZE + 1)
-                .orElseThrow(OotdCommentController::notFound);
+        return page(comments.list(user(principal), id(postId), parseCursor(request.getParameterValues("cursor")), PAGE_SIZE + 1)
+                .orElseThrow(OotdCommentController::notFound));
+    }
+
+    @GetMapping(path = PROPOSAL_COMMENTS, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Page> listForProposal(@AuthenticationPrincipal ClosetOidcUser principal, @PathVariable String proposalId,
+            HttpServletRequest request) {
+        return page(proposalComments.list(user(principal), id(proposalId), parseCursor(request.getParameterValues("cursor")), PAGE_SIZE + 1)
+                .orElseThrow(OotdCommentController::notFound));
+    }
+
+    private static ResponseEntity<Page> page(List<OotdCommentRepository.Comment> page) {
         boolean more = page.size() > PAGE_SIZE;
         var visible = more ? page.subList(0, PAGE_SIZE) : page;
         String next = more ? encodeCursor(new Cursor(visible.getLast().createdAt(), visible.getLast().id())) : null;
@@ -70,22 +88,37 @@ public class OotdCommentController {
             HttpServletRequest request) {
         long commentId = comments.insert(user(principal), id(postId), readBody(request))
                 .orElseThrow(OotdCommentController::notFound);
+        return created(commentId);
+    }
+
+    @PostMapping(path = PROPOSAL_COMMENTS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Created> createForProposal(@AuthenticationPrincipal ClosetOidcUser principal, @PathVariable String proposalId,
+            HttpServletRequest request) {
+        return created(proposalWrites.create(user(principal), id(proposalId), readBody(request)));
+    }
+
+    private static ResponseEntity<Created> created(long commentId) {
         return response(HttpStatus.CREATED).body(new Created(Long.toString(commentId)));
     }
 
     @PatchMapping(path = COMMENT, consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> update(@AuthenticationPrincipal ClosetOidcUser principal, @PathVariable String commentId,
             HttpServletRequest request) {
-        if (!comments.update(user(principal), id(commentId), readBody(request))) {
-            throw notFound();
+        long viewer = user(principal);
+        long target = id(commentId);
+        String body = readBody(request);
+        if (!comments.update(viewer, target, body)) {
+            proposalWrites.mutate(viewer, target, body);
         }
         return response(HttpStatus.NO_CONTENT).build();
     }
 
     @DeleteMapping(COMMENT)
     public ResponseEntity<Void> delete(@AuthenticationPrincipal ClosetOidcUser principal, @PathVariable String commentId) {
-        if (!comments.delete(user(principal), id(commentId))) {
-            throw notFound();
+        long viewer = user(principal);
+        long target = id(commentId);
+        if (!comments.delete(viewer, target)) {
+            proposalWrites.mutate(viewer, target, null);
         }
         return response(HttpStatus.NO_CONTENT).build();
     }
