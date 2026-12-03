@@ -104,7 +104,8 @@ public class OpenApiDocs {
                             errs("503", "피팅 설정 없음·DB 사용 불가", "FITTING_UNAVAILABLE", "DB_UNAVAILABLE")));
             doc(api, "/api/outfits/fitting/{jobId}", PathItem.HttpMethod.GET, "가상 피팅 상태", """
                     `status`: PENDING(대기·사진 정리 기다림) → RUNNING(만드는 중) → DONE(`imageUrl`) / FAILED(`errorCode`).
-                    `errorCode`: `GENERATION_FAILED`(만들기 실패), `TIMEOUT`(너무 오래 걸림), `BUSY`(생성 한도로 계속 밀림). 실패는 하루 한도에 안 셈.""")
+                    `errorCode`: `GENERATION_FAILED`(만들기 실패), `TIMEOUT`(너무 오래 걸림), `BUSY`(생성 한도로 계속 밀림). 실패는 하루 한도에 안 셈.
+                    로그인 쿠키만 필요, **CSRF 헤더 불필요** (읽기).""")
                     .responses(responses(
                             ok("상태", """
                                     {"jobId":"123e4567-e89b-42d3-a456-426614174000","status":"PENDING","waitingFor":"TIDY","pollAfterMs":3000,
@@ -112,7 +113,7 @@ public class OpenApiDocs {
                             err("401", "로그인 안 됨", "AUTH_REQUIRED"),
                             err("404", "없거나 남의 작업", "FITTING_NOT_FOUND")));
             doc(api, "/api/outfits/fitting/{jobId}/image", PathItem.HttpMethod.GET, "가상 피팅 사진", """
-                    DONE인 작업의 사진 (세로 1024×1536 WebP). `<img src>`에 그대로 쓰면 된다 (로그인 쿠키).""")
+                    DONE인 작업의 사진 (세로 1024×1536 WebP). `<img src>`에 그대로 쓰면 된다 (로그인 쿠키만, **CSRF 헤더 불필요**).""")
                     .responses(responses(
                             new ApiResponse().description("200 image/webp"),
                             err("401", "로그인 안 됨", "AUTH_REQUIRED"),

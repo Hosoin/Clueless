@@ -28,6 +28,7 @@ class FittingControllerTest {
 
     {
         when(closet.requireUser(any())).thenReturn(42L);
+        when(closet.requireSessionUser(any())).thenReturn(42L);
     }
 
     @Test
@@ -67,5 +68,15 @@ class FittingControllerTest {
         mvc.perform(get("/api/outfits/fitting/" + JOB + "/image")).andExpect(status().isOk())
                 .andExpect(content().contentType("image/webp")).andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(get("/api/outfits/fitting/not-a-uuid")).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FITTING_NOT_FOUND"));
+    }
+
+    @Test
+    void readsUseTheSessionOnlySoImgTagsAndPlainFetchWork() throws Exception {
+        when(fittings.status(42L, JOB)).thenReturn(new FittingService.Status(JOB.toString(), "DONE", "/x", null, null, null, null, null));
+        when(fittings.image(42L, JOB)).thenReturn(new byte[] {1});
+        mvc.perform(get("/api/outfits/fitting/" + JOB)).andExpect(status().isOk());
+        mvc.perform(get("/api/outfits/fitting/" + JOB + "/image")).andExpect(status().isOk());
+        verify(closet, times(2)).requireSessionUser(any()); // GET 두 곳은 세션만
+        verify(closet, never()).requireUser(any());          // CSRF 확인(requireUser)은 요청(POST)에만
     }
 }

@@ -101,13 +101,13 @@ public class FittingController {
 
     @GetMapping(path = "/{jobId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<FittingService.Status> status(@PathVariable("jobId") String jobId, HttpServletRequest request) {
-        long userId = closet.requireUser(request);
+        long userId = closet.requireSessionUser(request); // 읽기라 CSRF 없이 세션만 (FE는 GET에 CSRF를 안 붙임)
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(fittings.status(userId, jobId(jobId)));
     }
 
     @GetMapping(path = "/{jobId}/image")
     public ResponseEntity<byte[]> image(@PathVariable("jobId") String jobId, HttpServletRequest request) {
-        long userId = closet.requireUser(request);
+        long userId = closet.requireSessionUser(request); // <img src>는 헤더를 못 보내므로 세션만
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.valueOf("image/webp"))
                 .header("X-Content-Type-Options", "nosniff").body(fittings.image(userId, jobId(jobId)));
     }
