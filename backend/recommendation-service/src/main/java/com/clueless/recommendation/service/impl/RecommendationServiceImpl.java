@@ -22,7 +22,7 @@ import static org.springframework.http.HttpStatus.*;
 
 @Service
 public class RecommendationServiceImpl implements RecommendationService {
-    private static final int DAILY_LIMIT = 5;
+    public static final int DAILY_LIMIT = 5;
     private static final int ML_ITEM_LIMIT = 500;
     private final RecommendationRepository store;
     private final RecommendationMapper mapper;

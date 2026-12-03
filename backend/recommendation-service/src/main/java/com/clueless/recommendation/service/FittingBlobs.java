@@ -146,14 +146,14 @@ public class FittingBlobs {
                 String key = m.path("key").asString("");
                 if (MOCK_ID.matcher(m.path("id").asString("")).matches() && MOCKUP_KEY.matcher(key).matches()) {
                     mockups.put(m.path("id").asString(), new Mockup(m.path("id").asString(), key, m.path("category").asString(null),
-                            m.path("subcategory").asString(null), m.path("color").asString(null), m.path("sleeve").asString(null)));
+                            m.path("subcategory").asString(null), m.path("color").asString(null), m.path("sleeve").asString(null), m.path("hex").asString(null)));
                 }
             }
         }
         return Optional.ofNullable(mockups.get(id));
     }
 
-    public record Mockup(String id, String key, String category, String subcategory, String color, String sleeve) { }
+    public record Mockup(String id, String key, String category, String subcategory, String color, String sleeve, String hex) { }
 
     static boolean isWebp(byte[] b) {
         return b != null && b.length > 16 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'

@@ -80,6 +80,20 @@ public class OpenApiDocs {
                             err("403", "CSRF 없음·틀림", "FORBIDDEN"),
                             err("404", "없거나 남의 추천·오늘 추천이 아님", "RECOMMENDATION_NOT_FOUND"),
                             err("503", "DB 사용 불가", "DB_UNAVAILABLE")));
+            doc(api, "/api/outfits/today", PathItem.HttpMethod.GET, "오늘 받은 추천 목록 + 남은 횟수", """
+                    본인이 **서울 기준 오늘** 받은 추천을 받은 순서로 준다. 읽기만 하며 하루 횟수를 쓰지 않는다. 없으면 빈 배열.
+                    `items` 모양은 추천 응답과 같다 (기본 옷은 `mock: true`). 다만 저장하지 않는 값이 있다: `reasons`는 항상 빈 배열,
+                    옷 순서는 추천 당시 순서가 아니라 상의·하의 먼저 + 기본 옷은 뒤. 추천받은 뒤 지운 옷은 남기고 `preview_url`만 null.
+                    이 서비스의 다른 API처럼 `X-CSRF-TOKEN` 헤더가 필요하다.""")
+                    .responses(responses(
+                            ok("오늘 추천 1건, 4회 남음", """
+                                    {"limit":5,"remaining":4,"recommendations":[{"requestId":"123e4567-e89b-42d3-a456-426614174000",
+                                     "recommendedAt":"2026-12-03T13:28:09+09:00","style":null,"selected":false,"reasons":[],
+                                     "items":[{"id":"42","name":"흰 셔츠","category":"상의","sub_category":"셔츠","color":"화이트",
+                                       "color_hex":"#FFFFFF","preview_url":"/api/closet/preview?id=42","mock":false}]}]}"""),
+                            err("401", "로그인 안 됨", "AUTH_REQUIRED"),
+                            err("403", "CSRF 없음·틀림", "FORBIDDEN"),
+                            err("503", "DB 사용 불가", "DB_UNAVAILABLE")));
             doc(api, "/api/outfits/fitting", PathItem.HttpMethod.POST, "가상 피팅 요청 (하루 5장)", """
                     코디 옷을 마네킹에 입힌 사진을 만든다(15~20초, 뒤에서 처리). `jobId`를 받아 `pollAfterMs`마다 상태를 확인한다 (앱은 2분까지).
                     `items`: 1~5벌, `id`(내 확정 옷) + `slot`(추천 응답의 칸, 선택). 하의나 원피스가 꼭 있어야 한다.

@@ -28,7 +28,7 @@ class FittingServiceTest {
     private static final String MOCK = "mock:bottom/denim_black";
     private static final Item TOP = new Item(42, "상의", "니트", "블랙", "긴팔", "무지", "items/7/tidy/42-a.webp", "DONE");
     private static final Item PANTS = new Item(43, "하의", "슬랙스", "블랙", null, null, "closet-drafts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp", null);
-    private static final FittingBlobs.Mockup DENIM = new FittingBlobs.Mockup(MOCK, "mockups/v1/bottom/denim_black.webp", "하의", "데님", "블랙", null);
+    private static final FittingBlobs.Mockup DENIM = new FittingBlobs.Mockup(MOCK, "mockups/v1/bottom/denim_black.webp", "하의", "데님", "블랙", null, "#222222");
     private final JsonMapper json = new JsonMapper();
     private final FittingRepository repo = mock(FittingRepository.class);
     private final FittingBlobs blobs = mock(FittingBlobs.class);

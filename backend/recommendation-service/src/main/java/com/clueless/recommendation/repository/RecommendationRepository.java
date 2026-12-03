@@ -87,6 +87,29 @@ public class RecommendationRepository {
                 .query((rs, row) -> Set.of(rs.getString(1).split(","))).list());
     }
 
+    /**
+     * 오늘 받은 추천과 그 옷 (받은 순서, 옷은 상의·하의 먼저). 한 문장으로 읽어 추천·옷·기본 옷이 같은 시점의 값이다.
+     * 옷이 없는 추천(기본 옷만)은 itemId가 null인 행 하나. 지운 옷도 남기되 사진만 없다 (캘린더·저장 코디와 같은 규칙).
+     */
+    public List<TodayRow> todaysRecs(long userId, Day day) {
+        return inDay("""
+                SELECT r.request_id, r.style, r.recommended_at, r.selected_yn,
+                       ARRAY(SELECT jsonb_array_elements_text(r.mockups)) AS mockups,
+                       c.id, c.name, c.category, c.subcategory, c.color, c.color_hex,
+                       c.disp_yn = 'Y' AND NULLIF(btrim(c.image_blob), '') IS NOT NULL AS has_image
+                FROM public.outfit_recs r
+                LEFT JOIN public.outfit_recs_items i ON i.request_id = r.request_id
+                LEFT JOIN public.closet_items c ON c.id = i.closet_item_id AND c.user_id = r.user_id AND c.status = 'CONFIRMED'
+                WHERE r.user_id = :userId AND r.recommended_at >= :start AND r.recommended_at < :end
+                ORDER BY r.recommended_at, r.request_id, CASE WHEN c.category IN ('상의', '하의') THEN 0 ELSE 1 END, c.id
+                """, userId, day)
+                .query((rs, row) -> new TodayRow(rs.getObject("request_id", UUID.class), rs.getString("style"),
+                        rs.getObject("recommended_at", OffsetDateTime.class), "Y".equals(rs.getString("selected_yn")),
+                        labels(rs, "mockups"), rs.getObject("id", Long.class), rs.getString("name"), rs.getString("category"),
+                        rs.getString("subcategory"), rs.getString("color"), rs.getString("color_hex"), rs.getBoolean("has_image")))
+                .list();
+    }
+
     public void save(long userId, Day day, UUID requestId, String style, Collection<Long> ids, Collection<String> mockups) {
         jdbc.sql("""
                 INSERT INTO public.outfit_recs (request_id, user_id, style, recommended_at, mockups)
@@ -179,6 +202,9 @@ public class RecommendationRepository {
             array.free();
         }
     }
+
+    public record TodayRow(UUID requestId, String style, OffsetDateTime recommendedAt, boolean selected, List<String> mockups,
+            Long itemId, String name, String category, String subcategory, String color, String hex, boolean hasImage) { }
 
     public record ClosetItem(long id, String name, String category, String subcategory, String color, String hex,
             List<String> styles, List<String> tags, String metadata, boolean hasImage) { }

@@ -13,7 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.springframework.http.HttpStatus.*;
 
 /** 코디 추천·가상 피팅 API의 오류 본문 {"code":"..."} (OutfitController에서 옮김, 동작 같음). */
-@RestControllerAdvice(assignableTypes = {OutfitController.class, FittingController.class})
+@RestControllerAdvice(assignableTypes = {OutfitController.class, FittingController.class, TodayController.class})
 class OutfitErrors {
 
     @ExceptionHandler(ResponseStatusException.class)
