@@ -148,9 +148,9 @@ curl -i http://localhost:8082/test
 
 ## AI 정리 사진 (확정 뒤 비동기)
 
-- confirm은 사진이 있으면 `tidy_status = 'PENDING'`만 남기고 바로 응답합니다. `TIDY_WORKER_ENABLED=true`인 서버의 `ClosetTidyWorker`가 30초마다 하나씩 ML `POST /v1/garments/tidy`(20초 안팎, 1장 약 $0.023)를 불러 옷장 화면용 WebP를 `items/{user}/tidy/{item}.webp`, 아바타용 투명 PNG를 `items/{user}/avatar/{item}.png`에 저장하고 `DONE`으로 바꿉니다. 서버가 여러 대여도 `FOR UPDATE SKIP LOCKED`로 같은 옷을 두 번 처리하지 않습니다.
+- confirm은 사진이 있으면 `tidy_status = 'PENDING'`만 남기고 바로 응답합니다. `TIDY_WORKER_ENABLED=true`인 서버의 `ClosetTidyWorker`가 30초마다 하나씩 ML `POST /v1/garments/tidy`(20초 안팎, 1장 약 $0.023)를 불러 옷장 화면용 WebP를 `items/{user}/tidy/{item}-{token}.webp`에 저장하고 `DONE`으로 바꿉니다. 아바타용 사진은 저장하지 않습니다(가상 피팅이 옷 사진을 직접 가공, ML이 주는 `avatar_png_base64`는 무시). 확정 때 복사한 원본(`items/{user}/{item}.webp`)은 그대로 둡니다. 서버가 여러 대여도 `FOR UPDATE SKIP LOCKED`로 같은 옷을 두 번 처리하지 않습니다.
 - `GET /api/closet/preview`는 `DONE`이면 정리 사진, 아니면 원래 크롭을 돌려줍니다. ML 품질 검사 실패(`passed=false`)는 `FAILED`로 두고 크롭을 계속 씁니다. ML 처리량 한도(`429`)는 시도 횟수를 세지 않고 다시 대기, 그 밖의 실패는 3번까지 다시 시도한 뒤 `FAILED`입니다. 처리 중 서버가 꺼진 `RUNNING`은 10분 뒤 다시 가져갑니다.
-- 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`, `tidy_at`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
+- 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`(쓰지 않음), `tidy_at`, `tidy_token`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
 
 ## 저장 코디 스키마 전환 (미배포 로컬 계약)
 

@@ -88,13 +88,11 @@ public class GarmentTidyClient implements AutoCloseable {
             }
             JsonNode json = mapper.readTree(response.body());
             var display = Base64.getDecoder().decode(json.path("image_webp_base64").asString(""));
-            var avatar = Base64.getDecoder().decode(json.path("avatar_png_base64").asString(""));
             // 이미지가 아닌 바이트를 정리 완료로 저장하면 미리보기가 415가 된다 → 형식이 맞을 때만 받는다
-            if (!"webp".equals(subtype(display)) || !MediaType.IMAGE_PNG.equals(ClosetPreviewBlobClient.servableType(avatar))
-                    || !json.path("passed").isBoolean()) {
+            if (!"webp".equals(subtype(display)) || !json.path("passed").isBoolean()) {
                 return failure(HttpStatus.BAD_GATEWAY);
             }
-            return new Result(HttpStatus.OK, display, avatar, json.path("passed").booleanValue());
+            return new Result(HttpStatus.OK, display, json.path("passed").booleanValue());
         } catch (TimeoutException ex) {
             pending.cancel(true);
             return failure(HttpStatus.GATEWAY_TIMEOUT);
@@ -121,11 +119,11 @@ public class GarmentTidyClient implements AutoCloseable {
     }
 
     private static Result failure(HttpStatus status) {
-        return new Result(status, null, null, false);
+        return new Result(status, null, false);
     }
 
-    /** status 200이면 display(옷장 화면용 WebP)·avatar(투명 PNG)·passed(같은 옷·같은 색인지)가 채워진다. */
-    public record Result(HttpStatus status, byte[] display, byte[] avatar, boolean passed) { }
+    /** status 200이면 display(옷장 화면용 WebP)·passed(같은 옷·같은 색인지)가 채워진다. ML이 주는 아바타용 PNG는 쓰지 않는다. */
+    public record Result(HttpStatus status, byte[] display, boolean passed) { }
 
     @Override
     public void close() {
