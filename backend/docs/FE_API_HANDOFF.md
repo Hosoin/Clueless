@@ -350,6 +350,15 @@ Cache-Control: no-store
 - `401`: 유효한 로그인 세션 없음. `GET /api/auth/me`로 세션 상태를 확인한다.
 - `503`: DB 조회 또는 트랜잭션 오류. 조회 결과가 비어 있는 `200` 응답과 구분한다.
 
+## 캘린더·저장 코디의 기본 옷(목업) — 12/3 추가
+
+코디 추천에 섞여 오는 **기본 옷(`mock:bottom/denim_black` 같은 id)** 을 캘린더·저장 코디에서도 내 옷처럼 쓴다. 아래 §12~16의 요청·응답 모양은 그대로이고, 다음만 더해진다.
+- **쓰기**: `PUT /api/calendar/{date}`, `PUT /api/saved-outfits/{id}`의 `closetItemIds`에 기본 옷 id를 섞어 보낼 수 있다 (기본 옷만도 가능). 목록에 없는 기본 옷은 `404`, 같은 id 두 번은 `400`.
+- **복사**: 추천을 오늘 코디로 선택하면 그 추천의 기본 옷도 오늘 캘린더에, 캘린더에서 저장(`POST /api/saved-outfits`)하면 저장 코디에, 저장 코디를 캘린더에 배정하면 다시 캘린더에 같이 들어간다.
+- **읽기**: `GET /api/calendar/{date}`·`GET /api/saved-outfits`의 `items`에 기본 옷이 내 옷 뒤에 붙는다: `{"id":"mock:bottom/denim_black","name":"블랙 데님","category":"하의","previewUrl":"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp","mock":true}`. **내 옷에는 `mock` 칸이 없다** (지금 응답과 같음). 한 달 보기의 날짜 사진은 내 옷이 우선이고, 내 옷 사진이 없으면 기본 옷 사진.
+- FE: `mock: true`면 "기본 옷" 표시, 눌러도 옷장 상세로 가지 않게.
+- DB: `012_mockups_in_calendar_and_saved.sql` (`outfit_calendar.mockups`, `saved_outfits.mockups`).
+
 ## 12. 캘린더 조회 (미배포 로컬 계약)
 
 `closet-service` 기본 포트 **8081**의 GET API다. 로그인 세션 쿠키가 필요하며 `X-CSRF-TOKEN`은 필요하지 않다. 아래는 로컬 계약이며 별도 배포·실제 FE 연결 검증은 수행하지 않았다.
@@ -404,6 +413,7 @@ Cache-Control: no-store
 - `401`: 인증된 활성 회원을 확인할 수 없음. CSRF 검사가 먼저 실패하면 `403`을 받을 수 있다.
 - `403`: CSRF 토큰 누락/불일치 등 접근 거부. 본인 로그인 세션과 동일한 토큰인지 확인한다.
 - `404`: 본인이 사용할 수 있는 저장 코디/의류 등 대상 없음.
+- 두 가지가 겹치면 `400`이 먼저다: 형식·중복 검사를 모두 끝낸 뒤에 대상이 있는지 본다 (예: 목록에 없는 기본 옷 ID를 두 번 보내면 `400`).
 - `409`: 저장 코디 구성이 비었거나 사용할 수 없는 아이템을 포함해 그 조합을 그대로 복사할 수 없음.
 - `413`: JSON 본문이 64 KiB를 초과함. `415`: `Content-Type`이 `application/json`이 아님.
 - `503`: DB 처리 실패. 교체 도중 실패하면 이전 구성은 유지된다.

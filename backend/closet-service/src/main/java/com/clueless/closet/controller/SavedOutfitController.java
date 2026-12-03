@@ -32,6 +32,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import com.clueless.closet.service.MockupCatalog;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -50,11 +52,13 @@ public class SavedOutfitController {
 
     private final SavedOutfitRepository outfits;
     private final SavedOutfitService writes;
+    private final MockupCatalog mockups;
     private final ObjectReader json;
 
-    public SavedOutfitController(SavedOutfitRepository outfits, SavedOutfitService writes, JsonMapper mapper) {
+    public SavedOutfitController(SavedOutfitRepository outfits, SavedOutfitService writes, MockupCatalog mockups, JsonMapper mapper) {
         this.outfits = outfits;
         this.writes = writes;
+        this.mockups = mockups;
         this.json = mapper.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
                 DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
@@ -67,15 +71,21 @@ public class SavedOutfitController {
         long userId = principal.userId();
         try {
             var byId = new LinkedHashMap<Long, SavedOutfit>();
+            var mocksOf = new LinkedHashMap<Long, java.util.List<String>>();
             for (var row : outfits.findAll(userId)) {
                 var outfit = byId.computeIfAbsent(row.savedId(), id ->
                         new SavedOutfit(id.toString(), row.savedAt().toString(), new ArrayList<>()));
+                mocksOf.putIfAbsent(row.savedId(), row.mockups());
                 if (row.itemId() != null) {
                     String previewUrl = row.itemId() > 0 && ClosetPreviewBlobClient.isPreviewKey(userId, row.previewKey())
                             ? "/api/closet/preview?id=" + row.itemId() : null;
-                    outfit.items().add(new SavedOutfitItem(row.itemId().toString(), row.name(), row.category(), previewUrl));
+                    outfit.items().add(new SavedOutfitItem(row.itemId().toString(), row.name(), row.category(), previewUrl, null));
                 }
             }
+            mocksOf.forEach((savedId, ids) -> ids.forEach(id -> {  // 기본 옷(목업)은 내 옷 뒤에
+                var mock = mockups.describe(id);
+                byId.get(savedId).items().add(new SavedOutfitItem(id, mock.name(), mock.category(), mock.previewUrl(), true));
+            }));
             return result(HttpStatus.OK).body(new SavedOutfits(List.copyOf(byId.values())));
         } catch (DataAccessException ex) {
             return result(HttpStatus.SERVICE_UNAVAILABLE).build();
@@ -123,14 +133,26 @@ public class SavedOutfitController {
                 return result(HttpStatus.BAD_REQUEST).build();
             }
             Set<Long> ids = new HashSet<>();
+            Set<String> mocks = new java.util.LinkedHashSet<>();
             for (var item : items) {
+                if (item.isString() && MockupCatalog.isMockId(item.stringValue())) { // 기본 옷(목업)
+                    if (!mocks.add(item.stringValue())) {
+                        return result(HttpStatus.BAD_REQUEST).build();
+                    }
+                    continue;
+                }
                 long itemId = item.isIntegralNumber() && item.canConvertToLong() ? item.longValue()
                         : positiveId(item.isString() ? item.stringValue() : "");
                 if (itemId <= 0 || !ids.add(itemId)) {
                     return result(HttpStatus.BAD_REQUEST).build();
                 }
             }
-            writes.replace(principal.userId(), id, ids.toArray(Long[]::new));
+            for (String mock : mocks) { // 형식·중복 검사(400)를 다 끝낸 뒤에 있는 옷인지 본다(404)
+                if (!mockups.exists(mock)) {
+                    return result(HttpStatus.NOT_FOUND).build();
+                }
+            }
+            writes.replace(principal.userId(), id, ids.toArray(Long[]::new), mocks.toArray(String[]::new));
             return result(HttpStatus.NO_CONTENT).build();
         } catch (NumberFormatException | JacksonException | IOException ex) {
             return result(HttpStatus.BAD_REQUEST).build();
@@ -188,5 +210,7 @@ public class SavedOutfitController {
 
     public record SavedOutfit(String savedOutfitId, String savedAt, List<SavedOutfitItem> items) { }
 
-    public record SavedOutfitItem(String id, String name, String category, String previewUrl) { }
+    /** mock: 기본 옷(목업)이면 true, 내 옷이면 응답에 없음. */
+    public record SavedOutfitItem(String id, String name, String category, String previewUrl,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean mock) { }
 }

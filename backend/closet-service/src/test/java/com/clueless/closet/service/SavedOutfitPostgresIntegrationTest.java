@@ -32,6 +32,7 @@ import org.springframework.security.web.FilterChainProxy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
@@ -83,6 +84,12 @@ class SavedOutfitPostgresIntegrationTest {
 
     @MockitoSpyBean
     private SavedOutfitRepository outfits;
+
+    @MockitoBean
+    private MockupCatalog mockups;
+
+    @Autowired
+    private com.clueless.closet.repository.CalendarRepository calendarRows;
 
     private MockMvc mvc;
     private long owner;
@@ -161,6 +168,84 @@ class SavedOutfitPostgresIntegrationTest {
         doThrow(new DataAccessResourceFailureException("synthetic")).when(outfits).findAll(owner);
         mvc.perform(get(SAVED).session(member)).andExpect(status().isServiceUnavailable())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")).andExpect(content().string(""));
+    }
+
+    @Test
+    void duplicateSaveNeedsTheSameOwnClothesAndTheSameDefaultClothes() throws Exception {
+        String denim = "mock:bottom/denim_black", skirt = "mock:bottom/skirt_white";
+        org.mockito.Mockito.when(mockups.exists(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        long shirt = item(owner, 1, "흰 셔츠", "상의", "CONFIRMED", "Y", null);
+        String token = csrf(member);
+        String date = CALENDAR + "/" + LEAP_DAY;
+        // 셔츠 + 데님 저장
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%d\",\"%s\"]}".formatted(shirt, denim)), token).andExpect(status().isNoContent());
+        String first = json.readTree(write(jsonRequest(post(SAVED), "{\"calendarDate\":\"2024-02-29\"}"), token)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("savedOutfitId").stringValue();
+        // 같은 내 옷 + 같은 기본 옷 → 중복 409
+        write(jsonRequest(post(SAVED), "{\"calendarDate\":\"2024-02-29\"}"), token).andExpect(status().isConflict());
+        // 내 옷은 같고 기본 옷만 다름 → 다른 코디라 저장됨
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%d\",\"%s\"]}".formatted(shirt, skirt)), token).andExpect(status().isNoContent());
+        String second = json.readTree(write(jsonRequest(post(SAVED), "{\"calendarDate\":\"2024-02-29\"}"), token)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("savedOutfitId").stringValue();
+        // 기본 옷만 있는 코디도 비교: 데님만 저장 → 또 데님만이면 409
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%s\"]}".formatted(denim)), token).andExpect(status().isNoContent());
+        write(jsonRequest(post(SAVED), "{\"calendarDate\":\"2024-02-29\"}"), token).andExpect(status().isCreated());
+        write(jsonRequest(post(SAVED), "{\"calendarDate\":\"2024-02-29\"}"), token).andExpect(status().isConflict());
+        // 바꾸기: 두 번째(셔츠+스커트)를 첫 번째와 같게(셔츠+데님) → 409, 자기 자신과 같게 → 204
+        write(jsonRequest(put(SAVED + "/" + second), "{\"closetItemIds\":[\"%d\",\"%s\"]}".formatted(shirt, denim)), token).andExpect(status().isConflict());
+        write(jsonRequest(put(SAVED + "/" + second), "{\"closetItemIds\":[\"%d\",\"%s\"]}".formatted(shirt, skirt)), token).andExpect(status().isNoContent());
+        assertThat(first).isNotEqualTo(second);
+    }
+
+    @Test
+    void defaultClothesTravelThroughCalendarAndSavedOutfitsLikeOwnClothes() throws Exception {
+        String mock = "mock:bottom/denim_black";
+        org.mockito.Mockito.when(mockups.exists(mock)).thenReturn(true);
+        org.mockito.Mockito.when(mockups.describe(mock)).thenReturn(
+                new MockupCatalog.Mockup(mock, "mockups/v1/bottom/denim_black.webp", "블랙 데님", "하의"));
+        long shirt = item(owner, 1, "흰 셔츠", "상의", "CONFIRMED", "Y", null);
+        String token = csrf(member);
+        String date = CALENDAR + "/" + LEAP_DAY;
+        String mockJson = "{\"id\":\"%s\",\"name\":\"블랙 데님\",\"category\":\"하의\",\"previewUrl\":\"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp\",\"mock\":true}".formatted(mock);
+
+        // 캘린더에 내 옷 + 기본 옷
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%d\",\"%s\"]}".formatted(shirt, mock)), token).andExpect(status().isNoContent());
+        mvc.perform(get(date).session(member)).andExpect(status().isOk()).andExpect(content().json("""
+                {"date":"2024-02-29","status":"WORN","items":[
+                  {"id":"%d","name":"흰 셔츠","category":"상의","previewUrl":null}, %s ]}
+                """.formatted(shirt, mockJson), JsonCompareMode.STRICT));
+        // 한 달 보기: 내 옷 사진이 없으면 기본 옷 사진
+        mvc.perform(get(CALENDAR).param("month", "2024-02").session(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[0].previewUrl").value("/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp"));
+
+        // 캘린더 → 저장 코디로 복사
+        String created = write(jsonRequest(post(SAVED), "{\"calendarDate\":\"2024-02-29\"}"), token)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String savedId = json.readTree(created).get("savedOutfitId").stringValue();
+        mvc.perform(get(SAVED).session(member)).andExpect(status().isOk()).andExpect(content().json("""
+                {"outfits":[{"savedOutfitId":"%s","items":[
+                  {"id":"%d","name":"흰 셔츠","category":"상의","previewUrl":null}, %s ]}]}
+                """.formatted(savedId, shirt, mockJson), JsonCompareMode.LENIENT));
+
+        // 저장 코디를 기본 옷만으로 바꾸고 다른 날에 배정
+        write(jsonRequest(put(SAVED + "/" + savedId), "{\"closetItemIds\":[\"%s\"]}".formatted(mock)), token).andExpect(status().isNoContent());
+        write(jsonRequest(put(CALENDAR + "/2024-03-01"), "{\"savedOutfitId\":\"%s\"}".formatted(savedId)), token).andExpect(status().isNoContent());
+        mvc.perform(get(CALENDAR + "/2024-03-01").session(member)).andExpect(status().isOk())
+                .andExpect(content().json("{\"date\":\"2024-03-01\",\"items\":[%s]}".formatted(mockJson), JsonCompareMode.LENIENT));
+
+        // 목록에 없는 기본 옷·같은 기본 옷 두 번은 거절, 아무것도 안 바뀜
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"mock:bottom/skirt_black\"]}"), token).andExpect(status().isNotFound());
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%s\",\"%s\"]}".formatted(mock, mock)), token).andExpect(status().isBadRequest());
+        // 없는 기본 옷을 두 번: 중복(400)이 없는 옷(404)보다 먼저 (캘린더·저장 코디 같음)
+        String twice = "{\"closetItemIds\":[\"mock:bottom/skirt_black\",\"mock:bottom/skirt_black\"]}";
+        write(jsonRequest(put(date), twice), token).andExpect(status().isBadRequest());
+        write(jsonRequest(put(SAVED + "/" + savedId), twice), token).andExpect(status().isBadRequest());
+        write(jsonRequest(put(SAVED + "/" + savedId), "{\"closetItemIds\":[\"mock:bottom/skirt_black\"]}"), token).andExpect(status().isNotFound());
+        // 날짜 상세는 내 옷과 기본 옷을 한 번의 조회로 읽는다 (모든 행에 같은 구성)
+        assertThat(calendarRows.findDate(owner, LocalDate.parse(LEAP_DAY))).isNotEmpty()
+                .allSatisfy(row -> assertThat(row.mockups()).containsExactly(mock));
+        assertThat(db.queryForObject("SELECT mockups::text FROM public.outfit_calendar WHERE user_id = ? AND outfit_date = ? AND disp_yn = 'Y'",
+                String.class, owner, LocalDate.parse(LEAP_DAY))).isEqualTo("[\"" + mock + "\"]");
     }
 
     @Test

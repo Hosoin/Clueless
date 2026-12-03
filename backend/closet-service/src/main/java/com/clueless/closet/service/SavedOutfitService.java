@@ -26,10 +26,12 @@ public class SavedOutfitService {
         long calendarId = outfits.lockActiveDate(userId, date)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var items = outfits.lockCalendarItems(userId, calendarId);
-        if (items.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
+        var mockups = outfits.calendarMockups(calendarId);
+        if (items.isEmpty() && mockups.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        return insertUnique(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new));
+        return insertUnique(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new),
+                mockups.toArray(String[]::new));
     }
 
     @Transactional
@@ -44,23 +46,23 @@ public class SavedOutfitService {
         if (items.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        return insertUnique(userId, items.toArray(Long[]::new));
+        return insertUnique(userId, items.toArray(Long[]::new), new String[0]); // #207 동작 그대로 (추천 저장은 내 옷만)
     }
 
     @Transactional
-    public void replace(long userId, long savedId, Long[] ids) {
+    public void replace(long userId, long savedId, Long[] ids, String[] mockups) {
         lockUser(userId);
         if (!calendar.lockSavedOutfit(userId, savedId) || outfits.lockReplacementItems(userId, savedId, ids).size() != ids.length) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        var matches = outfits.matchingOutfitIds(userId, ids);
+        var matches = outfits.matchingOutfitIds(userId, ids, mockups);
         if (matches.contains(savedId)) {
             return;
         }
         if (!matches.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        outfits.replaceItems(savedId, ids);
+        outfits.replaceItems(savedId, ids, mockups);
     }
 
     @Transactional
@@ -71,11 +73,12 @@ public class SavedOutfitService {
         }
     }
 
-    private long insertUnique(long userId, Long[] ids) {
-        if (!outfits.matchingOutfitIds(userId, ids).isEmpty()) {
+    /** 내 옷 + 기본 옷 구성이 둘 다 같은 저장 코디가 있으면 409 (#207 중복 방지 + #186 기본 옷). */
+    private long insertUnique(long userId, Long[] ids, String[] mockups) {
+        if (!outfits.matchingOutfitIds(userId, ids, mockups).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        return outfits.insert(userId, ids);
+        return outfits.insert(userId, ids, mockups);
     }
 
     private void lockUser(long userId) {
