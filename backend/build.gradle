@@ -73,3 +73,10 @@ project(':closet-service') {
         workingDir = rootProject.projectDir
     }
 }
+
+project(':recommendation-service') {
+    dependencies {
+        // 가상 피팅: 옷 사진 읽기 링크(SAS) 발급, 결과 사진 저장·읽기
+        implementation 'com.azure:azure-storage-blob:12.37.2'
+    }
+}

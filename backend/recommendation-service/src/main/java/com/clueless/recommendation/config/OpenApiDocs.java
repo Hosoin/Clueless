@@ -76,6 +76,43 @@ public class OpenApiDocs {
                             err("403", "CSRF 없음·틀림", "FORBIDDEN"),
                             err("404", "없거나 남의 추천·오늘 추천이 아님", "RECOMMENDATION_NOT_FOUND"),
                             err("503", "DB 사용 불가", "DB_UNAVAILABLE")));
+            doc(api, "/api/outfits/fitting", PathItem.HttpMethod.POST, "가상 피팅 요청 (하루 5장)", """
+                    코디 옷을 마네킹에 입힌 사진을 만든다(15~20초, 뒤에서 처리). `jobId`를 받아 `pollAfterMs`마다 상태를 확인한다 (앱은 2분까지).
+                    `items`: 1~5벌, `id`(내 확정 옷) + `slot`(추천 응답의 칸, 선택). 하의나 원피스가 꼭 있어야 한다.
+                    `avatar`: `female`·`male`, 생략하면 프로필 성별. 옷 사진을 정리 중이면 끝날 때까지 기다린다(최대 5분, 상태의 `waitingFor: "TIDY"`).
+                    같은 코디(마네킹·옷·칸·사진)를 전에 만들었으면 바로 **200 DONE** (한도에 안 셈). 진행 중인 작업이 있으면 새로 만들지 않고 그 작업을 돌려준다.""")
+                    .requestBody(new RequestBody().required(true).content(new Content().addMediaType("application/json",
+                            new MediaType().schema(new ObjectSchema()).example(parse("""
+                                    {"items":[{"id":"42","slot":"top"},{"id":"57","slot":"bottom"}],"avatar":"female"}""")))))
+                    .responses(responses(
+                            ok("같은 코디를 전에 만듦 → 바로 완료", """
+                                    {"jobId":"123e4567-e89b-42d3-a456-426614174000","status":"DONE",
+                                     "imageUrl":"/api/outfits/fitting/123e4567-e89b-42d3-a456-426614174000/image"}"""),
+                            new ApiResponse().description("202 만들기 시작 (또는 진행 중인 작업)").content(new Content().addMediaType("application/json",
+                                    new MediaType().schema(new ObjectSchema()).example(parse("""
+                                            {"jobId":"123e4567-e89b-42d3-a456-426614174000","status":"PENDING","pollAfterMs":3000}""")))),
+                            errs("400", "잘못된 본문 (하의·원피스 없음 포함) / 프로필 성별 없음", "INVALID_REQUEST", "SEX_REQUIRED"),
+                            err("401", "로그인 안 됨", "AUTH_REQUIRED"),
+                            err("403", "CSRF 없음·틀림", "FORBIDDEN"),
+                            err("404", "없거나 남의 옷", "ITEM_NOT_FOUND"),
+                            err("422", "사진 없는 옷", "NO_IMAGE"),
+                            err("429", "오늘 5장 다 씀 (서울 자정 기준)", "DAILY_LIMIT_REACHED"),
+                            errs("503", "피팅 설정 없음·DB 사용 불가", "FITTING_UNAVAILABLE", "DB_UNAVAILABLE")));
+            doc(api, "/api/outfits/fitting/{jobId}", PathItem.HttpMethod.GET, "가상 피팅 상태", """
+                    `status`: PENDING(대기·사진 정리 기다림) → RUNNING(만드는 중) → DONE(`imageUrl`) / FAILED(`errorCode`).
+                    `errorCode`: `GENERATION_FAILED`(만들기 실패), `TIMEOUT`(너무 오래 걸림), `BUSY`(생성 한도로 계속 밀림). 실패는 하루 한도에 안 셈.""")
+                    .responses(responses(
+                            ok("상태", """
+                                    {"jobId":"123e4567-e89b-42d3-a456-426614174000","status":"PENDING","waitingFor":"TIDY","pollAfterMs":3000,
+                                     "createdAt":"2026-12-02T15:00:00+09:00"}"""),
+                            err("401", "로그인 안 됨", "AUTH_REQUIRED"),
+                            err("404", "없거나 남의 작업", "FITTING_NOT_FOUND")));
+            doc(api, "/api/outfits/fitting/{jobId}/image", PathItem.HttpMethod.GET, "가상 피팅 사진", """
+                    DONE인 작업의 사진 (세로 1024×1536 WebP). `<img src>`에 그대로 쓰면 된다 (로그인 쿠키).""")
+                    .responses(responses(
+                            new ApiResponse().description("200 image/webp"),
+                            err("401", "로그인 안 됨", "AUTH_REQUIRED"),
+                            err("404", "없거나 남의 작업·아직 안 끝남", "FITTING_NOT_FOUND")));
         };
     }
 

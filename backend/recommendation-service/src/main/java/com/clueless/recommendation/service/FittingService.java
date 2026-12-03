@@ -1,0 +1,132 @@
+package com.clueless.recommendation.service;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import com.clueless.recommendation.repository.FittingRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.springframework.http.HttpStatus.*;
+
+/**
+ * 가상 피팅 요청·상태 (#150 명세). 만들기는 FittingWorker가 뒤에서 한다.
+ * - 같은 사용자는 동시에 한 장만: 진행 중인 작업이 있으면 그것을 돌려준다
+ * - 같은 조합(마네킹·옷·칸·사진)은 저장한 사진을 바로 준다 (하루 한도에 세지 않음)
+ * - 새로 만드는 것은 하루 DAILY_LIMIT장 (1장 약 50원)
+ */
+@Service
+public class FittingService {
+
+    public static final int DAILY_LIMIT = 5;
+    public static final int MAX_ITEMS = 5;
+    public static final Set<String> SLOTS = Set.of("top", "mid", "jacket", "outer", "bottom");
+    static final int POLL_AFTER_MS = 3000;
+    private final FittingRepository fittings;
+    private final FittingBlobs blobs;
+    private final ObjectMapper mapper;
+
+    public FittingService(FittingRepository fittings, FittingBlobs blobs, ObjectMapper mapper) {
+        this.fittings = fittings;
+        this.blobs = blobs;
+        this.mapper = mapper;
+    }
+
+    /** items: 옷 id → 칸(null 가능), 요청 순서대로. avatar: "female"·"male" 또는 null(프로필 성별). */
+    @Transactional
+    public Status request(long userId, LinkedHashMap<Long, String> items, String avatar) {
+        if (!blobs.enabled()) {
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "FITTING_UNAVAILABLE");
+        }
+        if (!fittings.lockUser(userId)) {
+            throw new ResponseStatusException(UNAUTHORIZED, "AUTH_REQUIRED");
+        }
+        var running = fittings.active(userId);
+        if (running.isPresent()) {
+            return status(running.get());
+        }
+        var rows = fittings.items(userId, List.copyOf(items.keySet()));
+        if (rows.size() != items.size()) {
+            throw new ResponseStatusException(NOT_FOUND, "ITEM_NOT_FOUND");
+        }
+        if (rows.stream().anyMatch(row -> row.image() == null)) {
+            throw new ResponseStatusException(UNPROCESSABLE_CONTENT, "NO_IMAGE");
+        }
+        if (rows.stream().noneMatch(row -> "하의".equals(row.category()) || "원피스".equals(row.category()))) {
+            throw new ResponseStatusException(BAD_REQUEST, "INVALID_REQUEST"); // ML: 하의나 원피스가 꼭 있어야 함
+        }
+        String gender = avatar != null ? avatar : fittings.sex(userId).map(s -> "MALE".equals(s) ? "male" : "female")
+                .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "SEX_REQUIRED"));
+        var byId = new LinkedHashMap<Long, FittingRepository.Item>();
+        rows.forEach(row -> byId.put(row.id(), row));
+        var parts = new ArrayList<String>();
+        var saved = new ArrayList<Map<String, Object>>();
+        items.forEach((id, slot) -> {
+            parts.add(id + ":" + (slot == null ? "" : slot) + ":" + byId.get(id).image());
+            var item = new LinkedHashMap<String, Object>();
+            item.put("id", id);
+            item.put("slot", slot);
+            saved.add(item);
+        });
+        parts.sort(null);
+        String key = cacheKey(gender + "|" + String.join(",", parts));
+        String itemsJson = mapper.writeValueAsString(saved);
+        var jobId = UUID.randomUUID();
+        var cached = fittings.cachedImage(userId, key);
+        if (cached.isEmpty() && fittings.usedToday(userId) >= DAILY_LIMIT) {
+            throw new ResponseStatusException(TOO_MANY_REQUESTS, "DAILY_LIMIT_REACHED");
+        }
+        fittings.insert(jobId, userId, gender, itemsJson, key, cached.orElse(null));
+        return fittings.find(userId, jobId).map(this::status).orElseThrow();
+    }
+
+    public Status status(long userId, UUID jobId) {
+        return fittings.find(userId, jobId).map(this::status)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "FITTING_NOT_FOUND"));
+    }
+
+    public byte[] image(long userId, UUID jobId) {
+        var job = fittings.find(userId, jobId).filter(j -> "DONE".equals(j.status()))
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "FITTING_NOT_FOUND"));
+        return blobs.readResult(job.imageBlob()).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "FITTING_NOT_FOUND"));
+    }
+
+    private Status status(FittingRepository.Job job) {
+        boolean pending = "PENDING".equals(job.status()) || "RUNNING".equals(job.status());
+        String waiting = "PENDING".equals(job.status()) && fittings.waitingForTidy(job.jobId()) ? "TIDY" : null;
+        return new Status(job.jobId().toString(), job.status(),
+                "DONE".equals(job.status()) ? "/api/outfits/fitting/" + job.jobId() + "/image" : null,
+                "FAILED".equals(job.status()) ? job.errorCode() : null, waiting, pending ? POLL_AFTER_MS : null,
+                job.createdAt(), job.finishedAt());
+    }
+
+    static String cacheKey(String text) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))).substring(0, 32);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /**
+     * 상태 응답. waitingFor: "TIDY"면 옷 사진을 정리하는 중이라 기다리는 것 ("사진 정리 중" 안내).
+     * pollAfterMs: 진행 중일 때만 (다음 확인까지 기다릴 시간).
+     */
+    public record Status(String jobId, String status, String imageUrl, String errorCode, String waitingFor, Integer pollAfterMs,
+            OffsetDateTime createdAt, OffsetDateTime finishedAt) {
+        public boolean done() {
+            return "DONE".equals(status);
+        }
+    }
+}

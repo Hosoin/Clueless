@@ -8,12 +8,9 @@ import com.clueless.recommendation.mapper.RecommendationMapper;
 import com.clueless.recommendation.service.ClosetBridge;
 import com.clueless.recommendation.service.RecommendationService;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.TransactionException;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -96,32 +93,8 @@ public class OutfitController {
         return value.asInt();
     }
 
-    private static ResponseStatusException invalid() {
+    static ResponseStatusException invalid() {
         return new ResponseStatusException(BAD_REQUEST, "INVALID_REQUEST");
     }
 
-    @ExceptionHandler(ResponseStatusException.class)
-    ResponseEntity<ErrorBody> status(ResponseStatusException error) {
-        var reason = error.getReason();
-        String code = reason != null && reason.matches("[A-Z][A-Z0-9_]{1,63}") ? reason : switch (error.getStatusCode().value()) {
-            case 401 -> "AUTH_REQUIRED";
-            case 403 -> "FORBIDDEN";
-            case 503 -> "SERVICE_UNAVAILABLE";
-            default -> "REQUEST_FAILED";
-        };
-        return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders()).cacheControl(CacheControl.noStore())
-                .body(new ErrorBody(code));
-    }
-
-    @ExceptionHandler({DataAccessException.class, TransactionException.class})
-    ResponseEntity<ErrorBody> databaseError() {
-        return ResponseEntity.status(SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore()).body(new ErrorBody("DB_UNAVAILABLE"));
-    }
-
-    @ExceptionHandler(IOException.class)
-    ResponseEntity<ErrorBody> unreadableRequest() {
-        return status(invalid());
-    }
-
-    record ErrorBody(String code) { }
 }
