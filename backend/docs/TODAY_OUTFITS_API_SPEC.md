@@ -145,7 +145,7 @@ Cache-Control: no-store
 
 `requestId`는 조회 결과의 값을 그대로 사용한다. 본인 추천이어도 오늘이 아니면 409다. `calendarDate`에는 오늘만 허용하는 제한이 없으며 해당 날짜의 활성 행(`disp_yn='Y'`)이 있어야 한다.
 
-`requestId` 저장 대상은 본인·양수 ID·`CONFIRMED`·현재 표시 중인 실제 옷이다. 숨김·삭제·목업을 제외하고 한 벌 이상 남으면 저장할 수 있다. 일부 항목이 제외됐다는 이유로 전체 실패하지 않는다. 반면 `calendarDate`는 기존대로 전체 구성을 복사한다. 빈 구성이거나 전체 복사가 불가능하면 409다. 이 경로의 의류 유효성은 본인·양수 ID·`CONFIRMED` 기준이며 표시 여부 필터를 새로 적용하지 않는다.
+`requestId` 저장 대상은 본인·양수 ID·`CONFIRMED`·현재 표시 중인 실제 옷이다. 숨김·삭제 실제 의류를 제외하고 실제 옷이 한 벌 이상 남아야 저장할 수 있다. `history_details`가 있는 신규 추천은 목업 ID·이름·카테고리·검증된 Blob 키를 `saved_outfits.mockups`에 복사한다. `history_details IS NULL`인 legacy 추천도 `outfit_recs.mockups`의 ID를 today 조회와 같은 v1 규칙으로 복원하여 목업 상세 객체(ID·이름·카테고리·검증된 Blob 키)를 `saved_outfits.mockups`에 저장하며 GET 목록에 표시한다. 숨김·삭제 실제 의류가 제외됐다는 이유만으로 전체 실패하지는 않는다. 단, 스냅샷과 목업 ID 집합의 불일치 또는 목업 데이터 검증 실패는 일부 저장이 아닌 `503`이며 저장 전체를 취소한다. 반면 `calendarDate`는 기존대로 전체 구성을 복사한다. 빈 구성이거나 전체 복사가 불가능하면 409다. 이 경로의 의류 유효성은 본인·양수 ID·`CONFIRMED` 기준이며 표시 여부 필터를 새로 적용하지 않는다.
 
 ### 요청 전문
 
@@ -187,11 +187,11 @@ X-CSRF-TOKEN: <SAME_SESSION_CSRF_TOKEN>
 | 409 | 오늘이 아닌 본인 추천, 추천에 저장 가능한 실제 옷이 0벌, 캘린더 빈 구성/전체 복사 불가, 또는 기존 저장과 전체 구성 중복. **빈 본문** |
 | 413 | 컨트롤러가 읽은 JSON 본문이 64 KiB(65,536 bytes) 초과. 컨트롤러 반환은 빈 본문 |
 | 415 | JSON이 아닌 Content-Type 등 `consumes` 조건 불일치. MVC 처리 응답이며 본문 형식은 고정하지 않음 |
-| 503 | DB/트랜잭션 오류. 컨트롤러 반환은 빈 본문 |
+| 503 | DB/트랜잭션 오류, 목업 스냅샷과 ID 집합 불일치 또는 목업 데이터 검증 실패. 일부 저장하지 않으며 컨트롤러 반환은 빈 본문 |
 
 보안 필터가 컨트롤러보다 먼저 동작하므로 로그인과 CSRF가 모두 없으면 입력 검증/401보다 403이 먼저 나올 수 있다. 상태별 예시를 재현할 때 먼저 정상 세션과 CSRF를 갖춘다. **POST 409에 `OUTFIT_ALREADY_SAVED` 코드나 `{code}` JSON은 없다.** 빈 본문만으로 중복·지난 날짜·유효 의류 없음의 상세 원인을 구분할 수 없다.
 
-중복은 **같은 회원의 실제 저장되는 전체 `closet_item_id` 집합**으로 판단한다. 순서는 무관하며 일부 옷만 겹치는 것은 허용한다. `requestId` 재요청, `calendarDate` 재요청, 두 경로 간 교차 요청에도 적용한다. 목업은 저장 대상/중복 집합에 포함하지 않는다. 목업만 다른 두 추천도 실제 저장 의류 집합이 같으면 중복이다.
+중복은 **같은 회원의 실제 저장되는 전체 `closet_item_id` 집합과 목업 ID 집합**으로 판단한다. 순서는 무관하며 일부 옷만 겹치는 것은 허용한다. `requestId` 재요청, `calendarDate` 재요청, 두 경로 간 교차 요청에도 적용한다. 두 집합이 모두 같을 때만 중복이다. 실제 의류 집합이 같아도 목업 ID 집합이 다르면 별도 저장할 수 있다. 목업의 이름·카테고리·이미지 키 차이는 중복 판정 기준이 아니다.
 
 성공 시 `saved_outfits`에 새 행을 넣고 **DB가 `outfit_id`를 자동 발급**한다. 이 ID를 문자열 `savedOutfitId`로 반환하며, `saved_outfit_items.saved_outfit_id`가 이를 참조하고 각 `closet_item_id`와 연결된다. 내부 PK `id`나 추천 UUID를 저장 코디 ID로 사용하지 않는다. 추천 출처는 저장하지 않는다.
 
@@ -214,6 +214,12 @@ HTTP/1.1 409 Conflict
 Cache-Control: no-store
 
 ```
+
+> 목업 저장 최신 로컬 계약: `requestId` POST는 `history_details`가 있는 신규 추천의 목업 스냅샷도 복사한다. legacy(`history_details IS NULL`)도 `outfit_recs.mockups`의 ID를 today 조회와 같은 v1 규칙으로 복원해 목업 상세 객체(ID·이름·카테고리·검증된 Blob 키)를 `saved_outfits.mockups`에 저장하고 GET 목록에 표시한다. 스냅샷과 목업 ID 집합이 불일치하거나 목업 데이터 검증에 실패하면 일부만 저장하지 않고 `503`으로 전체 요청을 실패시킨다. 실제 의류 1벌 이상 제약은 유지한다. `calendarDate` POST는 실제 의류만 복사한다. 중복은 실제 의류 ID 집합과 목업 ID 집합이 **모두** 같은 경우이며 순서는 무관하다. PUT은 실제 의류 구성만 전체 교체하고 기존 목업을 보존하며, 보존된 목업까지 포함해 중복을 판정한다. 캘린더 배정·조회는 실제 의류만 다룬다. 기존 저장 코디의 목업은 복원/backfill하지 않는다.
+>
+> `GET /api/saved-outfits`의 `items`는 실제 의류(`mock: false`) 다음에 저장한 목업(`mock: true`, `id: "mock:…"`)을 반환한다. 이미지 키는 camelCase `previewUrl`이며 today 응답의 snake_case `preview_url`과 구분한다. 목업 URL은 `/api/closet/mockup?key=…`이고 실제 의류 URL은 `/api/closet/preview?id=…`(또는 null)이다.
+>
+> **실행 전 DB:** 기존 DB는 011 적용 상태를 확인하고 `012_saved_outfits_mockups.sql`을 **목업 저장 코드 실행 전에 한 번** 적용한다(`saved_outfits.mockups jsonb NOT NULL DEFAULT '[]'`). 사용자에게서 적용 완료 보고를 받았으나 이번 작업에서 실제 DB 구조·적용 여부는 확인하지 않았다. legacy 목업 복원 보완 자체에는 추가 SQL이 필요 없다. fresh DB는 최신 `schema.sql`만 사용하며 이미 적용한 migration은 재실행하지 않는다.
 
 ## 실행 전 DB 준비와 확인 범위
 

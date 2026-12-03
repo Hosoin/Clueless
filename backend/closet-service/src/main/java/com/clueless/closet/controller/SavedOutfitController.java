@@ -10,8 +10,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
+import com.clueless.closet.mapper.SavedOutfitMockups;
 import com.clueless.closet.repository.SavedOutfitRepository;
+import com.clueless.closet.repository.SavedOutfitRepository.SavedOutfitRow;
 import com.clueless.closet.service.ClosetOidcUser;
 import com.clueless.closet.service.ClosetPreviewBlobClient;
 import com.clueless.closet.service.SavedOutfitService;
@@ -50,11 +53,13 @@ public class SavedOutfitController {
 
     private final SavedOutfitRepository outfits;
     private final SavedOutfitService writes;
+    private final SavedOutfitMockups mockups;
     private final ObjectReader json;
 
-    public SavedOutfitController(SavedOutfitRepository outfits, SavedOutfitService writes, JsonMapper mapper) {
+    public SavedOutfitController(SavedOutfitRepository outfits, SavedOutfitService writes, SavedOutfitMockups mockups, JsonMapper mapper) {
         this.outfits = outfits;
         this.writes = writes;
+        this.mockups = mockups;
         this.json = mapper.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
                 DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
@@ -66,17 +71,10 @@ public class SavedOutfitController {
         }
         long userId = principal.userId();
         try {
-            var byId = new LinkedHashMap<Long, SavedOutfit>();
-            for (var row : outfits.findAll(userId)) {
-                var outfit = byId.computeIfAbsent(row.savedId(), id ->
-                        new SavedOutfit(id.toString(), row.savedAt().toString(), new ArrayList<>()));
-                if (row.itemId() != null) {
-                    String previewUrl = row.itemId() > 0 && ClosetPreviewBlobClient.isPreviewKey(userId, row.previewKey())
-                            ? "/api/closet/preview?id=" + row.itemId() : null;
-                    outfit.items().add(new SavedOutfitItem(row.itemId().toString(), row.name(), row.category(), previewUrl));
-                }
-            }
-            return result(HttpStatus.OK).body(new SavedOutfits(List.copyOf(byId.values())));
+            var byId = outfits.findAll(userId).stream().collect(Collectors.groupingBy(SavedOutfitRow::savedId,
+                    LinkedHashMap::new, Collectors.toList()));
+            return result(HttpStatus.OK).body(new SavedOutfits(byId.values().stream()
+                    .map(rows -> display(userId, rows)).toList()));
         } catch (DataAccessException ex) {
             return result(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
@@ -159,6 +157,22 @@ public class SavedOutfitController {
         }
     }
 
+    private SavedOutfit display(long userId, List<SavedOutfitRow> rows) {
+        var first = rows.getFirst();
+        var items = new ArrayList<SavedOutfitItem>();
+        for (var row : rows) {
+            if (row.itemId() != null) {
+                String previewUrl = row.itemId() > 0 && ClosetPreviewBlobClient.isPreviewKey(userId, row.previewKey())
+                        ? "/api/closet/preview?id=" + row.itemId() : null;
+                items.add(new SavedOutfitItem(row.itemId().toString(), row.name(), row.category(), previewUrl, false));
+            }
+        }
+        for (var mock : mockups.read(first.mockups())) {
+            items.add(new SavedOutfitItem(mock.id(), mock.name(), mock.category(), mock.previewUrl(), true));
+        }
+        return new SavedOutfit(Long.toString(first.savedId()), first.savedAt().toString(), items);
+    }
+
     private JsonNode readSingleFieldObject(HttpServletRequest request) throws IOException {
         var body = request.getInputStream().readNBytes(MAX_JSON_BYTES + 1);
         if (body.length > MAX_JSON_BYTES) {
@@ -188,5 +202,5 @@ public class SavedOutfitController {
 
     public record SavedOutfit(String savedOutfitId, String savedAt, List<SavedOutfitItem> items) { }
 
-    public record SavedOutfitItem(String id, String name, String category, String previewUrl) { }
+    public record SavedOutfitItem(String id, String name, String category, String previewUrl, boolean mock) { }
 }

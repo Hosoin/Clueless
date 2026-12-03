@@ -464,18 +464,18 @@ X-CSRF-TOKEN: <같은 세션의 토큰>
       "savedOutfitId": "42",
       "savedAt": "2026-12-01T01:30:00Z",
       "items": [
-        {"id": "3", "name": "흰 티셔츠", "category": "상의", "previewUrl": "/api/closet/preview?id=3"},
-        {"id": "4", "name": "검정 바지", "category": "하의", "previewUrl": null}
+        {"id": "3", "name": "흰 티셔츠", "category": "상의", "previewUrl": "/api/closet/preview?id=3", "mock": false},
+        {"id": "4", "name": "검정 바지", "category": "하의", "previewUrl": null, "mock": false}
       ]
     }
   ]
 }
 ```
 
-- 저장 코디는 **`saved_at DESC, outfit_id DESC` 최신순**이다. 같은 추천에서 나온 코디라도 별도로 저장했다면 각각 다른 `savedOutfitId`로 반환한다.
-- 각 `items`는 **상의·하의 그룹을 먼저**, 그다음 나머지 구성 순이며 각 그룹 안에서는 의류 **`id ASC`**다. 상의가 하의보다 먼저라는 별도 순서는 아니다. **전체 구성을 반환하며 2개 제한이 아니다.**
+- 저장 코디는 **`saved_at DESC, outfit_id DESC` 최신순**이다. 새 저장마다 별도 `savedOutfitId`를 발급하지만 실제 의류·목업 ID 집합이 모두 같은 중복 저장은 거절한다.
+- 실제 의류 항목은 **상의·하의 그룹을 먼저**, 그다음 나머지 구성 순이며 각 그룹 안에서는 의류 **`id ASC`**다. 상의가 하의보다 먼저라는 별도 순서는 아니다. **전체 구성을 반환하며 2개 제한이 아니다.**
 - 타인 소유 의류와 `DRAFT`는 노출하지 않는다. 본인의 숨긴 **`CONFIRMED` 의류는 구성에 남지만 `previewUrl`은 `null`**이다.
-- `previewUrl`은 코디 대표 URL이 아니라 **각 item의 세션 보호 상대 경로**(`/api/closet/preview?id={id}`)다. 이미지가 없거나 미리 볼 수 없으면 `null`이다. FE는 closet-service origin(8081)에 붙이고 동일 세션 쿠키를 전달한다. 추천 서비스(8082)로 보내지 않는다.
+- `previewUrl`은 코디 대표 URL이 아니라 **각 item의 세션 보호 상대 경로**(실제 의류 `/api/closet/preview?id={id}`, 목업 `/api/closet/mockup?key=…`)다. 이미지가 없거나 미리 볼 수 없으면 `null`이다. FE는 closet-service origin(8081)에 붙이고 동일 세션 쿠키를 전달한다. 추천 서비스(8082)로 보내지 않는다.
 - 빈 목록은 `200`과 `{"outfits":[]}`다. `401`은 유효한 회원 세션이 없음, `503`은 DB 조회 실패다. 장애를 빈 목록으로 처리하지 않는다.
 
 `savedOutfitId`는 자동 생성되는 UNIQUE bigint `saved_outfits.outfit_id`의 문자열이다. 내부 PK `saved_outfits.id`와 구분하고 숫자로 변환하지 않는다. PUT·DELETE 경로와 캘린더 배정도 이 외부 ID를 사용한다. 신구 앱/DB는 호환되지 않으므로 전환 시 기존 클라이언트 ID 캐시를 무효화하고 목록을 다시 조회한다. 배포 순서는 [DB 전환 절차](OUTFIT_API.md#5-db-계약-및-반영-주의)를 따른다.
@@ -493,6 +493,13 @@ X-CSRF-TOKEN: <같은 세션의 토큰>
 
 ## 16. 저장 코디 생성·전체 교체·삭제 (미배포 로컬 계약)
 
+> 목업 저장 최신 로컬 계약: `requestId` POST는 `history_details`가 있는 신규 추천의 목업 스냅샷도 복사한다. legacy(`history_details IS NULL`)도 `outfit_recs.mockups`의 ID를 today 조회와 같은 v1 규칙으로 복원해 목업 상세 객체(ID·이름·카테고리·검증된 Blob 키)를 `saved_outfits.mockups`에 저장하고 GET 목록에 표시한다. 스냅샷과 목업 ID 집합이 불일치하거나 목업 데이터 검증에 실패하면 일부만 저장하지 않고 `503`으로 전체 요청을 실패시킨다. 실제 의류 1벌 이상 제약은 유지한다. `calendarDate` POST는 실제 의류만 복사한다. 중복은 실제 의류 ID 집합과 목업 ID 집합이 **모두** 같은 경우이며 순서는 무관하다. PUT은 실제 의류 구성만 전체 교체하고 기존 목업을 보존하며, 보존된 목업까지 포함해 중복을 판정한다. 캘린더 배정·조회는 실제 의류만 다룬다. 기존 저장 코디의 목업은 복원/backfill하지 않는다.
+>
+> `GET /api/saved-outfits`의 `items`는 실제 의류(`mock: false`) 다음에 저장한 목업(`mock: true`, `id: "mock:…"`)을 반환한다. 이미지 키는 camelCase `previewUrl`이며 today 응답의 snake_case `preview_url`과 구분한다. 목업 URL은 `/api/closet/mockup?key=…`이고 실제 의류 URL은 `/api/closet/preview?id=…`(또는 null)이다.
+>
+> **실행 전 DB:** 기존 DB는 011 적용 상태를 확인하고 `012_saved_outfits_mockups.sql`을 **목업 저장 코드 실행 전에 한 번** 적용한다(`saved_outfits.mockups jsonb NOT NULL DEFAULT '[]'`). 사용자에게서 적용 완료 보고를 받았으나 이번 작업에서 실제 DB 구조·적용 여부는 확인하지 않았다. legacy 목업 복원 보완 자체에는 추가 SQL이 필요 없다. fresh DB는 최신 `schema.sql`만 사용하며 이미 적용한 migration은 재실행하지 않는다.
+
+
 **closet-service `http://localhost:8081`** 기준이다. 모든 쓰기 요청에는 본인의 로그인 세션 쿠키와 같은 세션의 `X-CSRF-TOKEN`이 필요하다. 토큰은 `/api/auth/me`에서 확인하고, 로컬 FE 직접 호출 시 `credentials: 'include'`를 사용한다. 개발서버·실제 FE 연동은 미검증이며 배포 완료를 뜻하지 않는다.
 
 | 동작 | 요청 | 성공 |
@@ -506,23 +513,23 @@ X-CSRF-TOKEN: <같은 세션의 토큰>
 
 ### 저장·수정·삭제 경계
 
-- **POST:** `requestId`는 추천 중 현재 표시 중인 본인 확정 옷만 복사해 한 벌 이상이고 기존 저장과 전체 구성이 다르면 `201`, 하나도 없으면 `409`다. 부분 숨김·삭제나 목업이 섞여도 전체 실패하지 않는다. `calendarDate`는 기존대로 활성 캘린더 현재 전체 구성을 복사한다. 같은 회원의 기존 저장 코디와 **실제 저장되는 전체 `closet_item_id` 집합**이 순서와 무관하게 같으면 `409`다. `calendarDate`·`requestId` 각각의 재요청과 두 입력 경로 사이의 교차 중복 모두 해당한다. 일부 의류만 겹치는 구성은 저장할 수 있다. 캘린더와 추천 선택 상태는 변경하지 않는다. 필드 혼용·누락·잘못된 UUID는 `400`, 본인 추천 없음은 `404`다. 목업 의류 ID를 별도 저장 입력으로 보내지 않는다. 응답을 받지 못한 뒤 같은 구성을 재전송하면 이미 저장된 경우 `409`이므로 목록을 확인한다. FE에서는 저장 요청 중 버튼을 비활성화하고 재시도 전 목록을 확인한다. `calendarDate`는 활성 날짜가 없으면 `404`, 빈 구성이나 타인·미확정 의류가 섞여 전체를 복사할 수 없으면 `409`다. 추천 출처는 저장하지 않는다(`source_request_id` 컬럼 제거).
-- **PUT:** 본인의 기존 저장 코디만 수정하며 없으면 새로 만들지 않는다. `closetItemIds`로 구성 전체를 교체하되 저장 ID·`savedAt`은 유지한다. 남길 의류 ID 전체를 보내고, 빈 배열·중복 ID는 `400`이다. 같은 회원의 다른 저장 코디와 전체 `closet_item_id` 집합이 순서와 무관하게 같으면 `409`이며, 자기 현재 구성 그대로의 요청은 `204`다. 일부 의류만 겹치는 구성은 허용한다. 본인의 숨긴 `CONFIRMED` 의류는 **해당 저장 코디에 이미 포함된 것만** 유지할 수 있다. 타인 소유·없는 코디/의류, 초안 또는 새로 추가하려는 숨긴 의류는 `404`다.
+- **POST:** `requestId`는 추천 중 현재 표시 중인 본인 확정 옷과 추천의 목업 상세(신규 스냅샷 또는 legacy v1 복원값)을 복사해 실제 의류가 한 벌 이상이고 기존 저장과 전체 구성이 다르면 `201`, 하나도 없으면 `409`다. 숨김·삭제 실제 의류 제외나 유효한 목업 혼재만으로 전체 실패하지는 않는다. 단, 목업 스냅샷과 ID 집합 불일치 또는 목업 데이터 검증 실패는 일부 저장하지 않고 `503`으로 전체 취소한다. `calendarDate`는 기존대로 활성 캘린더 현재 전체 구성을 복사한다. 같은 회원의 기존 저장 코디와 **실제 저장되는 전체 `closet_item_id` 집합과 목업 ID 집합**이 순서와 무관하게 같으면 `409`다. `calendarDate`·`requestId` 각각의 재요청과 두 입력 경로 사이의 교차 중복 모두 해당한다. 일부 의류만 겹치는 구성은 저장할 수 있다. 캘린더와 추천 선택 상태는 변경하지 않는다. 필드 혼용·누락·잘못된 UUID는 `400`, 본인 추천 없음은 `404`다. 목업 의류 ID를 별도 저장 입력으로 보내지 않는다. 응답을 받지 못한 뒤 같은 구성을 재전송하면 이미 저장된 경우 `409`이므로 목록을 확인한다. FE에서는 저장 요청 중 버튼을 비활성화하고 재시도 전 목록을 확인한다. `calendarDate`는 활성 날짜가 없으면 `404`, 빈 구성이나 타인·미확정 의류가 섞여 전체를 복사할 수 없으면 `409`다. 추천 출처는 저장하지 않는다(`source_request_id` 컬럼 제거).
+- **PUT:** 본인의 기존 저장 코디만 수정하며 없으면 새로 만들지 않는다. `closetItemIds`로 실제 의류 구성 전체를 교체하되 기존 목업·저장 ID·`savedAt`은 유지한다. 남길 의류 ID 전체를 보내고, 빈 배열·중복 ID는 `400`이다. 같은 회원의 다른 저장 코디와 전체 실제 의류 ID 집합과 목업 ID 집합이 순서와 무관하게 같으면 `409`이며, 자기 현재 구성 그대로의 요청은 `204`다. 일부 의류만 겹치는 구성은 허용한다. 본인의 숨긴 `CONFIRMED` 의류는 **해당 저장 코디에 이미 포함된 것만** 유지할 수 있다. 타인 소유·없는 코디/의류, 초안 또는 새로 추가하려는 숨긴 의류는 `404`다.
 - **DELETE:** 본인의 저장 코디와 그 구성만 물리 삭제한다. 재삭제는 `404`다. 캘린더 배정, 추천 원본 및 옷장 의류를 삭제하는 API가 아니다.
 - 추천 선택·재선택은 저장 목록을 생성·수정·삭제하지 않는다. 기존 저장 행은 그대로 유지하며 편집본을 덮어쓰거나 삭제한 저장 코디를 복구하지 않는다. 추천 출처 저장·보존 계약은 없으며 `source_request_id`는 제거된다.
 
 ### Postman 확인 순서
 
-DB 준비: 기존 DB는 010 적용을 확인한 뒤 로컬 DB에 `backend/db/closet/migrations/011_outfit_recs_history_details.sql`을 수동으로 한 번 적용한다. fresh DB는 최신 `backend/db/closet/schema.sql`만 사용한다. 이미 적용한 migration 재실행 및 fresh schema에 migration 중복 적용은 금지한다. 저장 구성 중복 방지 정책에는 추가 SQL이 필요 없으며 기존 데이터는 삭제하지 않는다. 이 문서 작업에서 DB 적용은 수행하지 않았다.
+DB 준비: 기존 DB는 010 적용을 확인한 뒤 로컬 DB에 `backend/db/closet/migrations/011_outfit_recs_history_details.sql`을 수동으로 한 번 적용한다. fresh DB는 최신 `backend/db/closet/schema.sql`만 사용한다. 이미 적용한 migration 재실행 및 fresh schema에 migration 중복 적용은 금지한다. 중복 방지 자체에는 추가 SQL이 필요 없지만 목업 저장에는 012가 먼저 필요하며 기존 데이터는 삭제하지 않는다. 이 문서 작업에서 DB 적용은 수행하지 않았다.
 
 1. Cookie Jar에 본인 세션을 유지한다. `/api/auth/me`에서 같은 세션의 CSRF 토큰을 받아 모든 POST·PUT·DELETE에 `X-CSRF-TOKEN`을 설정한다.
 2. 같은 쿠키로 `GET http://localhost:8082/api/outfits/today` — Body none, CSRF 불필요. 응답 필드는 `limit`, `remaining`, `recommendations`이며 추천은 `recommendedAt` 오름차순이다. 본인 KST 오늘(자정 이상·다음 자정 미만) 추천만 조회하며 숨김·삭제 의류는 제외한다. 이어 `POST http://localhost:8082/api/outfits/recommend`에 같은 세션의 CSRF와 JSON `{"location":{"nx":60,"ny":127},"style":"캐주얼"}`을 보내고, 다시 today GET으로 조회한다. 실제 응답의 `requestId`만 저장 요청에 사용하며 목업 의류 ID를 별도 저장 입력으로 보내지 않는다.
 3. `POST http://localhost:8081/api/saved-outfits`에 CSRF와 JSON `{"requestId":"<실제 추천 UUID>"}`를 보내 첫 요청의 `201`과 문자열 `savedOutfitId`를 확인한다(이미 같은 구성이 있으면 `409`). 같은 요청을 다시 보내 `409`와 저장 행 수 유지, 캘린더·추천 선택 불변을 확인한다. `calendarDate` 각각의 재요청, `calendarDate`↔`requestId` 교차 요청과 순서가 다른 같은 집합도 `409`인지 확인한다. 일부 의류만 겹치는 구성은 저장 가능하다.
-4. 반환 ID에 표의 PUT을 보내 `204`·빈 본문을 확인한다. `GET /api/saved-outfits`로 구성 전체 교체와 ID·`savedAt` 유지 여부를 확인한다. 자기 현재 구성을 그대로(순서 변경 포함) 보내면 `204`, 다른 저장 코디와 전체 집합이 같도록 보내면 `409`와 기존 구성·행 수 유지를 확인한다.
+4. 반환 ID에 표의 PUT을 보내 `204`·빈 본문을 확인한다. `GET /api/saved-outfits`로 실제 의류 구성 전체 교체와 목업·ID·`savedAt` 유지 여부를 확인한다. 자기 현재 구성을 그대로(순서 변경 포함) 보내면 `204`, 보존된 목업 ID 집합도 같은 다른 저장 코디와 실제 의류 집합이 같도록 보내면 `409`와 기존 구성·행 수 유지를 확인한다.
 5. 삭제 전 `GET /api/calendar/2026-12-02`와 저장 목록에서 캘린더 구성·다른 저장 코디를 기록한다. 대상 ID에 DELETE를 **Body → none**으로 보내 `204`·빈 본문을 확인하고, 재삭제 `404` 및 목록에서 대상 제거를 확인한다.
 6. DELETE 후 `GET /api/calendar/2026-12-02`와 월 조회 `GET /api/calendar?month=2026-12`를 다시 호출해 캘린더가 유지되는지 확인한다. 삭제 대상과 별개의 저장 코디·옷장 의류도 유지되는지 확인한다. GET에는 CSRF 헤더가 필요하지 않다.
 
-7. 추천 선택 API를 같은 추천으로 다시 호출한 뒤 KST 오늘 캘린더만 해당 추천 구성으로 바뀌고, 저장 목록은 추가·수정되지 않으며 삭제한 저장도 복구되지 않는지 확인한다. 저장을 원하면 활성 캘린더 날짜로 POST를 별도 호출하고 기존 저장과 전체 집합이 다르면 `201`·전체 구성·새 ID, 같으면 `409`·저장 행 수 유지를 확인한다. DB 검증에서는 `source_request_id` 제거와 구성 FK가 `saved_outfits.outfit_id`를 참조하는지 별도로 확인한다.
+7. 추천 선택 API를 같은 추천으로 다시 호출한 뒤 KST 오늘 캘린더만 해당 추천 구성으로 바뀌고, 저장 목록은 추가·수정되지 않으며 삭제한 저장도 복구되지 않는지 확인한다. 저장을 원하면 활성 캘린더 날짜로 POST를 별도 호출하고 기존 저장과 실제 의류·목업 ID 집합 조합이 다르면 `201`·전체 구성·새 ID, 같으면 `409`·저장 행 수 유지를 확인한다. DB 검증에서는 `source_request_id` 제거와 구성 FK가 `saved_outfits.outfit_id`를 참조하는지 별도로 확인한다.
 
 확정된 추천 조회 경로는 `GET /api/outfits/today`뿐이며 과거 이력 조회는 이 계약에 포함하지 않는다. 011 이전 기존 row는 원래 항목 순서·목업 상세를 완전 복원할 수 없다. 011 적용 후 신규 추천은 목업을 포함한 항목 순서와 상세를 보존한다.
 

@@ -73,7 +73,8 @@ CREATE TABLE public.saved_outfits (
     user_id bigint NOT NULL REFERENCES public.user_info(id),
     saved_at timestamptz NOT NULL DEFAULT now(),
     outfit_id BIGSERIAL NOT NULL UNIQUE
-        CONSTRAINT saved_outfits_outfit_id_positive_chk CHECK (outfit_id > 0)
+        CONSTRAINT saved_outfits_outfit_id_positive_chk CHECK (outfit_id > 0),
+    mockups jsonb NOT NULL DEFAULT '[]'::jsonb
 );
 
 CREATE TABLE public.saved_outfit_items (
