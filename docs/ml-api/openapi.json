@@ -1091,6 +1091,7 @@
                 "type": "string",
                 "enum": [
                   "worn",
+                  "low_contrast",
                   "small",
                   "bg_fail"
                 ]
