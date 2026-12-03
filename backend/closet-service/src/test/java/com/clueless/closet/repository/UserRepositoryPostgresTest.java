@@ -42,6 +42,7 @@ class UserRepositoryPostgresTest {
                 CREATE TABLE public.user_info (
                     id bigint GENERATED ALWAYS AS IDENTITY (START WITH 5000000000) PRIMARY KEY,
                     user_name text, nick_name text, email text,
+                    friend_tag text UNIQUE CHECK (friend_tag ~ '^[A-Z0-9]{8}$'),
                     auth_provider text NOT NULL, provider_user_id text NOT NULL,
                     preferred_styles text[] NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ACTIVE',
                     sex text CONSTRAINT user_info_sex_chk CHECK (sex IN ('MALE', 'FEMALE')),
@@ -63,13 +64,16 @@ class UserRepositoryPostgresTest {
                 .containsEntry("auth_provider", "google").containsEntry("provider_user_id", subject)
                 .containsEntry("status", "ACTIVE")
                 .containsEntry("user_name", "O'Name").containsEntry("email", "claim@example.invalid");
+        assertThat((String) before.get("friend_tag")).matches("[A-Z0-9]{8}");
         assertThat((String) before.get("nick_name")).matches("[가-힣]{1,8}[0-9]{4}");
 
         assertThat(users.findOrCreate("google", subject, "Other Name", "other@example.invalid"))
                 .isEqualTo(new LoginUser(id, false));
         assertThat(userRow(id)).isEqualTo(before);
-        assertThat(users.findOrCreate("other-provider", subject, null, null).id()).isNotEqualTo(id);
-        assertThat(users.findOrCreate("google", "another-sub", null, "claim@example.invalid").id()).isNotEqualTo(id);
+        long otherProvider = users.findOrCreate("other-provider", subject, null, null).id();
+        long otherSubject = users.findOrCreate("google", "another-sub", null, "claim@example.invalid").id();
+        assertThat(List.of(id, otherProvider, otherSubject)).doesNotHaveDuplicates();
+        assertThat(List.of(friendTag(id), friendTag(otherProvider), friendTag(otherSubject))).doesNotHaveDuplicates();
     }
 
     @Test
@@ -100,12 +104,12 @@ class UserRepositoryPostgresTest {
         long first = users.findOrCreate("google", "profile-first", "First Name", "first@example.invalid").id();
         long second = users.findOrCreate("google", "profile-second", null, null).id();
         sql.update("UPDATE public.user_info SET nick_name = ? WHERE id = ?", "first-nickname", first);
-        sql.update("UPDATE public.user_info SET nick_name = NULL WHERE id = ?", second);
+        sql.update("UPDATE public.user_info SET nick_name = NULL, friend_tag = NULL WHERE id = ?", second);
 
         assertThat(users.findProfileById(first)).contains(
-                new UserRepository.UserProfile(first, "First Name", "first-nickname", "first@example.invalid", List.of()));
+                new UserRepository.UserProfile(first, "First Name", "first-nickname", "first@example.invalid", List.of(), friendTag(first)));
         assertThat(users.findProfileById(second)).contains(
-                new UserRepository.UserProfile(second, null, null, null, List.of()));
+                new UserRepository.UserProfile(second, null, null, null, List.of(), null));
         assertThat(users.findProfileById(-1)).isEmpty();
     }
 
@@ -132,7 +136,7 @@ class UserRepositoryPostgresTest {
         assertThat(users.findOrCreate("google", subject, "Ignored", "backfilled@example.invalid"))
                 .isEqualTo(new LoginUser(id, false));
         assertThat(users.findProfileById(id)).contains(new UserRepository.UserProfile(
-                id, "First", "새'닉", "backfilled@example.invalid", styles));
+                id, "First", "새'닉", "backfilled@example.invalid", styles, friendTag(id)));
         assertThat(userRow(other)).isEqualTo(otherBefore);
         assertThat(users.updateProfile(-1, "없는닉", List.of(), "FEMALE")).isFalse();
     }
@@ -145,11 +149,11 @@ class UserRepositoryPostgresTest {
         assertThat(users.updateProfile(id, null, null, "FEMALE")).isTrue();
         assertThat(userRow(id)).containsEntry("sex", "FEMALE");
         assertThat(users.findProfileById(id)).contains(
-                new UserRepository.UserProfile(id, "Member", "새로운닉", null, List.of("페미닌")));
+                new UserRepository.UserProfile(id, "Member", "새로운닉", null, List.of("페미닌"), friendTag(id)));
         assertThat(users.updateProfile(id, null, List.of(), "FEMALE")).isTrue();
         assertThat(users.updateProfile(id, null, List.of(), "FEMALE")).isTrue();
         assertThat(users.findProfileById(id)).contains(
-                new UserRepository.UserProfile(id, "Member", "새로운닉", null, List.of()));
+                new UserRepository.UserProfile(id, "Member", "새로운닉", null, List.of(), friendTag(id)));
     }
 
     @Test
@@ -198,10 +202,14 @@ class UserRepositoryPostgresTest {
         }
     }
 
+    private static String friendTag(long id) {
+        return (String) userRow(id).get("friend_tag");
+    }
+
     private static Map<String, Object> userRow(long id) {
         return sql.queryForMap("""
                 SELECT auth_provider, provider_user_id, status, user_name, email, nick_name, sex, updated_at,
-                    u::text AS row_contents, xmin::text AS row_version
+                    friend_tag, u::text AS row_contents, xmin::text AS row_version
                 FROM public.user_info AS u WHERE id = ?
                 """, id);
     }

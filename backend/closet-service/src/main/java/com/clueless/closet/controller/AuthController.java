@@ -57,7 +57,7 @@ public class AuthController {
                     .map(user -> ResponseEntity.ok()
                             .header(csrfToken.getHeaderName(), csrfToken.getToken())
                             .body(new MeResponse(Long.toString(user.id()), user.userName(), user.nickName(), user.email(),
-                                    user.preferredStyles())))
+                                    user.preferredStyles(), user.friendTag())))
                     .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
         } catch (DataAccessException ex) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
@@ -124,8 +124,8 @@ public class AuthController {
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    @JsonPropertyOrder({"id", "userName", "nickName", "email", "preferredStyles"})
+    @JsonPropertyOrder({"id", "userName", "nickName", "email", "preferredStyles", "friendTag"})
     public record MeResponse(String id, String userName, String nickName, String email,
-                             List<String> preferredStyles) {
+                             List<String> preferredStyles, String friendTag) {
     }
 }

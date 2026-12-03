@@ -63,10 +63,11 @@ public class OpenApiDocs {
         return api -> {
             api.getPaths().addPathItem("/api/auth/logout", new PathItem().post(new Operation().addTagsItem("auth-controller")));
             doc(api, "/api/auth/me", PathItem.HttpMethod.GET, "내 정보 + CSRF 토큰", """
-                    본인 세션의 사용자 정보. 응답 헤더 `X-CSRF-TOKEN`을 값 바꾸는 요청에 그대로 붙인다.""", false)
+                    본인 세션의 사용자 정보. 미발급 회원의 `friendTag`는 null이다.
+                    응답 헤더 `X-CSRF-TOKEN`을 POST·PATCH·DELETE 요청에 그대로 붙인다.""", false)
                     .responses(responses(
                             ok("사용자 정보 (userName·nickName·email은 null 가능)", """
-                                    {"id":"5000000000","userName":null,"nickName":"반짝이는여우9016","email":null,"preferredStyles":["미니멀"]}""")
+                                    {"id":"5000000000","userName":null,"nickName":"반짝이는여우9016","email":null,"preferredStyles":["미니멀"],"friendTag":"AB12CD34"}""")
                                     .addHeaderObject("X-CSRF-TOKEN", new Header().description("값 바꾸는 요청에 붙일 토큰").schema(new StringSchema())),
                             plain("401", "로그인 안 됨")));
             doc(api, "/api/auth/me", PathItem.HttpMethod.PATCH, "프로필 수정 (성별 필수)", """
@@ -79,6 +80,47 @@ public class OpenApiDocs {
             doc(api, "/api/auth/logout", PathItem.HttpMethod.POST, "로그아웃", """
                     클루리스 세션을 폐기한다 (Google 세션은 유지). GET은 로그아웃하지 않는다.""", true)
                     .responses(responses(plain("204", "로그아웃됨"), plain("403", "CSRF 없음·틀림 (로그아웃 안 됨)")));
+
+            String friendTagExample = """
+                    {"friendTag":"AB12CD34"}""";
+            doc(api, "/api/friends/lookup", PathItem.HttpMethod.POST, "친구 코드로 상대 확인", """
+                    `friendTag`는 대문자 영문·숫자 8자리이며 정확히 일치해야 한다. 조회만 하며 신청하지 않는다.
+                    `relationStatus`: `NONE`, `OUTGOING_PENDING`, `INCOMING_PENDING`, `FRIENDS`. 거절 이력은 `NONE`.""", true)
+                    .requestBody(json(friendTagExample))
+                    .responses(responses(ok("닉네임과 현재 관계", """
+                                    {"nickName":"별이","relationStatus":"NONE"}"""),
+                            plain("400", "잘못된 친구 코드"), plain("401", "로그인 필요"), plain("403", "CSRF 토큰 누락 또는 불일치"),
+                            plain("404", "상대를 찾을 수 없음"), plain("413", "본문 64 KiB 초과"), plain("503", "DB 오류")));
+            doc(api, "/api/friend-requests", PathItem.HttpMethod.POST, "친구 신청 및 재신청", """
+                    조회 결과 대신 현재 관계를 확인한다. 대기 중이거나 이미 친구면 409. 자동으로 수락하지 않는다.
+                    거절 후에는 같은 관계 ID로 바로 재신청할 수 있다.""", true)
+                    .requestBody(json(friendTagExample))
+                    .responses(responses(ok("201 신청 완료", """
+                                    {"relationId":"5000000001"}"""), ok("409 이미 대기 중이거나 친구", """
+                                    {"relationStatus":"INCOMING_PENDING","message":"상대가 이미 신청했어요."}"""),
+                            plain("400", "잘못된 입력 또는 자기 신청"), plain("401", "로그인 필요"),
+                            plain("403", "CSRF 토큰 누락 또는 불일치"), plain("404", "상대를 찾을 수 없음"),
+                            plain("413", "본문 64 KiB 초과"), plain("503", "DB 오류")));
+            doc(api, "/api/friend-requests", PathItem.HttpMethod.GET, "받은/보낸 친구 요청함", "내 대기 요청만 최근 신청 순으로 조회한다.", false)
+                    .parameters(List.of(query("direction", "incoming: 받은 요청 / outgoing: 보낸 요청", "incoming").required(true)))
+                    .responses(responses(ok("요청 목록", """
+                                    {"requests":[{"relationId":"5000000001","nickName":"별이","requestedAt":"2026-12-03T00:00:00Z"}]}"""),
+                            plain("400", "잘못된 direction"), plain("401", "로그인 필요"), plain("503", "DB 오류")));
+            doc(api, "/api/friend-requests/{relationId}", PathItem.HttpMethod.PATCH, "친구 신청 수락 또는 거절",
+                    "받은 사람만 대기 중인 신청에 `accept` 또는 `reject`를 적용한다.", true)
+                    .requestBody(json("""
+                            {"action":"accept"}"""))
+                    .responses(friendWriteResponses("처리 완료").addApiResponse("413", new ApiResponse().description("본문 64 KiB 초과")));
+            doc(api, "/api/friend-requests/{relationId}", PathItem.HttpMethod.DELETE, "친구 신청 취소",
+                    "보낸 사람만 대기 중인 신청을 취소한다.", true)
+                    .responses(friendWriteResponses("취소 완료"));
+            doc(api, "/api/friends", PathItem.HttpMethod.GET, "친구 목록", "현재 친구의 회원 ID, 닉네임, 공개한 옷 수를 조회한다.", false)
+                    .responses(responses(ok("친구 목록", """
+                                    {"friends":[{"friendId":"9007199254740993","nickName":"별이","sharedItemCount":2}]}"""),
+                            plain("401", "로그인 필요"), plain("503", "DB 오류")));
+            doc(api, "/api/friends/{friendId}", PathItem.HttpMethod.DELETE, "친구 해제",
+                    "요청 ID가 아닌 상대 회원 ID를 사용한다. 친구 관계 당사자만 해제할 수 있다.", true)
+                    .responses(friendWriteResponses("해제 완료"));
 
             for (String path : new String[] {"/api/closet/analyze", "/api/closet/items/analyze"}) {
                 doc(api, path, PathItem.HttpMethod.POST, "옷 사진 분석 → 확인 카드 제안값 (DRAFT 저장)", """
@@ -278,6 +320,12 @@ public class OpenApiDocs {
             out.addApiResponse(code, r);
         }
         return out;
+    }
+
+    private static ApiResponses friendWriteResponses(String success) {
+        return responses(plain("204", success), plain("400", "잘못된 입력"), plain("401", "로그인 필요"),
+                plain("403", "CSRF 토큰 누락 또는 불일치"), plain("404", "처리할 수 있는 관계를 찾을 수 없음"),
+                plain("503", "DB 오류"));
     }
 
     private static ApiResponses writeResponses() {
