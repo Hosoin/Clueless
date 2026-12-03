@@ -2,10 +2,11 @@
 // 컴포넌트와 함수를 한 파일에서 같이 내보내면 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다 (코드 리뷰 29번)
 import { Write } from './components/WriteSheet'
 import { AskEdit } from './components/AskEditSheet'
+import { FittingPhoto } from './components/FittingPhoto'
 import type { Ask, Post } from './data/types'
 import { toLogin } from './nav'
 import { useSessionStore } from './stores/session'
-import { openSheet, toast } from './ui'
+import { openModal, openSheet, toast } from './ui'
 
 /** 내 글 수정 창을 연다 (글 보기의 [수정]). 로그인하지 않았으면 알림을 띄우고 로그인 화면으로 보낸다.
  *  새 글 올리기는 12/2부터 커뮤니티의 '오늘 코디 올리기' 화면(/community/ootd)이 한다 */
@@ -17,4 +18,9 @@ export function writeSheet(edit: Post) {
 /** 내 코디 부탁 고치기 창을 연다 (코디 부탁 보기의 [부탁 고치기], 12/3 정책 #181). 후보 옷 격자가 들어가 높게(tall) 연다 */
 export function askEditSheet(ask: Ask) {
   openSheet(() => <AskEdit ask={ask} />, true)
+}
+
+/** 아바타 피팅 사진을 크게 보는 창을 연다 (홈 아바타 보기의 사진, 피팅 완성 알림의 [보기]). 옷 크게 보기와 같은 창 모양(lb) */
+export function fittingPhotoModal(src: string) {
+  openModal(() => <FittingPhoto src={src} />, 'lb')
 }

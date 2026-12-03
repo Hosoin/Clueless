@@ -5,7 +5,7 @@
 // 창이 열려 있는 동안에는 키보드 포커스를 창 안에 두고, 뒤 화면은 누르거나 Tab으로 갈 수 없게 한다 (접근성, 코드 리뷰 34번).
 import { useEffect, useRef } from 'react'
 import { useUiStore } from '../stores/ui'
-import { closeAll, handleOverlayPopState } from '../ui'
+import { closeAll, handleOverlayPopState, hideToast } from '../ui'
 
 /** 창이 아닌 것(알림·바깥 어둡게·창)을 고르는 선택자. 폰 틀(#app)의 나머지 자식은 뒤 화면이다 */
 const OVERLAY = '.toast, .scrim, .sheet, .modal'
@@ -15,7 +15,7 @@ const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabi
 /** 알림·창 자리. 창이 열려 있으면 바깥을 어둡게 하고, 바깥을 누르면 모두 닫는다 */
 export function Overlays() {
   // 저장소의 값을 모두 그리므로 통째로 읽는다 (값이 하나라도 바뀌면 다시 그린다)
-  const { toast, toastOn, sheet: Sheet, sheetTall, modal: Modal, modalCls } = useUiStore()
+  const { toast, toastAction, toastOn, sheet: Sheet, sheetTall, modal: Modal, modalCls } = useUiStore()
   const open = !!(Sheet || Modal)
   const sheetRef = useRef<HTMLDivElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
@@ -67,7 +67,11 @@ export function Overlays() {
 
   return (
     <>
-      <div className={`toast ${toastOn ? 'on' : ''}`} role="status">{toast}</div>
+      {/* 버튼이 있는 알림(act)은 누를 수 있게 한다. 보통 알림은 뒤 화면을 가리지 않게 눌리지 않는다(proto.css의 pointer-events:none) */}
+      <div className={`toast ${toastOn ? 'on' : ''} ${toastAction ? 'act' : ''}`} role="status">
+        <span>{toast}</span>
+        {toastAction && toastOn && <button type="button" onClick={() => { hideToast(); toastAction.run() }}>{toastAction.label}</button>}
+      </div>
       <div className={`scrim ${open ? 'on' : ''}`} onClick={closeAll} />
       {/* tabIndex -1: 창 자체에 포커스를 둘 수 있게 (Tab 순서에는 넣지 않음). aria-modal은 열려 있을 때만 */}
       <div ref={sheetRef} className={`sheet ${Sheet ? 'on' : ''} ${sheetTall ? 'tall' : ''}`} role="dialog" aria-modal={Sheet ? true : undefined} tabIndex={-1}>{Sheet && <Sheet />}</div>

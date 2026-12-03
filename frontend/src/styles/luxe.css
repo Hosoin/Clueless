@@ -920,3 +920,26 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 .pc-heart{display:flex;align-items:center;gap:4px;border:none;background:none;padding:1px 0 0;font:inherit;font-size:12px;color:var(--soft);flex-shrink:0}
 .pc-heart .ic{width:20px;height:20px}
 .pc-sub{margin:6px 0 0;font-size:12px;color:var(--soft)}
+
+/* 버튼이 있는 알림 (12/3, 피팅 완성 '[보기]'): 글과 버튼을 한 줄에. 보통 알림과 달리 누를 수 있다 */
+.toast{display:flex;align-items:center;gap:12px}
+.toast > span{flex:1;min-width:0}
+.toast.act.on{pointer-events:auto}
+.toast button{flex:none;padding:4px 2px;border:none;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+
+/* 홈 아바타 보기의 가상 피팅 칸 (12/3, BE #179). 크기·점선은 #s-home .avcard .astage가 정한다 */
+#s-home .astage.fitimg{padding:0;border-style:solid;cursor:zoom-in}
+#s-home .astage.fitimg img{display:block;width:100%;height:100%;object-fit:contain}
+#s-home .astage.fitwait{word-break:keep-all;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;text-align:center}
+/* proto.css의 '.astage svg'(아바타 그림용 절대 위치·꽉 채움)를 풀어 글자 흐름 안에 둔다 */
+.fitwait .fitfig,.fitwait p svg{position:static!important}
+.fitwait .fitfig{width:56px!important;height:76px!important;fill:none;stroke:var(--soft);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.fitwait p{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;margin:0;font-size:14px;font-weight:500;color:var(--ink)}
+.fitwait p svg{width:16px!important;height:16px!important;fill:none;stroke:currentColor;stroke-width:1.8;animation:fitspin 1.2s linear infinite}
+.fitwait small{font-size:12px;line-height:1.6;color:var(--soft)}
+.fitwait .btn{padding:0 18px}
+.avpc .ph b{display:flex;align-items:center;justify-content:center;height:100%;padding:6px;font-size:11px;font-weight:400;color:var(--soft);text-align:center}
+@keyframes fitspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.fitwait p svg{animation:none}}
+/* 피팅 사진 크게 보기 창 */
+.fitbig{display:block;width:100%;max-height:62vh;object-fit:contain;margin:6px 0 0;border-radius:12px;background:var(--paper)}

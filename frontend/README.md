@@ -35,7 +35,7 @@ npm run lint     # oxlint로 코드 검사
 | `src/data/` | 가짜 데이터(`seed.ts`)와 타입. 백엔드 API가 생기면 가짜 데이터 대신 `src/queries/`의 훅으로 바꾼다 |
 | `src/styles/` | `proto.css`(프로토타입 스타일) 위에 `luxe.css`(지금 디자인)를 덮어씀 |
 | `src/assets/` | 옷 사진, 커뮤니티 사진 |
-| `public/avatar.js` | 아바타 그리기 (`window.renderAvatar`) |
+| `public/avatar.js` | 아바타 그리기 (`window.renderAvatar`). 12/3부터 홈 아바타 보기는 서버 가상 피팅 사진을 써서 부르지 않음 |
 | `capacitor.config.ts` | Capacitor 앱 설정 |
 | `vite.config.ts` | Vite 설정 (Capacitor용으로 `base: './'`, 개발 서버의 `/api` → 백엔드 프록시, `/api/outfits`만 추천 서비스로) |
 
@@ -53,13 +53,14 @@ frontend/
 │  ├─ theme.ts            색 모드(라이트·다크) 적용과 기기 저장 (설정 화면의 '다크 모드')
 │  ├─ locate.tsx          위치 권한 묻기와 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기', 첫 설정)
 │  ├─ todayRecs.ts        오늘 받은 추천 코디(하루 5개)를 이 기기에 계정·날짜별로 저장 (홈의 돌려 보기·새로고침 뒤 다시 보기)
-│  ├─ sheets.tsx          여러 화면에서 여는 창을 여는 함수 (writeSheet)
+│  ├─ sheets.tsx          여러 화면에서 여는 창을 여는 함수 (writeSheet, fittingPhotoModal)
 │  ├─ queries/            서버 데이터 (TanStack Query). api/의 요청 함수를 useQuery·useMutation 훅으로 감싼다
 │  │  ├─ client.ts        캐시 하나(queryClient)와 기본 규칙: 다시 시도, 401이면 로그인 화면으로
 │  │  ├─ items.ts         옷장 목록·상세(useItems), 수정·추천 제외·삭제(useUpdateItem 등)
 │  │  ├─ calendar.ts      달·하루·저장한 코디, 캘린더 쓰기 요청
 │  │  ├─ friends.ts       친구 목록·받은/보낸 요청·내 친구 코드, 찾기·신청·수락/거절·취소·끊기
 │  │  ├─ outfits.ts       코디 추천 받기·고르기 (useRecommend, useSelectOutfit)
+│  │  ├─ fitting.ts       아바타 피팅 맡기기·상태 확인 (useRequestFitting, useFittingStatus)
 │  │  └─ weather.ts       내 지역 날씨 (useWeather)
 │  ├─ stores/             화면 상태 (Zustand 저장소)
 │  │  ├─ ui.ts            알림·창 (useUiStore)
@@ -69,12 +70,14 @@ frontend/
 │  │  ├─ session.ts       로그인 여부, 첫 설정, 내 프로필·취향, 내 지역 (useSessionStore)
 │  │  ├─ home.ts          홈에서 고른 옷·보기·스타일·서버 추천 (useHomeStore, useHomeCombo)
 │  │  ├─ upload.ts        옷 등록 사진 묶음과 진행 (useUploadStore)
+│  │  ├─ fitting.ts       맡긴 아바타 피팅과 완성 사진 (useFittingStore, 이 기기에도 남김)
 │  │  └─ mock.ts          아직 API가 없는 가짜 데이터: 홈 코디 줄의 옷, 입은 기록, 커뮤니티 (useMockStore)
 │  ├─ api/                백엔드(closet-service) 요청 함수
 │  │  ├─ client.ts        공통 요청(closetFetch): 세션 쿠키 같이 보내기, CSRF 토큰 붙이기
 │  │  ├─ auth.ts          로그인 확인(fetchMe), 내 정보 저장(updateProfile), 로그아웃(logout), Google 로그인 주소(GOOGLE_LOGIN_URL)
 │  │  ├─ items.ts         옷 요청: 사진 분석(analyzeItemPhoto), 확정 저장(createItem), 옷장 목록·상세·삭제·수정(getItems, getItem, deleteItem, updateItem)
 │  │  ├─ outfits.ts       코디 추천(recommendOutfit)·추천 선택(selectOutfit). 홈이 부름
+│  │  ├─ fitting.ts       가상 피팅(BE #179): 맡기기(requestFitting), 상태 확인(getFittingStatus). 홈 아바타 보기가 부름
 │  │  ├─ calendar.ts      캘린더 월·하루 조회·등록·지우기, 저장한 코디 목록·저장·교체·지우기. 캘린더 화면이 부름 (교체는 쓰는 화면 없음)
 │  │  ├─ friends.ts       친구 API(12/3 #177): 코드로 찾기, 신청, 요청함, 수락·거절, 목록, 끊기, 신청 취소
 │  │  ├─ error.ts         요청 실패 에러(ApiError)
@@ -108,6 +111,8 @@ frontend/
 │  │  ├─ Ph.tsx           옷 사진 칸(`Ph`), 코디 썸네일(`PhPair`, `Thumbs`)
 │  │  ├─ lightbox.tsx     옷 크게 보기 창(`lightbox`, `openClosetItem`)과 그 안의 이름 바꾸기·삭제 창을 여는 함수
 │  │  ├─ ClosetModals.tsx 위 창들과 여러 벌 삭제 창의 내용(컴포넌트)
+│  │  ├─ FittingWatcher.tsx  맡긴 아바타 피팅이 끝났는지 어느 화면에서든 확인하고 알림 (Layout이 한 번 둠)
+│  │  ├─ FittingPhoto.tsx    피팅 사진 크게 보기 창의 내용. 여는 함수는 sheets.tsx의 fittingPhotoModal
 │  │  ├─ Face.tsx         프로필 동그라미
 │  │  ├─ PostCard.tsx     커뮤니티 글 카드 (커뮤니티 격자, 친구 프로필이 같이 씀)
 │  │  ├─ StyleGrid.tsx    좋아하는 스타일 고르기 격자 (첫 설정·설정에서 같이 씀)
@@ -127,7 +132,7 @@ frontend/
   `api/`는 `queries/`가 감싸서 쓰고, `api/` 안에서는 화면이나 저장소를 불러오지 않습니다.
   `data/`는 다른 코드를 불러오지 않고, 화면끼리 서로 불러오지 않는 것을 기본으로 합니다.
   여러 화면이 같이 쓰는 것은 `components/`로 옮깁니다.
-- 아바타는 React가 아니라 `public/avatar.js`가 `window.renderAvatar`로 그립니다. `Home.tsx`가 불러 씁니다.
+- 홈 아바타 보기의 아바타 칸은 12/3부터 서버 가상 피팅 사진(`api/fitting.ts`, BE #179)을 보여 줍니다. `public/avatar.js`(`window.renderAvatar`, 가짜 옷장 코디를 그리던 그림)는 아바타 보기에서 더 부르지 않습니다.
 
 ### 데이터 흐름
 
@@ -150,7 +155,7 @@ stores/의 저장소 (useViewStore, useHomeStore …) ──고른 값만──�
 5. 알림·창은 `ui.tsx`의 `toast`, `openSheet`, `openModal`을 어디서든 부릅니다. 창 내용은 컴포넌트로 그려져서 창 안에서도 훅을 쓸 수 있습니다.
 6. 화면 이동은 컴포넌트 안에서는 `useNavigate()`, 창 안의 버튼처럼 컴포넌트 밖에서는 `nav.ts`의 `go`를 씁니다.
 
-- 저장은 메모리뿐입니다. 새로고침하면 서버 데이터는 다시 받고, 화면 상태와 가짜 데이터는 처음 상태로 돌아갑니다. (기기에 남기는 것은 다크 모드 `clueless.theme`, 성별 `clueless.gender`, 위치 기록·격자뿐입니다)
+- 저장은 메모리뿐입니다. 새로고침하면 서버 데이터는 다시 받고, 화면 상태와 가짜 데이터는 처음 상태로 돌아갑니다. (기기에 남기는 것은 다크 모드 `clueless.theme`, 성별 `clueless.gender`, 위치 기록·격자, 오늘 받은 추천, 맡긴 아바타 피팅·완성 사진 `clueless.fitting`입니다)
 - **로그인과 옷장(목록·상세·삭제·이름·메모 수정·추천 제외 변경)·옷 등록(분석·확정 저장)·날씨(위쪽 날씨 칸)를 뺀 모든 데이터는 아직 `seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082) 두 서비스입니다. `closet-service`에는 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인. API 명세: [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)). 프론트는 옷장 화면에 목록·상세·삭제와 이름·메모 수정·추천 제외 변경을, 옷 등록 화면에 분석·확정 저장을 연결했고, 추천 API는 아직 없습니다. 추천 제외 변경(`PATCH`의 `recommend_yn`)은 BE 문서상 배포 전이라 개발 서버 반영 여부를 BE와 확인해야 합니다. 로그인과 옷장·옷 등록만 `closet-service`와 연결되어 있습니다. (아래 [로그인](#로그인-백엔드-연결))
 - API가 열리면 서비스별로 `seed.ts`가 하던 일을 `src/api/`의 요청 함수가 대신합니다. 그때까지는 같은 함수가 가짜 데이터를 돌려주는 방식으로 넘어갑니다. 자세한 방법은 [`docs/API_CONVENTION.md`](docs/API_CONVENTION.md)를 참고하세요.
 - 화면 구성에만 쓰는 보기 상태(`kView`, `cTab` 등)는 `useViewStore`에 있어서, 탭을 옮겨 다녀도 유지됩니다.

@@ -169,8 +169,9 @@ function mockRecommend(style: RecommendStyle | null): Promise<Recommendation> {
   }, 600)
 }
 
-/** 쓰기 요청을 보내고, 403이면 /me로 CSRF 토큰을 새로 받아 한 번만 다시 보낸다. /me가 로그인 안 됨이면 401로 알린다 */
-async function sendWithCsrf(send: () => Promise<Response>): Promise<Response> {
+/** 쓰기 요청을 보내고, 403이면 /me로 CSRF 토큰을 새로 받아 한 번만 다시 보낸다. /me가 로그인 안 됨이면 401로 알린다.
+ *  가상 피팅 요청(api/fitting.ts)도 같은 규칙이라 내보내 같이 쓴다 */
+export async function sendWithCsrf(send: () => Promise<Response>): Promise<Response> {
   let res = await send()
   if (res.status === 403) {
     if (!(await fetchMe())) throw new ApiError(401, 'AUTH_REQUIRED', OUTFIT_ERRORS.AUTH_REQUIRED)

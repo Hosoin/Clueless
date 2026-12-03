@@ -16,6 +16,7 @@ import { useSessionStore } from '../stores/session'
 import { useViewStore } from '../stores/view'
 import { closeAll, toast } from '../ui'
 import { Overlays } from './Overlays'
+import { FittingWatcher } from './FittingWatcher'
 import { setNav } from '../nav'
 import { isWinScroll, scrollToTop, viewHeight } from '../scrollMode'
 import { CloudIc, PartlyCloudyIc, RainIc, SleetIc, SnowIc, SunIc, TabIcon } from './Icons'
@@ -196,6 +197,8 @@ export function Layout() {
         </nav>
       )}
       <Overlays />
+      {/* 가상 피팅이 끝났는지 어느 화면에서든 확인하고 알린다 (화면에 그리는 것 없음) */}
+      <FittingWatcher />
     </div>
   )
 }

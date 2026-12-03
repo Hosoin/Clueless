@@ -12,9 +12,14 @@ import { devtools } from 'zustand/middleware'
  */
 export type Render = ComponentType
 
+/** 알림 안의 버튼 하나 (예: 피팅 완성 알림의 [보기]). 누르면 run을 부르고 알림을 닫는다 */
+export type ToastAction = { label: string; run: () => void }
+
 type UiState = {
   /** 알림 글, 보이는 중인지, 숨기기 타이머 */
   toast: string
+  /** 알림 안의 버튼. 없으면 null (보통 알림은 글만) */
+  toastAction: ToastAction | null
   toastOn: boolean
   toastTimer: ReturnType<typeof setTimeout> | 0
   /** 아래 창 내용(null이면 닫힘)과 높게 띄울지 */
@@ -26,7 +31,7 @@ type UiState = {
 }
 
 /** 처음 상태. 로그아웃할 때(actions.ts의 clearMe) 이 값으로 되돌린다 */
-const initial: UiState = { toast: '', toastOn: false, toastTimer: 0, sheet: null, sheetTall: false, modal: null, modalCls: '' }
+const initial: UiState = { toast: '', toastAction: null, toastOn: false, toastTimer: 0, sheet: null, sheetTall: false, modal: null, modalCls: '' }
 
 export const useUiStore = create<UiState>()(devtools(() => ({ ...initial }), { name: 'ui', enabled: import.meta.env.DEV }))
 

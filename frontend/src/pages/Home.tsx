@@ -22,23 +22,27 @@
 // - [아바타로 보기]를 누르면 같은 화면이 'My Avatar' 보기로 바뀐다 (홈 저장소의 view = 'avatar'). 제목 옆 '닫기'로 돌아옴
 //   사용자 성별(gender.ts)을 아직 안 골랐으면(첫 설정 전에 가입한 계정 등) 먼저 가운데 창에서 묻고 들어간다 (12/1).
 //   고른 성별은 서버 회원 정보(sex)에도 저장한다 (12/2, gender.ts의 changeGender).
-//   남자 아바타는 그림이 없어 아바타 칸에 '준비 중'만 보여 준다. 성별은 MY › 설정에서 바꾼다(맨 아래 안내 문구)
-//   아바타 보기(12/1 재구성): 흰 카드 왼쪽에 아바타 칸(점선), 오른쪽에 지금 입은 옷 사진을 세로로 놓고 맨 아래에 [+ 겹쳐 입기].
-//   옷 사진을 누르면 그 줄의 옷 고르기 창이 열린다(덧입기 등 겹쳐 입은 옷은 그 창의 '빼기'로 뺀다). 카드 바로 아래 [이 코디로 입을래요]
+//   성별은 MY › 설정에서 바꾼다(맨 아래 안내 문구)
+//   아바타 보기(12/1 재구성): 흰 카드 왼쪽에 아바타 칸(점선), 오른쪽에 보고 있는 추천 코디의 옷 사진을 세로로. 카드 바로 아래 [이 코디로 입을래요]
+// - 가상 피팅 (12/3, BE #179, api/fitting.ts): 아바타 칸에서 [아바타에 입혀 보기]를 누르면 서버가 이 추천 코디를 마네킹에 입힌 사진을 만든다.
+//   1장 15~30초라 맡겨 두고 다른 화면에 가도 된다. 끝났는지는 앱 맨 바깥의 FittingWatcher가 확인해 어느 화면에서든 알려 주고,
+//   완성 사진은 피팅 저장소(stores/fitting.ts)에 남아 이 추천을 다시 보면 바로 보인다. 하루 5장, 같은 코디를 다시 입히면 횟수를 쓰지 않는다.
+//   예전 아바타 그림(public/avatar.js의 renderAvatar)은 가짜 옷장 코디를 그리던 것이라 서버 추천과 맞지 않아 아바타 보기에서 쓰지 않는다.
+//   남자 마네킹도 서버에 있어서 '남자 아바타 준비 중' 안내를 없앴다
 import { useEffect, useRef, useState } from 'react'
-import { ChevUp, Plus, SaveIc, SpinIc, StyleIc, TabIcon } from '../components/Icons'
+import { ChevUp, SaveIc, SpinIc, StyleIc, TabIcon } from '../components/Icons'
 import { Ph, PhPair } from '../components/Ph'
 import { openClosetItem } from '../components/lightbox'
-import { COLORS, STYLES, TRENDS } from '../data/seed'
+import { STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
 import { wearToday } from '../actions'
 import {
-  EXTRA, NAME, comboKey, findItem, fit, hexOf, iga, eun, euro, isExtra, isPast, isWornToday, layersFor, matchText, present, rowKey,
-  wearList, worn, wornKey, wornNote, type Combo, type ExtrasOn, type RowKey,
+  EXTRA, comboKey, findItem, iga, eun, euro, isPast, isWornToday, layersFor, matchText, present,
+  wearList, wornNote,
 } from '../rules'
 import { sidoEnglish } from '../api/region'
 import { autoLocate, loadGrid, locateNow } from '../locate'
-import { closeAll, closeModal, openModal, openSheet, showIn, toast } from '../ui'
+import { closeAll, closeModal, openModal, showIn, toast } from '../ui'
 import { go } from '../nav'
 import { scrollToTop } from '../scrollMode'
 import { RECOMMEND_STYLES } from '../api/outfits'
@@ -49,6 +53,10 @@ import { useOutfitsBusy, useRecommend, useRecommendBusy, useSelectOutfit } from 
 import { useCalendarBusy, useSaveRecommendation } from '../queries/calendar'
 import { useClosetCount, useIsDeletedItem } from '../queries/items'
 import { useWeather } from '../queries/weather'
+import { useFittingRequesting, useFittingStatus, useRequestFitting } from '../queries/fitting'
+import { canFit } from '../api/fitting'
+import { fittingPhotoModal } from '../sheets'
+import { resultKey, useFittingStore } from '../stores/fitting'
 import { useClockStore } from '../stores/clock'
 import { useHomeCombo, useHomeStore } from '../stores/home'
 import { isSavedLook, useMockStore } from '../stores/mock'
@@ -62,15 +70,6 @@ import type { Gender } from '../gender'
 declare global {
   interface Window { renderAvatar?: (el: HTMLElement, outfit: unknown, options?: { gender?: 'female' | 'male' }) => void }
 }
-
-/** 카드 줄을 위에서부터 놓는 순서: 겉에 입는 옷이 위 (코트 → 재킷 → 덧입기 → 상의 → 하의) */
-const ROW_ORDER: RowKey[] = ['o', 'j', 'm', 't', 'b']
-/** 지금 코디(c)의 줄 이름. 켠 겹옷 줄(on)만, 원피스면 하의 줄은 뺀다 */
-const rowsOf = (c: Combo, on: ExtrasOn): [RowKey, string][] => [
-  ['t', c.t ? c.t.cat : '상의'],
-  ...EXTRA.filter((k) => on[k]).map((k): [RowKey, string] => [k, NAME[k]]),
-  ...(c.dress ? [] : [['b', '하의'] as [RowKey, string]]),
-]
 
 /** 하루에 받을 수 있는 추천 횟수 (명세: 한국 시간 하루 5회). 배지의 'N / 5'에 쓴다 */
 const DAILY_RECS = 5
@@ -183,7 +182,7 @@ const cardRank = (cat: string) => { const i = CARD_ORDER.indexOf(cat); return i 
 export default function Home() {
   const home = useHomeStore()
   const { srvRec, recPicked, recLimitDay, pickedStyle, appliedKey, fresh, view, oi } = home
-  const { L, on, c } = useHomeCombo()
+  const { c } = useHomeCombo()
   const items = useMockStore((s) => s.items), outfits = useMockStore((s) => s.outfits)
   const recentDays = useSettingsStore((s) => s.recentDays)
   const pref = useSessionStore((s) => s.pref), region = useSessionStore((s) => s.region)
@@ -292,14 +291,13 @@ export default function Home() {
   }
 
   // 받은 추천이 있을 때 '이 코디를 고른 이유'를 보여 준다. 아래 값은 그 칸에 쓴다
-  const o = outfits[oi], same = comboKey(c) === appliedKey, rows = rowsOf(c, on)
+  const o = outfits[oi], same = comboKey(c) === appliedKey
   const ps = wearList(c)
   const tr = same ? TRENDS.find((t) => t.k === o?.ref) : TRENDS.find((t) => t.up && ps.some((it) => it.tags.includes(t.k)))
   const rec = ps.filter((it) => isPast(it, recentDays)), hidden = fresh ? items.filter((it) => isPast(it, recentDays)).length : 0
   const layers = EXTRA.filter((k) => c[k]).length, okN = layersFor(weather.now)
   const wx = `지금 ${weather.now}°라 상의 위로 ${okN}겹까지 겹쳐 입기 좋아요${layers > okN ? ` (지금 ${layers}겹)` : ''}`
   const note = [rec.length ? wornNote(rec[0]) : hidden ? `최근 ${recentDays}일 안에 입은 옷 ${hidden}벌은 빼고 보여드려요` : '', wx].filter(Boolean).join(' · ')
-  const next = EXTRA.find((k) => !on[k] && L[k].length)
   // 아바타 보기는 받은 추천을 보고 있을 때만 (빈 카드·처음 안내에서는 사진 보기로 그린다)
   const isAvatar = view === 'avatar' && !!shown
   // 제목 옆에 보여 줄 위치(시/도 영어 이름). 아바타 보기이거나 지역을 모르면(또는 목록에 없는 이름이면) null이라 숨긴다
@@ -334,11 +332,6 @@ export default function Home() {
     <button className={`btn ${isAvatar ? 'solid full' : ''}`} disabled={!shown || recDone || busy} onClick={() => { if (shown) askSelect(shown) }}>{recDone ? '오늘 코디로 정했어요' : '이 코디로 입을래요'}</button>
   )
 
-  // 아바타 보기의 옷 칸: 겉옷이 위로 오게 ROW_ORDER 순서로 다시 놓는다. 줄 이름은 rowsOf가 정한 것(상의·원피스·덧입기·아우터·하의)을 쓴다
-  const label = Object.fromEntries(rows) as Record<RowKey, string>
-  const order = ROW_ORDER.filter((k) => k in label)
-  /** 겹쳐 입기: 아직 안 켠 겹(덧입기·재킷·코트) 중 옷이 있는 첫 줄을 켠다 */
-  const addLayer = () => { if (!next) return; const first = L[next][0]; if (first) home.selectItem(next, first.id) }
   // 추천 이유 칸 아래 줄: 어떤 기준으로 골랐는지 (취향 / 참고한 유행)
   const ref = pref.mode === 'taste'
     ? <>내 취향 <b>{pref.styles.join('·')}</b>에 맞춰 골랐어요</>
@@ -418,25 +411,25 @@ export default function Home() {
           </>
         ) : (
           <>
-            {/* 흰 카드: 왼쪽 아바타 칸 + 오른쪽 옷 사진 줄 (12/1 시안) */}
-            <div className="avcard">
-              <Avatar c={c} />
-              {/* 옷 사진은 룩북 카드와 같은 순서(겉옷이 위, ROW_ORDER). 누르면 그 줄의 옷 고르기 창 */}
-              <div className="avcol">
-                {order.map((k) => (
-                  <button key={k} className="avpc" aria-label={`${label[k]} ${c[k]?.name ?? '없음'}, 눌러서 다른 옷 고르기`} onClick={() => openPicker(k)}>
-                    <Ph item={c[k]} as="span" />
-                    <span className="k">{label[k]}</span>
-                  </button>
-                ))}
-                {/* 겹쳐 입기: 아직 안 켠 겹(덧입기·재킷·코트) 중 옷이 있는 첫 줄을 켠다. 켤 줄이 없으면 칸을 숨긴다 (룩북의 '+ 겹쳐 입기'와 같은 동작) */}
-                {next && (
-                  <button className="avpc avadd" onClick={addLayer}>
-                    <span className="ph"><Plus /><b>겹쳐 입기</b></span>
-                  </button>
-                )}
+            {/* 흰 카드: 왼쪽 아바타 칸(가상 피팅) + 오른쪽 이 추천 코디의 옷 사진 줄 (12/1 시안). isAvatar면 shown이 늘 있다 */}
+            {shown && (
+              <div className="avcard">
+                <FittingStage rec={shown} />
+                {/* 옷 사진은 룩북 카드와 같은 순서(겉옷이 위). 내 옷은 누르면 옷 상세, 기본 옷(목업)은 상세가 없어 누를 수 없다 */}
+                <div className="avcol">
+                  {[...shown.items].sort((a, b) => cardRank(a.category) - cardRank(b.category)).slice(0, 5).map((it) => {
+                    const name = it.name ?? it.sub_category ?? it.category
+                    const inner = <>
+                      <span className="ph">{it.preview_url ? <img src={it.preview_url} alt="" /> : <b>{name}</b>}</span>
+                      <span className="k">{it.category}</span>
+                    </>
+                    return isMyItem(it.id)
+                      ? <button key={it.id} className="avpc" aria-label={`${it.category} ${name} 자세히 보기`} onClick={() => openClosetItem({ id: it.id, name, previewUrl: it.preview_url })}>{inner}</button>
+                      : <div key={it.id} className="avpc">{inner}</div>
+                  })}
+                </div>
               </div>
-            </div>
+            )}
             {/* 아바타 보기에서는 입기 버튼 하나만 */}
             <div className="hdock2">{wearBtn}</div>
             {/* 맨 아래 여백: 성별을 바꾸는 곳 안내 (12/1) */}
@@ -562,73 +555,59 @@ function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: st
   )
 }
 
-/** 아바타: 그리는 일은 public/avatar.js의 window.renderAvatar가 맡음. 코디가 바뀔 때만 갈아입힘 */
-function Avatar({ c }: { c: Combo }) {
-  const ref = useRef<HTMLDivElement>(null)
-  // 성별을 안 골랐으면 [아바타로 보기]에서 먼저 묻지만(askGender), 혹시 비어 있으면 여자로 그린다
-  const gender = loadGender() ?? 'female'
-  const key = `${gender}-${comboKey(c)}`
-  useEffect(() => {
-    const el = ref.current; if (!el) return
-    // 남자 아바타는 아직 그림이 없어 사람 모양 아이콘과 '준비 중'만 보여 준다. 그림을 받으면 이 분기를 지우고 아래 renderAvatar에 gender를 넘긴다
-    if (gender === 'male') {
-      el.innerHTML = '<div class="avph"><svg viewBox="0 0 48 64" aria-hidden="true"><circle cx="24" cy="10" r="7"/><path d="M10 22h28l-6 16v22M16 60V38l-6-16"/></svg><p>남자 아바타는 준비 중이에요</p></div>'
-      return
-    }
-    const f = (it: Item | null) => it ? { id: it.id, name: it.name, category: it.cat, color: it.color, colorHex: hexOf(it), image: it.img || null } : null
-    const data = { top: f(c.t), layer: f(c.m), jacket: f(c.j), coat: f(c.o), bottom: f(c.b), isDress: c.dress }
-    if (typeof window.renderAvatar === 'function') {
-      // 오류 메시지는 HTML로 넣지 않고 글자(textContent)로만 넣는다. 메시지에 데이터가 섞여 있어도 태그로 해석되지 않게 (코드 리뷰 20번)
-      try { window.renderAvatar(el, data, { gender }) } catch (e) {
-        const p = document.createElement('p'); p.className = 'avph'; p.textContent = `avatar.js 오류: ${e instanceof Error ? e.message : String(e)}`; el.replaceChildren(p)
-      }
-    } else {
-      // avatar.js의 renderAvatar가 아직 없으면(불러오기 실패 등) 사람 모양 아이콘과 '아바타 자리'만 보여 준다 (12/1 시안)
-      el.innerHTML = '<div class="avph"><svg viewBox="0 0 48 64" aria-hidden="true"><circle cx="24" cy="10" r="7"/><path d="M10 22h28l-6 16v22M16 60V38l-6-16"/></svg><p>아바타 자리</p></div>'
-    }
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="astage" ref={ref} />
-}
+/** 아바타 칸 비었을 때의 사람 모양 (피팅 전·만드는 중) */
+const Figure = () => <svg className="fitfig" viewBox="0 0 48 64" aria-hidden="true"><circle cx="24" cy="10" r="7" /><path d="M10 22h28l-6 16v22M16 60V38l-6-16" /></svg>
 
-/* 옷장 판에서 바로 고르기 */
-function openPicker(k: RowKey) {
-  openSheet(() => <Picker k={k} />)
-}
-/** 줄 k의 옷 고르기 창. 색 거르기는 창을 열 때마다 '모든 색'으로 시작하고(useState), 정렬은 홈 저장소에 남아 다음에 열어도 유지된다 */
-function Picker({ k }: { k: RowKey }) {
-  const { L, c, recentDays } = useHomeCombo()
-  const items = useMockStore((s) => s.items)
-  const { fresh, pkSort, setPickerSort, selectItem, enableExtra } = useHomeStore()
-  const [pkColor, setPkColor] = useState<string | null>(null)
-  const label = k === 't' ? '상의·원피스' : NAME[k]
-  const colors = [...new Set(L[k].map((i) => i.color))]
-  let list = L[k].filter((i) => !pkColor || i.color === pkColor).map((it) => ({ it, f: fit(it, k, c, recentDays) }))
-  list = pkSort === 'fit' ? list.sort((a, b) => b.f.sc - a.f.sc) : list.sort((a, b) => wornKey(b.it) - wornKey(a.it))
+/**
+ * 아바타 보기의 왼쪽 칸: 이 추천 코디를 마네킹에 입힌 사진 (가상 피팅, BE #179).
+ * 입력: rec = 보고 있는 추천 코디. 마네킹 성별은 사용자 성별(gender.ts, 아바타 보기에 들어올 때 askGender로 정함)
+ * 보여 주는 것 (위에서부터 먼저 맞는 것)
+ *  1) 이 추천·성별로 완성된 사진이 있으면 사진. 누르면 크게 보기 창. 사진을 못 불러오면(서버에서 지워짐 등) 4)로 돌아가 다시 입힐 수 있게
+ *     (같은 코디를 다시 맡기면 서버가 저장한 사진을 바로 주고 횟수를 쓰지 않는다)
+ *  2) 이 추천을 만드는 중이면 '옷 사진 정리 중'(waitingFor TIDY) 또는 '입히는 중' + 다른 화면에 가도 된다는 안내.
+ *     상태는 FittingWatcher와 같은 쿼리를 읽어서 요청이 늘지 않는다
+ *  3) 입힐 수 없는 코디(하의·원피스 없음), 다른 코디를 만드는 중, 오늘 5번을 다 씀이면 이유만
+ *  4) [아바타에 입혀 보기]
+ */
+function FittingStage({ rec }: { rec: Recommendation }) {
+  const avatar = loadGender() ?? 'female'
+  const result = useFittingStore((s) => s.done[resultKey(rec.requestId, avatar)])
+  const job = useFittingStore((s) => s.job)
+  const limited = useFittingStore((s) => s.limitDay) === useClockStore((s) => s.today)
+  const request = useRequestFitting(), requesting = useFittingRequesting()
+  const mine = !!job && job.requestId === rec.requestId && job.avatar === avatar
+  const { data } = useFittingStatus(mine ? job.jobId : null, job?.startedAt ?? 0)
+  // 완성 사진을 불러오지 못한 주소. 그 주소면 사진 대신 다시 입히기 버튼을 보여 준다 (주소가 바뀌면 저절로 풀린다)
+  const [broken, setBroken] = useState<string | null>(null)
+
+  if (result && broken !== result.imageSrc) {
+    return (
+      <button className="astage fitimg" aria-label="아바타 피팅 사진 크게 보기" onClick={() => fittingPhotoModal(result.imageSrc)}>
+        <img src={result.imageSrc} alt="이 코디를 입힌 아바타" onError={() => setBroken(result.imageSrc)} />
+      </button>
+    )
+  }
+  if (mine) {
+    return (
+      <div className="astage fitwait" aria-busy="true">
+        <Figure />
+        <p><SpinIc />{data?.waitingFor === 'TIDY' ? '옷 사진을 정리하는 중이에요' : '아바타에 입히는 중이에요'}</p>
+        <small>15~30초쯤 걸려요.<br />다른 화면에 가도 완성되면 알려 드려요</small>
+      </div>
+    )
+  }
+  const why = !canFit(rec) ? '하의나 원피스가 있는 코디만 입혀 볼 수 있어요'
+    : job ? '다른 코디를 입히는 중이에요. 끝나면 입혀 볼 수 있어요'
+    : limited ? '오늘 아바타 피팅 5번을 모두 썼어요' : null
   return (
-    <>
-      <div className="pkhead"><h3>{label} 고르기</h3><button className="link" onClick={closeAll}>닫기</button></div>
-      <p>{L[k].length}벌 중에서 골라요{fresh && items.some((i) => rowKey(i) === k && isPast(i, recentDays)) ? ` · 최근 ${recentDays}일 안에 입은 옷은 빠져 있어요` : ''}</p>
-      <div className="scroller pkc">
-        <button className={`pill ${pkColor ? '' : 'on'}`} onClick={() => setPkColor(null)}>모든 색</button>
-        {colors.map((cl) => <button key={cl} className={`pill ${pkColor === cl ? 'on' : ''}`} onClick={() => setPkColor(cl)}><i style={{ background: COLORS[cl] || '#ccc' }} />{cl}</button>)}
-      </div>
-      <div className="sorts">
-        <button className={pkSort === 'fit' ? 'on' : ''} onClick={() => setPickerSort('fit')}>잘 어울리는 순</button><span />
-        <button className={pkSort === 'old' ? 'on' : ''} onClick={() => setPickerSort('old')}>오래 안 입은 순</button>
-      </div>
-      {isExtra(k) && <button className="btn full" style={{ margin: '10px 0 0' }} onClick={() => { closeAll(); enableExtra(k, false) }}>{label} 빼기</button>}
-      <div className="grid3 pkg">
-        {list.length ? list.map(({ it, f }) => (
-          <button key={it.id} className={`pki ${c[k]?.id === it.id ? 'on' : ''}`} onClick={() => {
-            selectItem(k, it.id)
-            closeAll()
-          }}>
-            <Ph item={it} as="span" />
-            <span className="n">{it.name}</span><span className={`w ${f.sc >= 2 ? 'pink' : ''}`}>{f.why || worn(it)}</span>
-          </button>
-        )) : <p className="note">이 색의 옷이 없어요</p>}
-      </div>
-    </>
+    <div className="astage fitwait">
+      <Figure />
+      {broken && <p>사진을 불러오지 못했어요</p>}
+      {why ? <small>{why}</small> : <>
+        <button className="btn solid" disabled={requesting} onClick={() => request.mutate({ rec, avatar })}>{requesting ? '맡기는 중' : '아바타에 입혀 보기'}</button>
+        <small>AI가 이 코디를 마네킹에 입혀 줘요<br />하루 5번 · 15~30초</small>
+      </>}
+    </div>
   )
 }
 

@@ -76,6 +76,7 @@
 | 오늘 코디 올리기 (OOTD) | `CommunityOotd.tsx`, `createPost` | 착용 사진 한 장(필수)과 한 줄로 친구들에게 올리는 글. 입은 옷은 넣지 않음(서버 `ootd_posts`: 사진·본문) |
 | 코디 부탁 | `Ask`, `asks`, `createAsk` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글. 후보는 친구에게 보여 줄 옷(`shared`)에서만 고름. `mine`이면 내 부탁 |
 | 조합 제안 | `Proposal`, `proposeAsk`, `chooseProposal` | 친구가 후보 중 종류마다 하나씩 고른 옷. 덧입기·아우터는 안 골라도 됨(`OPTIONAL_CATS`). 내 부탁에서 [이걸로 입기]로 정함(`chosen`) |
+| 아바타 피팅 (가상 피팅) | `FittingStage`(`Home.tsx`), `useRequestFitting`, `useFittingStore`, `FittingWatcher` | 추천 코디를 서버가 마네킹에 입힌 사진(BE #179, `/api/outfits/fitting`). 1장 15~30초라 작업(`jobId`)을 맡기고, 앱 맨 바깥의 `FittingWatcher`가 끝났는지 확인해 어느 화면에서든 '[보기]' 알림을 띄운다. 맡긴 작업·완성 사진은 이 기기(`clueless.fitting`)에도 남아 앱을 다시 열어도 이어서 확인한다. 하루 5장 |
 | 첫 설정 | `Onboard`, `ob` (`useSessionStore`) | 추천 방식(유행·취향), 스타일, 내 지역, 닉네임 고르기 |
 | 내 지역 | `region`, `grid` (`useSessionStore`), `fetchRegion`, `regionLabel`, `toGrid` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음. 날씨·코디 추천 요청에는 같은 위치를 바꾼 기상청 격자(`Grid`, nx·ny)를 쓰고, 격자는 세션 저장소와 이 기기(localStorage `clueless.grid`, `locate.tsx`의 `loadGrid`)에 둠. 정하는 흐름은 `locate.tsx` |
 | 오늘 날씨 | `useWeather`, `fetchWeather` | 내 지역의 날씨(지금·최저·최고 기온, 하늘). 위쪽 날씨 칸과 겹쳐 입기 문구가 읽음. `GET /api/weather?nx&ny`(기상청 단기예보)로 받아 TanStack Query 캐시에 둠(`queries/weather.ts`), `VITE_MOCK_WEATHER=true`면 가짜 (`api/weather.ts`) |
@@ -99,7 +100,7 @@
 | | `worn`, `wornNote`, `dayLabel`, `daysSince` | "어제 입음" 같은 날짜 문구, 오늘까지 며칠 지났는지 |
 | | `eun`, `iga`, `eulreul`, `wagwa`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 과/와, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
 | | `matchText`, `fit`, `isPast` | 코디가 어울리는지 판단, 최근 입은 옷인지 |
-| `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창. 창 내용은 컴포넌트로 그려져서 안에서 훅을 쓸 수 있다 |
+| `src/ui.tsx` | `toast`, `openSheet`, `openModal`, `closeModal`, `closeAll` | 알림, 아래 창, 가운데 창. 창 내용은 컴포넌트로 그려져서 안에서 훅을 쓸 수 있다. `toast(글, { label, run })`처럼 버튼 하나를 넣은 알림도 띄울 수 있다(5초) |
 | | `askPermission` | 사진·카메라·위치 접근 권한 묻기 |
 | | `showIn` | 화면 안에서만 스크롤해 요소를 가운데로 |
 | `src/locate.tsx` | `autoLocate`, `locateNow`, `applyRegion` | 위치 권한을 묻고 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기'·홈 'in Seoul'을 누를 때, 첫 설정) |
@@ -110,7 +111,7 @@
 | | `PostCard` | 커뮤니티 글 카드 (2열 격자의 한 칸). 커뮤니티 '오늘의 친구들'과 친구 프로필이 같이 씀 |
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
 | | `Icons.tsx` | 선 아이콘 (`Arrow`, `Heart`, `Back`, `Plus` 등) |
-| `src/sheets.tsx` | `writeSheet` | 내 글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
+| `src/sheets.tsx` | `writeSheet`, `fittingPhotoModal` | 내 글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
 | `src/data/seed.ts` | `COLORS`, `MATERIALS`, `CATS`, `SUBS`, `TRENDS`, `STYLES` | 색·재질·종류·스타일 목록 |
 | `src/data/dates.ts` | `todayDateKey`, `toDateKey`, `dateKeyDaysAgo`, `daysBetweenDateKeys`, `formatDateKey` | `YYYY-MM-DD` 날짜 키 만들기, 두 날짜의 차이, '11월 20일' 같은 문구 |
 
@@ -131,7 +132,7 @@
 - `HashRouter`(`src/main.tsx`)와 `base: './'`(`vite.config.ts`)는 Capacitor 앱과 배포에서 화면 이동·파일 경로를 맞추려고 쓴 것이라 바꾸지 않습니다.
 - 이미지는 `/`로 시작하는 절대 경로 대신 `import`(또는 `seed.ts`의 `photo`, `cpic`)로 불러옵니다.
 - 카메라는 https(또는 localhost)에서만 동작합니다. 폰에서 확인할 때는 `npm run dev:phone`을 씁니다.
-- API 연동 방식은 백엔드 팀과 정하는 중입니다. 지금은 로그인(`src/api/auth.ts`)과 옷 사진 분석 요청(`src/api/items.ts`), 날씨(`src/api/weather.ts`), 코디 추천·선택(`src/api/outfits.ts`), 캘린더·저장한 코디(`src/api/calendar.ts`, 둘 다 12/1 BE 명세 기준. 홈 추천 버튼과 캘린더 화면이 부름), 친구(`src/api/friends.ts`, 12/3 BE 친구 API 명세 #177. 친구 화면·친구 프로필·커뮤니티·MY가 부름), 그리고 BE가 아닌 카카오 지도로 내 지역을 불러오는 `src/api/region.ts`만 있습니다. 그 밖의 `fetch` 코드나 API 주소는 BE 명세를 받고 사용자가 연동을 요청한 API만 추가합니다. `fetch`는 화면에서 직접 부르지 않고 `src/api/`의 함수로만 부릅니다. (`docs/API_CONVENTION.md`)
+- API 연동 방식은 백엔드 팀과 정하는 중입니다. 지금은 로그인(`src/api/auth.ts`)과 옷 사진 분석 요청(`src/api/items.ts`), 날씨(`src/api/weather.ts`), 코디 추천·선택(`src/api/outfits.ts`), 캘린더·저장한 코디(`src/api/calendar.ts`, 둘 다 12/1 BE 명세 기준. 홈 추천 버튼과 캘린더 화면이 부름), 친구(`src/api/friends.ts`, 12/3 BE 친구 API 명세 #177. 친구 화면·친구 프로필·커뮤니티·MY가 부름), 가상 피팅(`src/api/fitting.ts`, BE PR #179 명세. 홈 아바타 보기가 부름), 그리고 BE가 아닌 카카오 지도로 내 지역을 불러오는 `src/api/region.ts`만 있습니다. 그 밖의 `fetch` 코드나 API 주소는 BE 명세를 받고 사용자가 연동을 요청한 API만 추가합니다. `fetch`는 화면에서 직접 부르지 않고 `src/api/`의 함수로만 부릅니다. (`docs/API_CONVENTION.md`)
 
 ## 확인 방법
 
