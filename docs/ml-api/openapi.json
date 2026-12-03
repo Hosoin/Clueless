@@ -739,6 +739,21 @@
             ],
             "title": "Slot"
           },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "이너",
+                  "겉"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
           "category": {
             "type": "string",
             "enum": [

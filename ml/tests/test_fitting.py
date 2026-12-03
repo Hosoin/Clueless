@@ -139,6 +139,62 @@ dress = F.Garment("d", "원피스", tee.image, subcategory="원피스", slot="to
 assert [g.id for g in sorted([coat, shirt, pants, jk, inner], key=F.layer_order)] == ["p", "i", "s", "j2", "o"]
 assert [g.id for g in sorted([dress, pants], key=F.layer_order)] == ["p", "d"]
 assert [g.id for g in sorted([jacket, tee, pants], key=F.layer_order)] == ["p", "t", "j"]  # 칸이 없으면 종류로
+
+# 상의 칸 나누기: 프론트는 종류로 칸을 정해 상의 2벌이 둘 다 top → 추천 roles(이너·겉)로, 없으면 추측
+def It(cat, sub=None, slot=None, sleeve=None, role=None):
+    return type("It", (), {"category": cat, "subcategory": sub, "slot": slot, "sleeve": sleeve, "role": role})()
+
+
+def order(items):  # assign_slots로 정한 안 → 밖 순서 (요청 위치)
+    slots = F.assign_slots(items)
+    return [i for i, _ in sorted(enumerate(items), key=lambda x: F.layer_order(type("G", (), {"category": x[1].category, "slot": slots[x[0]]})()))]
+
+
+S = F.assign_slots
+# role이 있으면 role로 (추천 템플릿 그대로)
+assert S([It("상의", "셔츠", "top", role="이너"), It("상의", "니트", "top", role="겉"), It("하의")]) == ["top", "over", None]  # 레이어드 A
+assert S([It("상의", "티셔츠", "top", "긴팔", "이너"), It("상의", "티셔츠", "top", "반팔", "겉"), It("하의")]) == ["top", "over", None]  # B
+assert S([It("상의", "니트", "top"), It("상의", "셔츠", "top", role="겉"), It("하의")]) == ["top", "jacket", None]  # 니트 위 걸친 셔츠
+assert S([It("원피스", "원피스", "top"), It("상의", "셔츠", "top", role="겉")]) == [None, "jacket"]  # 원피스 위 걸친 셔츠
+assert S([It("상의", "티셔츠", "top", role="이너"), It("원피스", "원피스", "top", role="겉")]) == ["inner", None]  # 원피스 안 티셔츠
+assert order([It("상의", "티셔츠", "top", role="이너"), It("원피스", "원피스", "top", role="겉"), It("아우터", "재킷", "jacket")]) == [0, 1, 2]
+assert order([It("상의", "셔츠", "top", role="이너"), It("상의", "맨투맨", "top", role="겉"), It("하의"), It("덧입기", "카디건", "mid")]) == [2, 0, 1, 3]
+assert S([It("상의", "티셔츠", "top"), It("상의", "셔츠", "top", role="겉"), It("아우터", "재킷", "jacket")]) == ["top", "over", "jacket"]  # 재킷이 있으면 셔츠는 안
+# role이 없으면 추측 (칸이 없거나 같을 때만)
+assert S([It("상의", "셔츠", "top"), It("상의", "니트", "top"), It("하의", "슬랙스", "bottom")]) == ["top", "over", None]  # 셔츠 위 니트
+assert S([It("상의", "후드"), It("상의", "티셔츠")]) == ["over", "top"]
+assert S([It("상의", "티셔츠", "top"), It("상의", "셔츠", "top"), It("하의")]) == ["top", "jacket", None]  # 걸친 셔츠
+assert S([It("상의", "티셔츠", sleeve="긴팔"), It("상의", "티셔츠", sleeve="반팔")]) == ["top", "over"]  # 긴팔 위에 반팔
+assert S([It("상의", "티셔츠", sleeve="민소매"), It("상의", "티셔츠", sleeve="긴팔")]) == ["over", "top"]  # 긴팔 위에 나시
+assert S([It("상의", "티셔츠", sleeve="민소매"), It("상의", "블라우스", sleeve="긴팔")]) == ["top", "jacket"]  # 티셔츠 + 블라우스는 걸친 블라우스로 (나시 겉은 role로)
+assert S([It("상의", "셔츠"), It("상의", "셔츠")]) == ["top", "over"]  # 모르면 앞 옷이 이너
+assert S([It("상의", "니트", "mid"), It("상의", "셔츠", "top")]) == ["mid", "top"]  # 서로 다른 칸이면 그대로
+assert S([It("상의", "티셔츠"), It("상의", "셔츠"), It("아우터", "재킷")]) == ["top", "over", None]  # 재킷 자리가 차면 셔츠는 안
+assert order([It("상의", "셔츠", "top"), It("상의", "맨투맨", "top"), It("하의"), It("덧입기", "카디건", "mid")]) == [2, 0, 1, 3]  # 카디건이 맨 밖
+for bad_items in ([It("상의")] * 3,  # 상의 3벌
+                  [It("덧입기", "조끼", "mid"), It("덧입기", "카디건", "mid")],  # 상의가 아닌 옷끼리 같은 칸
+                  [It("상의", "니트", "mid"), It("덧입기", "카디건", "mid")]):
+    try:
+        S(bad_items)
+        raise AssertionError(bad_items)
+    except ValueError:
+        pass
+
+# 걸친 셔츠는 아우터처럼 앞을 열고(배치 그림·프롬프트), 니트 아래 이너 셔츠는 사진대로 잠근다 (f4)
+open_shirt = F.Garment("os", "상의", tee.image, subcategory="셔츠", slot="jacket")
+in_tee = F.Garment("it", "상의", tee.image, subcategory="티셔츠", slot="top")
+outers, inside = F.open_outer([open_shirt, in_tee, pants])
+assert [g.id for g in outers] == ["os"] and inside.id == "it"
+pr = F.build_prompt([open_shirt, in_tee, pants])
+assert "worn open over the inner layer like a light jacket" in pr and "is worn open, as in image 2" in pr and F.PROMPT_VERSION == "f4"
+in_shirt = F.Garment("is", "상의", tee.image, subcategory="셔츠", slot="top")
+knit = F.Garment("k", "상의", tee.image, subcategory="니트", slot="over")
+assert F.open_outer([in_shirt, knit, pants]) is None and "is worn open" not in F.build_prompt([in_shirt, knit, pants])
+assert F.open_outer([open_shirt, pants]) is None  # 안에 입은 상의가 없으면 열지 않음
+# role이 바뀌면 키도 다르다 (원피스 + 이너 / 원피스 + 걸친 셔츠). role이 없으면 예전 모양 그대로
+k1 = F.cache_key([("1", "a.webp", None, "이너"), ("2", "b.webp", None, "겉")])
+assert k1 != F.cache_key([("1", "a.webp", None, "겉"), ("2", "b.webp", None)]) and k1 != F.cache_key([("1", "a.webp", None), ("2", "b.webp", None)])
+assert F.cache_key([("1", "a.webp", None, None)]) == F.cache_key([("1", "a.webp", None)])
 lay2 = np.asarray(F.layout([coat, jk, pants, tee], man))  # 코트·재킷을 함께 열어 가운데로 티가 보이고, 양옆 맨 바깥은 코트
 outers, inside = F.open_outer([coat, jk, pants, tee])
 assert [g.id for g in outers] == ["j2", "o"] and inside.id == "t"

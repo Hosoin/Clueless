@@ -43,7 +43,7 @@ from ml.settings import WEIGHTS_DIR, load_env
 load_env("AOAI_")
 load_env("FITTING_")
 
-PROMPT_VERSION = "f3"  # f3: 아우터 아래 다른 상의가 있으면 아우터를 열어 입힌다 (안의 옷이 보이게)
+PROMPT_VERSION = "f4"  # f3: 아우터 아래 다른 상의가 있으면 아우터를 열어 입힌다 (안의 옷이 보이게). f4: 걸친 셔츠·블라우스도 열어 입힌다
 SIZE = "1024x1536"  # 세로 전신
 QUALITY = os.environ.get("FITTING_QUALITY", "low")  # low ≈ medium보다 빠름 (시험으로 정함)
 DEPLOYMENT = os.environ.get("FITTING_DEPLOYMENT", "")  # 비우면 AOAI_DEPLOYMENT (옷 정리 배포, 지금 flare).
@@ -55,15 +55,79 @@ WAIST_EASE = 1.2  # 하의 허리 = 마네킹 허리 폭 × 이 값 (가로)
 MAX_COLOR_DIFF = 7.0  # 색 검사 기준 (밝기 차이는 반만 셈. 입으면 그늘이 져서). 12/1 시험: 맞게 나온 옷 1~4, 회색 → 올리브로 바뀐 재킷 8.8
 
 ORDER = {"하의": 0, "원피스": 0, "상의": 1, "덧입기": 2, "아우터": 3}  # 안 → 밖
-SLOT_ORDER = {"bottom": 0, "top": 1, "mid": 2, "jacket": 3, "outer": 4}  # 추천 응답의 칸 (안 → 밖)
+# 칸 (안 → 밖). API로 받는 칸은 bottom·top·mid·jacket·outer (프론트 줄). inner·over는 assign_slots가 정하는 안쪽 칸:
+# inner = 원피스 안에 받쳐 입은 상의, over = 상의 레이어드의 겉 상의 (덧입기·아우터보다 안)
+SLOT_ORDER = {"bottom": 0, "inner": 0.25, "top": 1, "over": 1.5, "mid": 2, "jacket": 3, "outer": 4}
 
 
 def layer_order(g: "Garment") -> float:
-    """안쪽일수록 작다. 칸을 알면 칸으로 (원피스는 맨 안), 모르면 종류로."""
+    """안쪽일수록 작다. 칸을 알면 칸으로 (원피스는 하의 위), 모르면 종류로."""
     if g.category in ("하의", "원피스"):
         return 0 if g.category == "하의" else 0.5  # 원피스 아래 레깅스 등
     return SLOT_ORDER[g.slot] if g.slot in SLOT_ORDER else ORDER.get(g.category, 1)
+
+
+OVER_TOPS = {"니트", "맨투맨", "후드"}  # 레이어드 A: 셔츠·블라우스·티셔츠 위에 덮는 상의 (추천 outfits.COVER_OVER + 후드)
+OPEN_TOPS = {"셔츠", "블라우스"}  # 걸쳐 입으면(jacket 칸) 아우터처럼 앞을 열어 입힌다
+SLEEVE_LEN = {"민소매": 0, "반팔": 1, "7부": 2, "긴팔": 3}
+DEFAULT_SLOT = {"덧입기": "mid", "아우터": "jacket"}  # 칸 없이 온 옷이 겹치는 자리 (layer_order의 종류 순서와 같음)
+
+
+def _guess_inner(a, b) -> tuple[object, str]:
+    """role이 없을 때 상의 2벌 중 (이너, 겉 칸) 추측. 추천 규칙(outfits.top_layer·걸쳐입기)을 따르되,
+    같은 옷 짝이 두 가지로 입힐 수 있으면 흔한 쪽: 셔츠 + 니트 → 니트가 겉(걸친 셔츠가 아님), 긴팔 셔츠 + 반팔 티 → 걸친 셔츠."""
+    subs = {a.subcategory, b.subcategory}
+    if (a.subcategory in OVER_TOPS) != (b.subcategory in OVER_TOPS):  # 레이어드 A
+        return (b if a.subcategory in OVER_TOPS else a), "over"
+    if "티셔츠" in subs and subs & OPEN_TOPS:  # 티셔츠 위 걸친 셔츠
+        return (a if a.subcategory == "티셔츠" else b), "jacket"
+    la, lb = SLEEVE_LEN.get(a.sleeve), SLEEVE_LEN.get(b.sleeve)
+    if la is not None and lb is not None and la != lb:  # 레이어드 B: 소매가 짧은 쪽이 겉 (긴팔 위에 반팔·나시)
+        return (a if la > lb else b), "over"
+    return a, "over"  # 모르면 앞 옷이 이너
+
+
+def assign_slots(items: list) -> list[str | None]:
+    """요청 옷(category·subcategory·sleeve·slot·role) → 겹치는 순서에 쓸 칸 (요청 순서대로, SLOT_ORDER의 키).
+    프론트는 종류로 칸을 정해서 상의 2벌이 둘 다 top이 된다. 그래서 상의는 추천 응답의 roles(이너·겉)로 정한다:
+    - 겉 상의 + 이너가 있음 (상의 레이어드) → 이너 top, 겉 over (덧입기·아우터보다 안)
+    - 겉 상의 + 이너가 없음 (걸친 상의, 원피스 + 걸친 상의) → jacket (셔츠·블라우스면 앞을 열어 입힘). jacket이 차 있으면 over
+    - 이너 상의 + 원피스 (원피스 + 이너) → inner (원피스 안)
+    role이 없으면 상의 2벌의 칸이 없거나 같을 때만 _guess_inner로 추측한다 (서로 다른 칸이면 그대로).
+    하의·원피스는 종류로 순서를 정하니 칸을 쓰지 않는다. 나눌 수 없으면 ValueError (API 400)."""
+    slots = [None if it.category in ("하의", "원피스") else it.slot for it in items]
+    roles = [getattr(it, "role", None) for it in items]
+    tops = [i for i, it in enumerate(items) if it.category == "상의"]
+    if len(tops) > 2:
+        raise ValueError("상의는 2벌까지입니다 (이너 + 겉)")
+    taken = {s or DEFAULT_SLOT.get(it.category) for it, s in zip(items, slots) if it.category not in ("상의", "하의", "원피스")}
+    dress = any(it.category == "원피스" for it in items)
+    if any(roles[i] for i in tops):
+        has_inner = "이너" in roles
+        for i in tops:
+            other = [roles[j] for j in tops if j != i]
+            role = roles[i] or ("겉" if other == ["이너"] else "이너" if other == ["겉"] else None)
+            if role == "이너":
+                slots[i] = "inner" if dress and not any(roles[j] == "겉" for j in tops) else "top"
+            elif role == "겉":
+                slots[i] = "over" if has_inner or "jacket" in taken else "jacket"
+            else:
+                slots[i] = slots[i] or "top"
+    elif len(tops) == 2 and (None in (slots[tops[0]], slots[tops[1]]) or slots[tops[0]] == slots[tops[1]]):
+        a, b = (items[i] for i in tops)
+        inner, want = _guess_inner(a, b)
+        if want in taken:
+            want = "over"
+        for i in tops:
+            slots[i] = "top" if items[i] is inner else want
+    given = [s for s in slots if s]
+    if len(set(given)) != len(given):
+        raise ValueError("같은 칸이 두 번 들어 있습니다")
+    return slots
+
+
 ROLE = {"하의": "bottoms", "원피스": "dress", "상의": "top", "덧입기": "layering piece over the top", "아우터": "outerwear, outermost layer"}
+OPEN_TOP_ROLE = "outerwear: worn open over the inner layer like a light jacket"  # 걸친 셔츠·블라우스 (f4)
 FULL_LENGTH = {"데님", "슬랙스", "와이드 팬츠", "카고 팬츠", "트레이닝 팬츠", "레깅스"}
 LONG_SLEEVES = {"긴팔", "7부"}
 # 사용자가 고른 핏 (앱 이름은 백엔드·프론트와 정할 것) → 프롬프트 말, 배치 그림 폭 배율
@@ -97,7 +161,7 @@ class Garment:
     sleeve: str | None = None
     print_name: str | None = None
     fit: str | None = None  # FIT_EN의 키. 모르면 사진 그대로
-    slot: str | None = None  # 코디 칸 (SLOT_ORDER의 키). 있으면 겹치는 순서를 칸으로 정한다 (상의 2벌·아우터 2벌일 때 필요)
+    slot: str | None = None  # 코디 칸 (SLOT_ORDER의 키, API에서는 assign_slots가 정함). 있으면 겹치는 순서를 칸으로 정한다
     lab: np.ndarray = field(init=False)  # 대표색 (불투명 픽셀 중앙값)
     hex: str = field(init=False)
     solid: bool = field(init=False)  # 한 색이 대부분이면 색 검사
@@ -228,7 +292,7 @@ def mannequin_h(A: Anchors) -> float:
 
 def layout(garments: list[Garment], mannequin: Image.Image) -> Image.Image:
     """마네킹 위에 안 → 밖 순서로 옷을 겹친 배치 그림 (생성의 밑그림, 생성 실패 때 대신 보여 줄 수도 있음).
-    아우터 아래 다른 상의가 있으면 아우터 가운데를 열어 그린다 (open_outer)."""
+    겉옷(아우터·걸친 셔츠) 아래 다른 상의가 있으면 겉옷 가운데를 열어 그린다 (open_outer)."""
     base = mannequin.convert("RGBA")
     A = measure(mannequin)
     under_w = 0
@@ -236,7 +300,7 @@ def layout(garments: list[Garment], mannequin: Image.Image) -> Image.Image:
     open_ids = {id(o) for o in opened[0]} if opened else set()
     for g in sorted(garments, key=layer_order):
         img, (x, y) = _place(g.image, g.category, g.subcategory, A, under_w, FIT_EASE.get(g.fit or "", 1.0))
-        if id(g) in open_ids:  # 아우터는 열어서 (프롬프트 f3와 같게)
+        if id(g) in open_ids:  # 겉옷은 열어서 (프롬프트 OPEN_RULE과 같게)
             img = _open_front(img, A.cx - x, A.torso_w)
         shadow = Image.new("RGBA", img.size, (40, 30, 20, 0))
         shadow.putalpha(img.getchannel("A").point(lambda v: v * 0.25).filter(ImageFilter.GaussianBlur(6)))
@@ -273,12 +337,17 @@ OPEN_RULE = ("The outerwear ({outer}) is worn open, as in image 2: fully unzippe
              "Keep the outerwear's own zipper, buttons, collar and pockets exactly as in its product photo.\n")
 
 
+def opens(g: Garment) -> bool:
+    """앞을 열어 입히는 겉옷: 아우터, 또는 걸쳐 입은 셔츠·블라우스 (jacket 칸. 니트 아래 이너 셔츠는 top이라 사진대로 잠김)."""
+    return g.category == "아우터" or (g.category == "상의" and g.subcategory in OPEN_TOPS and g.slot == "jacket")
+
+
 def open_outer(garments: list[Garment]) -> tuple[list[Garment], Garment] | None:
-    """맨 바깥(들)이 아우터이고 그 아래 다른 상의(상의·덧입기·원피스)가 있으면 ([아우터들], 바로 안의 옷).
-    아우터를 열어 입혀 안의 옷이 보이게 한다 (코트 안 재킷도 같이 연다). 아우터만 입으면 None (열면 맨몸이 보이므로 사진대로)."""
+    """맨 바깥(들)이 여는 겉옷(opens)이고 그 아래 다른 상의(상의·덧입기·원피스)가 있으면 ([겉옷들], 바로 안의 옷).
+    겉옷을 열어 입혀 안의 옷이 보이게 한다 (코트 안 재킷도 같이 연다). 겉옷만 입으면 None (열면 맨몸이 보이므로 사진대로)."""
     uppers = sorted([g for g in garments if g.category in ("상의", "덧입기", "아우터", "원피스")], key=layer_order)
     outers = []
-    while uppers and uppers[-1].category == "아우터":
+    while uppers and opens(uppers[-1]):
         outers.insert(0, uppers.pop())
     return (outers, uppers[-1]) if outers and uppers else None
 
@@ -301,18 +370,21 @@ def build_prompt(garments: list[Garment]) -> str:
         name = tidy.describe(g.category, g.subcategory, g.color, g.sleeve, g.print_name)
         names.append(name)
         fit = f", {FIT_EN[g.fit]}" if g.fit in FIT_EN else ""
-        lines.append(f"- Image {i + 3}: {name} ({ROLE.get(g.category, 'garment')}{fit}), main color {g.hex}")
+        role = OPEN_TOP_ROLE if g.category == "상의" and opens(g) else ROLE.get(g.category, "garment")
+        lines.append(f"- Image {i + 3}: {name} ({role}{fit}), main color {g.hex}")
     opened = open_outer(gs)
     rule = OPEN_RULE.format(outer=" and ".join(names[gs.index(o)] for o in reversed(opened[0])), inner=names[gs.index(opened[1])]) if opened else ""
     return PROMPT_F2.format(last=len(gs) + 2, garments="\n".join(lines), order=", then ".join(names),
                             closures=CLOSURES_OPEN if opened else CLOSURES, open_rule=rule)
 
 
-def cache_key(items: list[tuple[str, str, str | None]], avatar: str = "female", quality: str = QUALITY) -> str:
-    """같은 조합 키: [(옷 id, 사진 버전, 핏)] + 마네킹 → 32자. 순서와 상관없이 같고, 옷·사진·핏·마네킹·프롬프트 버전·품질이 바뀌면 다르다.
+def cache_key(items: list[tuple], avatar: str = "female", quality: str = QUALITY) -> str:
+    """같은 조합 키: [(옷 id, 사진 버전, 핏[, role])] + 마네킹 → 32자. 순서와 상관없이 같고, 옷·사진·핏·role·마네킹·프롬프트 버전·품질이 바뀌면 다르다.
     백엔드도 같은 값을 계산할 수 있게 단순한 문자열의 SHA-256 앞 32자:
-      "f3|low|female|" + ",".join(정렬된 "옷id:사진버전:핏")   (핏이 없으면 빈 칸, 예: "12:/closet-images/items/4/12.webp:")"""
-    sig = f"{PROMPT_VERSION}|{quality}|{avatar}|" + ",".join(sorted(f"{i}:{k}:{f or ''}" for i, k, f in items))
+      "f4|low|female|" + ",".join(정렬된 "옷id:사진버전:핏" + (role이 있으면 ":이너"·":겉"))
+      (핏이 없으면 빈 칸, 예: "12:/closet-images/items/4/12.webp:", "13:/closet-images/items/4/13.webp::겉")"""
+    sig = f"{PROMPT_VERSION}|{quality}|{avatar}|" + ",".join(sorted(f"{x[0]}:{x[1]}:{x[2] or ''}" + (f":{x[3]}" if len(x) > 3 and x[3] else "")
+                                                                   for x in items))
     return hashlib.sha256(sig.encode()).hexdigest()[:32]
 
 
