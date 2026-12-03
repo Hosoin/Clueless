@@ -49,7 +49,7 @@ public class OpenApiDocs {
         return new OpenAPI()
                 .info(new Info().title("Clueless 옷장 API (closet-service)").version("dev").description("""
                         로그인은 Google 세션 쿠키(`JSESSIONID`). 같은 주소에서 `/oauth2/authorization/google`로 로그인한 뒤 이 화면을 열면 쿠키가 같이 간다.
-                        값을 바꾸는 요청(POST·PATCH·DELETE)은 `X-CSRF-TOKEN` 헤더가 필요하다:
+                        값을 바꾸는 요청(POST·PUT·PATCH·DELETE)은 `X-CSRF-TOKEN` 헤더가 필요하다:
                         `GET /api/auth/me` 응답 헤더 `X-CSRF-TOKEN` 값을 오른쪽 위 **Authorize**의 `csrf`에 넣는다.
                         id는 모두 문자열(bigint). 응답은 `Cache-Control: no-store`.
                         코디 추천 API는 추천 서비스 문서(`/swagger/outfits/ui.html`)."""))
@@ -210,6 +210,94 @@ public class OpenApiDocs {
             doc(api, "/api/saved-outfits/{id}", PathItem.HttpMethod.DELETE, "저장 코디 삭제", "옷장·캘린더 기록은 그대로.", true)
                     .responses(responses(plain("204", "지워짐"), plain("400", "잘못된 id"), plain("401", "로그인 안 됨"),
                             plain("403", "CSRF 없음·틀림"), plain("404", "없거나 남의 저장 코디"), plain("503", "DB 오류")));
+            String posts = "/api/community/posts";
+            String post = posts + "/{postId}";
+            String image = post + "/image";
+            String postExample = """
+                    {"postId":"42","authorId":"5000000000","authorNickName":"반짝이는여우","caption":"오늘의 코디",
+                     "createdAt":"2026-12-03T00:00:00Z","updatedAt":"2026-12-03T00:00:00Z",
+                     "imageUrl":"/api/community/posts/42/image","likeCount":2,"commentCount":1,"likedByMe":false}""";
+            String uploadFields = """
+                    `photo`는 서버가 이미지로 판별할 수 있는 파일 1장(5 MiB 이하), `caption`은 UTF-8 본문(공백만 불가, Unicode 코드 포인트 500개 이하).
+                    중복·기타 multipart 칸은 허용하지 않는다.""";
+            doc(api, posts, PathItem.HttpMethod.POST, "OOTD 게시글 작성", "`photo`와 `caption` 모두 필수. " + uploadFields, true)
+                    .requestBody(ootdForm(true))
+                    .responses(responses(ok("201 작성됨", """
+                                    {"postId":"42"}"""),
+                            plain("400", "multipart 오류"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
+                            plain("413", "사진 크기 초과"), plain("415", "multipart 또는 사진 형식 오류"),
+                            plain("502", "저장소 응답 오류"), plain("503", "DB·저장소 사용 불가")));
+            doc(api, posts, PathItem.HttpMethod.GET, "OOTD 피드", """
+                    본인과 현재 수락된 친구의 표시 중인 글을 최신 작성순(동률은 게시글 ID 내림차순)으로 최대 20건씩 보여준다.
+                    다음 페이지는 응답의 `nextCursor`를 그대로 보내고, `null`이면 마지막 페이지다.""", false)
+                    .parameters(List.of(query("cursor", "첫 페이지는 생략. 다음 페이지는 직전 응답의 nextCursor", null)))
+                    .responses(responses(ok("피드", "{\"posts\":[" + postExample + "],\"nextCursor\":null}"),
+                            plain("400", "잘못된 커서"), plain("401", "로그인 안 됨"), plain("503", "DB 오류")));
+            doc(api, post, PathItem.HttpMethod.GET, "OOTD 게시글 상세", """
+                    본인 또는 현재 수락된 친구의 표시 중인 글만 조회한다. `imageUrl`은 로그인 세션이 필요한 상대 경로다.""", false)
+                    .responses(responses(ok("게시글", postExample), plain("400", "잘못된 게시글 ID"),
+                            plain("401", "로그인 안 됨"), plain("404", "없거나 열람할 수 없는 글"), plain("503", "DB 오류")));
+            doc(api, image, PathItem.HttpMethod.GET, "OOTD 게시글 비공개 사진", """
+                    글과 같은 열람 권한을 확인한 뒤 보관된 형식의 이미지 바이트를 반환한다. Blob 주소로 리디렉션하지 않는다.
+                    응답에 `Cache-Control: no-store, private`, CSP `sandbox; default-src 'none'`, `X-Content-Type-Options: nosniff`를 적용한다.""", false)
+                    .responses(responses(new ApiResponse().description("이미지")
+                                    .content(new Content().addMediaType("image/*", new MediaType().schema(new BinarySchema()))),
+                            plain("400", "잘못된 게시글 ID"), plain("401", "로그인 안 됨"), plain("404", "글·사진 없음 또는 열람 권한 없음"),
+                            plain("413", "보관된 사진 크기 초과"), plain("502", "저장소 응답 오류"), plain("503", "DB·저장소 사용 불가")));
+            doc(api, post, PathItem.HttpMethod.PATCH, "OOTD 게시글 부분 수정", """
+                    작성자만 수정할 수 있다. `caption`, `photo` 중 하나 이상을 보내면 보낸 칸만 수정한다.
+                    사진 교체가 실패하면 기존 글과 사진을 유지한다.
+                    """ + uploadFields, true)
+                    .requestBody(ootdForm(false))
+                    .responses(responses(plain("204", "수정됨"), plain("400", "게시글 ID·multipart 오류"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 작성자가 아닌 글"), plain("413", "사진 크기 초과"),
+                            plain("415", "multipart 또는 사진 형식 오류"), plain("502", "저장소 응답 오류"), plain("503", "DB·저장소 사용 불가")));
+            doc(api, post, PathItem.HttpMethod.DELETE, "OOTD 게시글 논리 삭제", """
+                    작성자만 표시 중인 글을 숨길 수 있다. 삭제하면 글·사진은 더 이상 조회할 수 없다. 실제 사진 파일은 지우지 않는다.""", true)
+                    .responses(responses(plain("204", "숨김"), plain("400", "잘못된 게시글 ID"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 작성자가 아닌 글"), plain("503", "DB 오류")));
+            String like = post + "/like";
+            String likeAccess = """
+                    본인 또는 현재 수락된 친구의 표시 중인 글만. 요청 본문 없음. 성공 응답은 `Cache-Control: no-store`.
+                    친구가 해제되어도 기존 좋아요는 집계에 남지만, 해제된 친구는 취소할 수 없다.
+                    """;
+            for (var method : List.of(PathItem.HttpMethod.PUT, PathItem.HttpMethod.DELETE)) {
+                boolean add = method == PathItem.HttpMethod.PUT;
+                doc(api, like, method, add ? "OOTD 게시글 좋아요 등록" : "OOTD 게시글 좋아요 취소",
+                        likeAccess + (add ? "이미 등록해도 성공한다." : "등록한 좋아요가 없어도 성공한다."), true)
+                        .responses(responses(plain("204", add ? "좋아요 등록됨" : "좋아요 취소됨"),
+                                plain("400", "잘못된 게시글 ID"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
+                                plain("404", "없거나 열람할 수 없는 글"), plain("503", "DB 오류")));
+            }
+            String postComments = post + "/comments";
+            String comment = "/api/community/comments/{commentId}";
+            String commentAccess = "본인 또는 현재 수락된 친구의 표시 중인 OOTD 글만 접근할 수 있다.";
+            String commentBody = "`body`만 허용. 공백만 또는 NUL 불가, Unicode 코드 포인트 100개 이하.";
+            String commentExample = """
+                    {"commentId":"72","authorId":"5000000000","authorNickName":"반짝이는여우","body":"잘 어울려요!",
+                     "createdAt":"2026-12-03T00:00:00Z","updatedAt":"2026-12-03T00:00:00Z","canEdit":true,"canDelete":true}""";
+            doc(api, postComments, PathItem.HttpMethod.GET, "OOTD 댓글 목록", commentAccess + " " + """
+                    오래된 작성순(동률은 댓글 ID 오름차순)으로 최대 20건을 반환한다. `nextCursor`가 `null`이면 마지막 페이지다.
+                    친구 관계가 해제되어도 기존 댓글은 표시·집계에 남는다. `canEdit`, `canDelete`는 현재 로그인 기준이다.""", false)
+                    .addParametersItem(query("cursor", "첫 페이지는 생략. 다음 페이지는 직전 응답의 nextCursor", null))
+                    .responses(responses(ok("댓글 목록", "{\"comments\":[" + commentExample + "],\"nextCursor\":null}"),
+                            plain("400", "잘못된 게시글 ID·커서"), plain("401", "로그인 안 됨"),
+                            plain("404", "없거나 열람할 수 없는 글"), plain("503", "DB 오류")));
+            doc(api, postComments, PathItem.HttpMethod.POST, "OOTD 댓글 작성", commentAccess + " 같은 글에 여러 번 쓸 수 있다. " + commentBody, true)
+                    .requestBody(ootdCommentBody())
+                    .responses(responses(ok("201 작성됨", """
+                                    {"commentId":"72"}"""),
+                            plain("400", "잘못된 게시글 ID·본문"), plain("401", "로그인 안 됨"), plain("403", "CSRF 없음·틀림"),
+                            plain("404", "없거나 열람할 수 없는 글"), plain("415", "JSON이 아닌 요청"), plain("503", "DB 오류")));
+            doc(api, comment, PathItem.HttpMethod.PATCH, "OOTD 댓글 수정", commentAccess + " 댓글 작성자만 수정할 수 있다. " + commentBody, true)
+                    .requestBody(ootdCommentBody())
+                    .responses(responses(plain("204", "수정됨"), plain("400", "잘못된 댓글 ID·본문"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 수정할 수 없는 OOTD 댓글"),
+                            plain("415", "JSON이 아닌 요청"), plain("503", "DB 오류")));
+            doc(api, comment, PathItem.HttpMethod.DELETE, "OOTD 댓글 논리 삭제", commentAccess + " " + """
+                    댓글 작성자 또는 글 작성자가 숨길 수 있다. 숨긴 댓글은 목록·집계에서 제외된다.""", true)
+                    .responses(responses(plain("204", "숨김"), plain("400", "잘못된 댓글 ID"), plain("401", "로그인 안 됨"),
+                            plain("403", "CSRF 없음·틀림"), plain("404", "없거나 삭제할 수 없는 OOTD 댓글"), plain("503", "DB 오류")));
             doc(api, "/api/weather", PathItem.HttpMethod.GET, "날씨 (기상청 단기예보)", """
                     로그인 없이 부른다. 위도·경도가 아니라 기상청 격자(nx 1~149, ny 1~253).""", false);
         };
@@ -235,6 +323,26 @@ public class OpenApiDocs {
 
     private static Parameter query(String name, String description, String example) {
         return new Parameter().in("query").name(name).description(description).example(example).schema(new StringSchema());
+    }
+
+    private static RequestBody ootdForm(boolean create) {
+        var schema = new ObjectSchema().addProperty("photo", new BinarySchema()).addProperty("caption", new StringSchema());
+        if (create) {
+            schema.addRequiredItem("photo").addRequiredItem("caption");
+        } else {
+            schema.setMinProperties(1);
+        }
+        schema.setAdditionalProperties(false);
+        return new RequestBody().required(true).content(new Content().addMediaType("multipart/form-data",
+                new MediaType().schema(schema)));
+    }
+
+    private static RequestBody ootdCommentBody() {
+        var schema = new ObjectSchema().addProperty("body", new StringSchema().minLength(1).maxLength(100)).addRequiredItem("body");
+        schema.setAdditionalProperties(false);
+        return new RequestBody().required(true).content(new Content().addMediaType("application/json",
+                new MediaType().schema(schema).example(parse("""
+                        {"body":"잘 어울려요!"}"""))));
     }
 
     private static RequestBody json(String example) {

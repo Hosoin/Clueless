@@ -66,7 +66,13 @@ class SecurityConfig {
             @Value("${closet.security.google.client-id:}") String clientId,
             @Value("${closet.security.google.client-secret:}") String clientSecret,
             @Value("${closet.security.google.success-url}") String successUrl) {
-        var profilePatch = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/auth/me");
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var profilePatch = paths.matcher(HttpMethod.PATCH, "/api/auth/me");
+        var putLike = paths.matcher(HttpMethod.PUT, "/api/community/posts/{postId}/like");
+        var deleteLike = paths.matcher(HttpMethod.DELETE, "/api/community/posts/{postId}/like");
+        var postComment = paths.matcher(HttpMethod.POST, "/api/community/posts/{postId}/comments");
+        var patchComment = paths.matcher(HttpMethod.PATCH, "/api/community/comments/{commentId}");
+        var deleteComment = paths.matcher(HttpMethod.DELETE, "/api/community/comments/{commentId}");
         var trustResolver = new AuthenticationTrustResolverImpl();
         var unauthorized = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
         var forbidden = new AccessDeniedHandlerImpl();
@@ -85,8 +91,9 @@ class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler((request, response, denied) -> {
                             // CSRF runs before authorization, so distinguish a missing login here.
-                            if (profilePatch.matches(request) && !trustResolver.isAuthenticated(
-                                    SecurityContextHolder.getContext().getAuthentication())) {
+                            if ((profilePatch.matches(request) || putLike.matches(request) || deleteLike.matches(request)
+                                    || postComment.matches(request) || patchComment.matches(request) || deleteComment.matches(request))
+                                    && !trustResolver.isAuthenticated(SecurityContextHolder.getContext().getAuthentication())) {
                                 unauthorized.commence(request, response, null);
                             } else {
                                 forbidden.handle(request, response, denied);
