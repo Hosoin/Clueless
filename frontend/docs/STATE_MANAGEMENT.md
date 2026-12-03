@@ -63,7 +63,7 @@ src/rules.ts: 상태가 없는 규칙·계산 (조사, 날짜 문구, 홈 줄 �
 | `client.ts` | 캐시 하나(`queryClient`)와 기본 규칙. `main.tsx`가 `QueryClientProvider`로 앱을 감쌈 | — |
 | `items.ts` | 옷장 목록·상세, 수정·추천 제외·삭제, 실패 알림(`itemChangeFailed`) | `['items', 'list', 필터]`, `['items', 'detail', id]`, `['items', 'by-category']` |
 | `calendar.ts` | 달·하루·저장한 코디, 쓰기 요청 4개, 쓰는 중인지(`useCalendarBusy`) | `['calendar', 'month', 달]`, `['calendar', 'day', 날짜]`, `['saved-outfits']` |
-| `outfits.ts` | 코디 추천 받기·고르기 (둘 다 `useMutation`), 진행 중인지(`useOutfitsBusy`) | — |
+| `outfits.ts` | 코디 추천 받기·고르기·추천 코디 저장(`useSaveRec`, 모두 `useMutation`), 진행 중인지(`useOutfitsBusy`) | — |
 | `weather.ts` | 내 지역 날씨 (`useWeather`) | `['weather', nx, ny]` |
 
 - **요청 함수는 그대로 `src/api/`에 있습니다.** `queries/`는 그 함수를 `useQuery`·`useMutation`으로 감싸기만 합니다. 가짜 데이터 스위치(`VITE_MOCK_*`)도 `src/api/` 안에서 그대로 동작합니다.

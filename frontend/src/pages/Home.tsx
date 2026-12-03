@@ -26,8 +26,9 @@
 //   아바타 보기(12/1 재구성): 흰 카드 왼쪽에 아바타 칸(점선), 오른쪽에 지금 입은 옷 사진을 세로로 놓고 맨 아래에 [+ 겹쳐 입기].
 //   옷 사진을 누르면 그 줄의 옷 고르기 창이 열린다(덧입기 등 겹쳐 입은 옷은 그 창의 '빼기'로 뺀다). 카드 바로 아래 [이 코디로 입을래요]
 import { useEffect, useRef, useState } from 'react'
-import { ChevUp, Plus, SpinIc, StyleIc, TabIcon } from '../components/Icons'
+import { ChevUp, Plus, SaveIc, SpinIc, StyleIc, TabIcon } from '../components/Icons'
 import { Ph, PhPair } from '../components/Ph'
+import { openClosetItem } from '../components/lightbox'
 import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
 import { wearToday } from '../actions'
@@ -43,7 +44,7 @@ import { RECOMMEND_STYLES } from '../api/outfits'
 import type { Recommendation, RecommendStyle } from '../api/outfits'
 import { errorText } from '../api/error'
 import { isUnauthorized } from '../queries/client'
-import { useOutfitsBusy, useRecommend, useSelectOutfit } from '../queries/outfits'
+import { useOutfitsBusy, useRecommend, useRecommendBusy, useSaveRec, useSelectOutfit, useUnsaveRec } from '../queries/outfits'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
 import { useHomeCombo, useHomeStore } from '../stores/home'
@@ -156,7 +157,9 @@ export default function Home() {
   const pref = useSessionStore((s) => s.pref), region = useSessionStore((s) => s.region)
   const today = useClockStore((s) => s.today)
   const weather = useWeather()
-  const recommend = useRecommend(), busy = useOutfitsBusy()
+  const recommend = useRecommend(), saveRec = useSaveRec(), unsave = useUnsaveRec(), busy = useOutfitsBusy()
+  // 추천을 받는 중인지 (하단 버튼·빈 카드의 '맞추는 중'용). busy는 고르기·저장까지 포함해 버튼 연타를 막는 데 쓴다
+  const receiving = useRecommendBusy()
   const scrRef = useRef<HTMLElement>(null)
   // 앱에 들어와 홈이 처음 그려질 때 위치 권한을 저절로 확인하고 지역·날씨를 맞춘다 (앱을 켤 때마다 한 번, locate.tsx의 autoLocate)
   useEffect(() => { void autoLocate() }, [])
@@ -193,7 +196,7 @@ export default function Home() {
   /** 오늘 더 받을 수 없는지 (5개를 다 받았거나 서버가 0회라고 함) */
   const done = remaining <= 0
   /** 카드 줄의 칸 수: 받은 추천 + (더 받을 수 있거나 받는 중이면) '다음 코디' 빈 카드 하나 */
-  const slots = got + (!done || busy ? 1 : 0)
+  const slots = got + (!done || receiving ? 1 : 0)
   /** 홈에 들어왔을 때 보여 줄 칸 (12/3 요청): 더 받을 수 있으면 다음 코디 빈 카드(예: 1개 받았으면 2번째 자리),
    *  다 받았으면 마지막으로 본 추천 */
   const entry = !done ? got : Math.min(day.idx, Math.max(0, got - 1))
@@ -208,6 +211,10 @@ export default function Home() {
   const firstScroll = useRef(true)
   /** 코드가 부드럽게 넘기는 중인 칸 번호. 넘어가는 동안 지나치는 칸을 '보고 있는 칸'으로 잘못 잡지 않게 그동안 손 넘기기 처리를 쉰다 */
   const autoTo = useRef<number | null>(null)
+  /** 손으로 넘겨서 바뀐 칸 번호. 이 칸으로 바뀐 것은 코드가 다시 스크롤하지 않는다.
+   *  (12/3 버그: 손으로 미는 도중 카드가 절반쯤 넘어가 보는 칸이 바뀌면, 코드가 그 칸으로 부드럽게 넘기기를 다시 걸어
+   *   손가락 움직임과 부딪쳐 카드가 움찔했다) */
+  const userTo = useRef<number | null>(null)
   /** 칸 i의 왼쪽 끝 스크롤 위치 (줄의 왼쪽 여백만큼 빼서 카드가 여백 자리에 맞게) */
   const leftOf = (el: HTMLDivElement, i: number) => {
     const card = el.children[i] as HTMLElement | undefined
@@ -215,6 +222,8 @@ export default function Home() {
   }
   useEffect(() => {
     const el = trackRef.current; if (!el) return
+    if (userTo.current === at) { userTo.current = null; firstScroll.current = false; return }
+    userTo.current = null
     const left = leftOf(el, at)
     if (Math.abs(el.scrollLeft - left) < 4) { firstScroll.current = false; return }
     // 처음 그릴 때(탭에서 돌아왔을 때)는 바로 그 자리에, 그 뒤에는 부드럽게 넘긴다
@@ -237,6 +246,7 @@ export default function Home() {
     const step = leftOf(el, 1) - leftOf(el, 0)
     const i = Math.max(0, Math.min(slots - 1, Math.round(el.scrollLeft / step)))
     if (i === at) return
+    userTo.current = i
     setPos(i)
     if (i < got) { setTodayRecIndex(i); setDay(loadTodayRecs(today)) }
   }
@@ -258,6 +268,27 @@ export default function Home() {
   const why = shown ? (shown.reasons.join(' ') || '오늘 날씨와 내 옷장으로 고른 코디예요') : ''
   // 보기를 바꾸면 맨 위로. 기기에 따라 화면 칸 또는 페이지 전체를 올린다 (scrollMode.ts)
   const setView = (v: typeof view) => { home.setHomeView(v); scrollToTop(scrRef.current) }
+  /**
+   * 카드의 저장 버튼 (12/3): 받은 추천 코디를 '저장한 코디'에 넣는다 (queries/outfits.ts의 useSaveRec).
+   * 서버에 추천을 바로 저장하는 API가 없어 '오늘 입을래요 → 오늘 날짜로 저장 → 오늘 캘린더 되돌리기'로 저장한다(api/outfits.ts).
+   * 그래서 저장해도 오늘 입을 코디(캘린더)는 그대로다.
+   * - 이미 저장한 코디를 한 번 더 누르면 저장을 취소한다 (12/3): 그 저장한 코디를 지운다(DELETE, queries/calendar.ts의 useDeleteSavedOutfit).
+   *   이미 다른 곳(캘린더의 저장한 코디)에서 지워 서버에 없어도 취소된 것으로 본다 (queries/outfits.ts의 useUnsaveRec)
+   * - 되돌릴 때 쓸 '원래 고른 추천'은 이 기기에 적어 둔 것(day.picked) → 홈 저장소의 recPicked(오늘 받은 추천일 때만) 순서로 찾는다
+   */
+  const saveLook = (r: Recommendation) => {
+    if (busy) return
+    const savedId = day.saved[r.requestId]
+    if (savedId) {
+      return unsave.mutate({ requestId: r.requestId, savedOutfitId: savedId }, {
+        onSuccess: () => { setDay(loadTodayRecs(today)); toast('저장을 취소했어요') },
+      })
+    }
+    const prevPicked = day.picked ?? (recPicked && day.recs.some((x) => x.requestId === recPicked) ? recPicked : null)
+    saveRec.mutate({ requestId: r.requestId, prevPicked }, {
+      onSuccess: () => { setDay(loadTodayRecs(today)); toast('저장했어요. 캘린더의 저장한 코디에서 볼 수 있어요') },
+    })
+  }
   /**
    * [코디 추천받기]를 눌렀을 때 (하단 고정 줄). 오늘 남은 횟수가 없으면 아무것도 하지 않는다 (버튼도 꺼짐).
    * 서버에 코디 추천을 하나 받는다 (queries/outfits.ts의 useRecommend). 내 지역 격자와 고른 스타일('추천'이면 보내지 않음)을 보낸다.
@@ -312,13 +343,13 @@ export default function Home() {
           {/* 코디 카드 줄 (12/3 개편): 오늘 받은 추천을 한 장씩 카드로 놓고 옆으로 밀어 넘겨 본다. 다음 카드가 살짝 보여 밀 수 있다는 걸 알린다.
               더 받을 수 있으면 맨 뒤에 '다음 코디' 빈 카드가 있고, [코디 추천받기]를 누르면 그 자리에 새 코디가 나온다.
               오늘 하나도 안 받았으면 처음 안내 카드 하나만 */}
-          {(got > 0 || busy) && (
+          {(got > 0 || receiving) && (
             <div className="rail-head">
               <span className="lab">오늘의 추천 코디</span>
               <span className="cnt">{at < got ? String(at + 1).padStart(2, '0') : <span>{String(at + 1).padStart(2, '0')}</span>} <span>/ {String(DAILY_RECS).padStart(2, '0')}</span></span>
             </div>
           )}
-          {!got && !busy ? (
+          {!got && !receiving ? (
             <div className="lookintro">
               <p className="eyb">Five looks</p>
               <h2>오늘 입을 코디 {DAILY_RECS}벌</h2>
@@ -327,13 +358,13 @@ export default function Home() {
             </div>
           ) : (
             <div className="looktrack" ref={trackRef} onScroll={onTrackScroll}>
-              {day.recs.map((r, i) => <LookCard key={r.requestId} rec={r} n={i + 1} style={styleOf(r)} />)}
-              {(!done || busy) && (
+              {day.recs.map((r, i) => <LookCard key={r.requestId} rec={r} n={i + 1} style={styleOf(r)} saved={!!day.saved[r.requestId]} busy={busy} onSave={() => saveLook(r)} />)}
+              {(!done || receiving) && (
                 /* key에 번호를 넣어 새 추천이 오면 빈 카드를 새로 만든다. 같은 칸을 다시 쓰면 브라우저가 맞춰 두던 이 칸을 따라
                    한 칸 뒤로 넘어가 버려서, 방금 받은 코디를 못 보고 다음 빈 카드가 보였다 (12/3) */
-                <div key={`ghost-${got}`} className="lookcard ghost" aria-busy={busy}>
+                <div key={`ghost-${got}`} className="lookcard ghost" aria-busy={receiving}>
                   <span className="gno">{String(got + 1).padStart(2, '0')}</span>
-                  {busy ? <p>내 옷장에서<br />코디를 맞추는 중이에요</p> : <>
+                  {receiving ? <p>내 옷장에서<br />코디를 맞추는 중이에요</p> : <>
                     <span className="gst">다음 코디 · <b>{pickedStyle ?? '추천'}</b></span>
                     <p>왼쪽 아래에서 스타일을 고르고<br /><b>코디 추천받기</b>를 누르면 여기 나와요</p>
                   </>}
@@ -342,7 +373,7 @@ export default function Home() {
             </div>
           )}
           {/* 점: 받은 코디 = 채운 점, 보고 있는 칸 = 긴 막대, 아직 안 받은 자리 = 빈 점 */}
-          {(got > 0 || busy) && (
+          {(got > 0 || receiving) && (
             <div className="lookdots" aria-hidden="true">
               {Array.from({ length: DAILY_RECS }, (_, k) => <i key={k} className={k === at ? 'cur' : k < got ? 'got' : ''} />)}
             </div>
@@ -422,22 +453,22 @@ export default function Home() {
         </>}
         {/* 다 받았는데 이 기기에 받은 코디가 없으면(다른 기기에서 받음 등) 보여 줄 스타일도, 고를 일도 없어 칸을 숨기고
             오른쪽 안내가 줄을 다 쓰게 한다. 전에는 넓은 [추천] 버튼이 남아 안내 문구가 버튼 밖으로 삐져나왔다 (12/3) */}
-        {done && !busy && !got ? null : cardStyle ? (
+        {done && !receiving && !got ? null : cardStyle ? (
           <div className="stylebtn fixed" aria-label={`이 코디의 스타일 ${cardStyle}`}><small>Style</small><b>{cardStyle}</b></div>
         ) : (
-          <button className={`btn stylebtn ${styleOpen ? 'open' : ''}`} id="h-style" aria-haspopup="listbox" aria-expanded={styleOpen} aria-label={`스타일 추천, 지금 ${pickedStyle ?? '추천'}`} disabled={busy} onClick={() => setStyleOpen(!styleOpen)}>
+          <button className={`btn stylebtn ${styleOpen ? 'open' : ''}`} id="h-style" aria-haspopup="listbox" aria-expanded={styleOpen} aria-label={`스타일 추천, 지금 ${pickedStyle ?? '추천'}`} disabled={receiving} onClick={() => setStyleOpen(!styleOpen)}>
             {/* 버튼 글자는 지금 고른 스타일 이름('추천', '미니멀' …) */}
             <StyleIc /><span>{pickedStyle ?? '추천'}</span><ChevUp />
           </button>
         )}
-        {done && !busy ? (
+        {done && !receiving ? (
           <button className="btn spinbtn done" id="h-spin" disabled>
             <CheckIc /><span className="txt">오늘의 추천 코디를 모두 받았어요<small>내일 다시 {DAILY_RECS}벌을 받을 수 있어요</small></span>
           </button>
         ) : (
-          /* 받는 중에는 막고 아이콘을 돌린다(.busy) */
-          <button className={`btn spinbtn ${busy ? 'busy' : ''} ${!got && !busy ? 'first' : ''}`} id="h-spin" disabled={busy} onClick={nextRec}>
-            <SpinIc /><span>{busy ? '맞추는 중' : '코디 추천받기'}</span>{got > 0 && !busy && <small>남은 {remaining}번</small>}
+          /* 추천을 받는 중에만 막고 아이콘을 돌린다(.busy). 저장·고르기 중에는 모양을 바꾸지 않고, 눌러도 nextRec이 무시한다 */
+          <button className={`btn spinbtn ${receiving ? 'busy' : ''} ${!got && !receiving ? 'first' : ''}`} id="h-spin" disabled={receiving} onClick={nextRec}>
+            <SpinIc /><span>{receiving ? '맞추는 중' : '코디 추천받기'}</span>{got > 0 && !receiving && <small>남은 {remaining}번</small>}
           </button>
         )}
       </div>
@@ -449,22 +480,37 @@ export default function Home() {
 /** 체크 표시 (오늘 추천을 다 받은 버튼) */
 const CheckIc = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.8 2.8L16.5 9.5" /></svg>
 
-/** 받은 추천 코디 한 장: 옷 사진 묶음(큰 칸 하나 + 나머지) · Look 번호 · 스타일 태그 · 옷 이름들.
- *  서버 옷이라 사진·종류·이름만 보여 준다. 사진이 없으면 칸에 옷 이름을 적는다 */
-function LookCard({ rec, n, style }: { rec: Recommendation; n: number; style: string }) {
+/** 받은 추천 코디 한 장: 옷 사진 묶음(큰 칸 하나 + 나머지) · Look 번호 · 스타일 태그 · 저장 버튼 · 옷 이름들.
+ *  서버 옷이라 사진·종류·이름만 보여 준다. 사진이 없으면 칸에 옷 이름을 적는다.
+ *  - saved: 이 기기에서 저장한 코디인지 (저장 아이콘을 채워 보여 준다)
+ *  - busy: 추천 받기·고르기·저장이 진행 중이면 저장 버튼을 막는다
+ *  - onSave: 저장 버튼을 눌렀을 때 (Home의 saveLook. 저장한 코디면 저장 취소) */
+function LookCard({ rec, n, style, saved, busy, onSave }: { rec: Recommendation; n: number; style: string; saved: boolean; busy: boolean; onSave: () => void }) {
   const its = [...rec.items].sort((a, b) => cardRank(a.category) - cardRank(b.category))
   const nameOf = (it: Recommendation['items'][number]) => it.name ?? it.sub_category ?? it.category
   return (
     <div className="lookcard">
       <div className={`lc-photos n${Math.min(its.length, 5)}`}>
-        {its.slice(0, 5).map((it) => (
-          <div key={it.id} className="lc-slot">
+        {/* 옷을 누르면 옷장 화면과 같은 옷 상세 창을 연다 (12/3, components/lightbox.tsx의 openClosetItem).
+            추천 옷의 id는 내 옷장 옷 id(숫자)라 그대로 상세를 불러온다. 기본 옷(목업, id가 숫자가 아님)은 내 옷장 옷이 아니라 상세가 없어 누를 수 없다 */}
+        {its.slice(0, 5).map((it) => {
+          const inner = <>
             {it.preview_url ? <img src={it.preview_url} alt="" /> : <span className="lbl">{nameOf(it)}</span>}
             <span className="cat">{it.category}</span>
-          </div>
-        ))}
+          </>
+          return /^\d+$/.test(it.id)
+            ? <button key={it.id} type="button" className="lc-slot" aria-label={`${nameOf(it)} 자세히 보기`} onClick={() => openClosetItem({ id: it.id, name: nameOf(it), previewUrl: it.preview_url })}>{inner}</button>
+            : <div key={it.id} className="lc-slot">{inner}</div>
+        })}
       </div>
-      <div className="lc-meta"><span className="no">Look {String(n).padStart(2, '0')}</span><span className="st">{style}</span></div>
+      <div className="lc-meta">
+        <span className="no">Look {String(n).padStart(2, '0')}</span>
+        <span className="lc-right">
+          <span className="st">{style}</span>
+          {/* 저장 (12/3): 마음에 드는 코디를 나중에 입으려고 '저장한 코디'에 넣는다. 저장했으면 채운 아이콘, 한 번 더 누르면 저장 취소 */}
+          <button className={`lc-save ${saved ? 'on' : ''}`} aria-label={saved ? '저장 취소하기' : '이 코디 저장하기'} aria-pressed={saved} disabled={busy} onClick={onSave}><SaveIc on={saved} /></button>
+        </span>
+      </div>
       <p className="lc-names">{its.map(nameOf).join(' · ')}</p>
     </div>
   )

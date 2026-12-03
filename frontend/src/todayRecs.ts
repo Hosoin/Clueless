@@ -20,13 +20,15 @@ export type TodayRecs = {
   /** 추천마다 받을 때 고른 스타일 (requestId → '미니멀' 등, '추천'으로 받았으면 null). 홈 카드의 스타일 태그에 쓴다 (12/3).
    *  서버 응답에는 스타일이 없어서 이 기기에 같이 적어 둔다 */
   styles: Record<string, string | null>
+  /** 홈 카드의 저장 버튼으로 저장한 추천 (requestId → 저장한 코디 id savedOutfitId). 카드의 저장 아이콘을 채워 보여 준다 (12/3) */
+  saved: Record<string, string>
 }
 /** 이 기기에 저장하는 모양: 오늘 받은 추천 묶음 + 계정 id + 날짜 */
 type Stored = TodayRecs & { owner: string | null; day: string }
 
 const KEY = 'clueless.todayRecs'
 const OWNER_KEY = 'clueless.recOwner'
-const EMPTY: TodayRecs = { recs: [], idx: 0, picked: null, styles: {} }
+const EMPTY: TodayRecs = { recs: [], idx: 0, picked: null, styles: {}, saved: {} }
 
 /** 지금 로그인한 계정 id (모르면 null. 가짜 추천 모드 등) */
 function owner(): string | null {
@@ -38,8 +40,10 @@ function readStored(): Stored | null {
     const raw = localStorage.getItem(KEY); if (!raw) return null
     const v = JSON.parse(raw) as Partial<Stored>
     if (!v || !Array.isArray(v.recs) || typeof v.day !== 'string' || typeof v.idx !== 'number') return null
-    const styles = v.styles && typeof v.styles === 'object' && !Array.isArray(v.styles) ? v.styles : {}
-    return { recs: v.recs, idx: v.idx, picked: typeof v.picked === 'string' ? v.picked : null, styles, owner: typeof v.owner === 'string' ? v.owner : null, day: v.day }
+    const isMap = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x)
+    const styles = isMap(v.styles) ? v.styles as TodayRecs['styles'] : {}
+    const saved = isMap(v.saved) ? v.saved as TodayRecs['saved'] : {}
+    return { recs: v.recs, idx: v.idx, picked: typeof v.picked === 'string' ? v.picked : null, styles, saved, owner: typeof v.owner === 'string' ? v.owner : null, day: v.day }
   } catch { return null }
 }
 function writeStored(v: Stored) {
@@ -50,7 +54,7 @@ function writeStored(v: Stored) {
 export function loadTodayRecs(day: string = todayDateKey()): TodayRecs {
   const v = readStored()
   if (!v || v.day !== day || v.owner !== owner() || !v.recs.length) return EMPTY
-  return { recs: v.recs, idx: Math.min(Math.max(0, v.idx), v.recs.length - 1), picked: v.picked, styles: v.styles }
+  return { recs: v.recs, idx: Math.min(Math.max(0, v.idx), v.recs.length - 1), picked: v.picked, styles: v.styles, saved: v.saved }
 }
 
 /** 새로 받은 추천을 뒤에 붙이고 그 추천을 보여 줄 번호로 둔다. style은 받을 때 고른 스타일('추천'이면 null).
@@ -58,7 +62,7 @@ export function loadTodayRecs(day: string = todayDateKey()): TodayRecs {
 export function addTodayRec(rec: Recommendation, style: string | null = null) {
   const day = todayDateKey(), cur = loadTodayRecs(day)
   const recs = [...cur.recs.filter((r) => r.requestId !== rec.requestId), rec]
-  writeStored({ recs, idx: recs.length - 1, picked: cur.picked, styles: { ...cur.styles, [rec.requestId]: style }, owner: owner(), day })
+  writeStored({ recs, idx: recs.length - 1, picked: cur.picked, styles: { ...cur.styles, [rec.requestId]: style }, saved: cur.saved, owner: owner(), day })
 }
 
 /** 마지막으로 본 추천 번호를 적어 둔다 (홈에서 카드를 옆으로 넘길 때) */
@@ -71,6 +75,19 @@ export function setTodayRecIndex(idx: number) {
 export function markTodayRecPicked(requestId: string) {
   const v = readStored(); if (!v) return
   writeStored({ ...v, picked: requestId })
+}
+
+/** 홈 카드에서 저장한 추천을 적어 둔다 (queries/outfits.ts의 useSaveRec이 부름). 새로고침해도 저장 아이콘이 채워져 있게 */
+export function markTodayRecSaved(requestId: string, savedOutfitId: string) {
+  const v = readStored(); if (!v) return
+  writeStored({ ...v, saved: { ...v.saved, [requestId]: savedOutfitId } })
+}
+
+/** 홈 카드에서 저장을 취소한 추천을 지운다 (저장 버튼을 한 번 더 눌러 저장한 코디를 지웠을 때) */
+export function unmarkTodayRecSaved(requestId: string) {
+  const v = readStored(); if (!v) return
+  const saved = { ...v.saved }; delete saved[requestId]
+  writeStored({ ...v, saved })
 }
 
 /** 지금 로그인한 계정을 알려 준다 (Layout.tsx가 /me를 받은 뒤). 저장된 추천이 다른 계정 것이면 지운다 */
