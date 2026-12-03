@@ -17,7 +17,7 @@ public class UserRepository {
     private static final List<String> NICKNAME_PREFIXES = List.of("포근한", "반짝이는", "느긋한", "장난꾸러기");
     private static final List<String> NICKNAME_ANIMALS = List.of("여우", "수달", "토끼", "고양이");
 
-    private static final String FRIEND_TAG_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    private static final String FRIEND_TAG_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     private static final SecureRandom FRIEND_TAG_RANDOM = new SecureRandom();
     private static final int FRIEND_TAG_ATTEMPTS = 10;
 
@@ -128,11 +128,23 @@ public class UserRepository {
     }
 
     private static String randomFriendTag() {
-        var tag = new StringBuilder(8);
-        for (int i = 0; i < 8; i++) {
-            tag.append(FRIEND_TAG_CHARS.charAt(FRIEND_TAG_RANDOM.nextInt(FRIEND_TAG_CHARS.length())));
+        var tag = new char[8];
+        while (true) {
+            boolean hasUppercase = false;
+            boolean hasLowercase = false;
+            boolean hasDigit = false;
+            for (int i = 0; i < tag.length; i++) {
+                char c = FRIEND_TAG_CHARS.charAt(FRIEND_TAG_RANDOM.nextInt(FRIEND_TAG_CHARS.length()));
+                tag[i] = c;
+                hasUppercase |= c >= 'A' && c <= 'Z';
+                hasLowercase |= c >= 'a' && c <= 'z';
+                hasDigit |= c >= '0' && c <= '9';
+            }
+            // Reject the whole candidate so no position is reserved for a character group.
+            if (hasUppercase && hasLowercase && hasDigit) {
+                return new String(tag);
+            }
         }
-        return tag.toString();
     }
 
     private record UserRow(long id, boolean missingName, boolean missingEmail) {

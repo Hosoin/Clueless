@@ -42,7 +42,7 @@ class UserRepositoryPostgresTest {
                 CREATE TABLE public.user_info (
                     id bigint GENERATED ALWAYS AS IDENTITY (START WITH 5000000000) PRIMARY KEY,
                     user_name text, nick_name text, email text,
-                    friend_tag text UNIQUE CHECK (friend_tag ~ '^[A-Z0-9]{8}$'),
+                    friend_tag text UNIQUE CHECK (friend_tag ~ '^[A-Za-z0-9]{8}$'),
                     auth_provider text NOT NULL, provider_user_id text NOT NULL,
                     preferred_styles text[] NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ACTIVE',
                     sex text CONSTRAINT user_info_sex_chk CHECK (sex IN ('MALE', 'FEMALE')),
@@ -64,7 +64,7 @@ class UserRepositoryPostgresTest {
                 .containsEntry("auth_provider", "google").containsEntry("provider_user_id", subject)
                 .containsEntry("status", "ACTIVE")
                 .containsEntry("user_name", "O'Name").containsEntry("email", "claim@example.invalid");
-        assertThat((String) before.get("friend_tag")).matches("[A-Z0-9]{8}");
+        assertThat((String) before.get("friend_tag")).matches("(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]{8}");
         assertThat((String) before.get("nick_name")).matches("[가-힣]{1,8}[0-9]{4}");
 
         assertThat(users.findOrCreate("google", subject, "Other Name", "other@example.invalid"))
@@ -103,11 +103,15 @@ class UserRepositoryPostgresTest {
     void readsOnlyTheMatchingProfileAndDistinguishesNullFieldsFromMissingUser() {
         long first = users.findOrCreate("google", "profile-first", "First Name", "first@example.invalid").id();
         long second = users.findOrCreate("google", "profile-second", null, null).id();
-        sql.update("UPDATE public.user_info SET nick_name = ? WHERE id = ?", "first-nickname", first);
+        String legacyTag = "AB12CD34";
+        sql.update("UPDATE public.user_info SET nick_name = ?, friend_tag = ? WHERE id = ?", "first-nickname", legacyTag, first);
         sql.update("UPDATE public.user_info SET nick_name = NULL, friend_tag = NULL WHERE id = ?", second);
 
+        assertThat(users.findOrCreate("google", "profile-first", "First Name", "first@example.invalid"))
+                .isEqualTo(new LoginUser(first, false));
+        assertThat(users.findOrCreate("google", "profile-second", null, null)).isEqualTo(new LoginUser(second, false));
         assertThat(users.findProfileById(first)).contains(
-                new UserRepository.UserProfile(first, "First Name", "first-nickname", "first@example.invalid", List.of(), friendTag(first)));
+                new UserRepository.UserProfile(first, "First Name", "first-nickname", "first@example.invalid", List.of(), legacyTag));
         assertThat(users.findProfileById(second)).contains(
                 new UserRepository.UserProfile(second, null, null, null, List.of(), null));
         assertThat(users.findProfileById(-1)).isEmpty();

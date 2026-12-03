@@ -63,11 +63,12 @@ public class OpenApiDocs {
         return api -> {
             api.getPaths().addPathItem("/api/auth/logout", new PathItem().post(new Operation().addTagsItem("auth-controller")));
             doc(api, "/api/auth/me", PathItem.HttpMethod.GET, "내 정보 + CSRF 토큰", """
-                    본인 세션의 사용자 정보. 미발급 회원의 `friendTag`는 null이다.
+                    본인 세션의 사용자 정보. 신규 회원에게는 영문 대문자·소문자·숫자를 각각 하나 이상 포함하는 8자리 `friendTag`를 발급한다.
+                    기존 코드는 유지하며 미발급 회원의 `friendTag`는 null이다.
                     응답 헤더 `X-CSRF-TOKEN`을 POST·PATCH·DELETE 요청에 그대로 붙인다.""", false)
                     .responses(responses(
                             ok("사용자 정보 (userName·nickName·email은 null 가능)", """
-                                    {"id":"5000000000","userName":null,"nickName":"반짝이는여우9016","email":null,"preferredStyles":["미니멀"],"friendTag":"AB12CD34"}""")
+                                    {"id":"5000000000","userName":null,"nickName":"반짝이는여우9016","email":null,"preferredStyles":["미니멀"],"friendTag":"Ab12Cd34"}""")
                                     .addHeaderObject("X-CSRF-TOKEN", new Header().description("값 바꾸는 요청에 붙일 토큰").schema(new StringSchema())),
                             plain("401", "로그인 안 됨")));
             doc(api, "/api/auth/me", PathItem.HttpMethod.PATCH, "프로필 수정 (성별 필수)", """
@@ -82,16 +83,17 @@ public class OpenApiDocs {
                     .responses(responses(plain("204", "로그아웃됨"), plain("403", "CSRF 없음·틀림 (로그아웃 안 됨)")));
 
             String friendTagExample = """
-                    {"friendTag":"AB12CD34"}""";
-            doc(api, "/api/friends/lookup", PathItem.HttpMethod.POST, "친구 코드로 상대 확인", """
-                    `friendTag`는 대문자 영문·숫자 8자리이며 정확히 일치해야 한다. 조회만 하며 신청하지 않는다.
+                    {"friendTag":"Ab12Cd34"}""";
+            String friendTagInput = "`friendTag`는 `[A-Za-z0-9]{8}` 형식이며 대소문자를 구분한다. 기존 대문자·숫자 코드도 사용할 수 있다.";
+            doc(api, "/api/friends/lookup", PathItem.HttpMethod.POST, "친구 코드로 상대 확인", friendTagInput + "\n" + """
+                    조회만 하며 신청하지 않는다.
                     `relationStatus`: `NONE`, `OUTGOING_PENDING`, `INCOMING_PENDING`, `FRIENDS`. 거절 이력은 `NONE`.""", true)
                     .requestBody(json(friendTagExample))
                     .responses(responses(ok("닉네임과 현재 관계", """
                                     {"nickName":"별이","relationStatus":"NONE"}"""),
                             plain("400", "잘못된 친구 코드"), plain("401", "로그인 필요"), plain("403", "CSRF 토큰 누락 또는 불일치"),
                             plain("404", "상대를 찾을 수 없음"), plain("413", "본문 64 KiB 초과"), plain("503", "DB 오류")));
-            doc(api, "/api/friend-requests", PathItem.HttpMethod.POST, "친구 신청 및 재신청", """
+            doc(api, "/api/friend-requests", PathItem.HttpMethod.POST, "친구 신청 및 재신청", friendTagInput + "\n" + """
                     조회 결과 대신 현재 관계를 확인한다. 대기 중이거나 이미 친구면 409. 자동으로 수락하지 않는다.
                     거절 후에는 같은 관계 ID로 바로 재신청할 수 있다.""", true)
                     .requestBody(json(friendTagExample))

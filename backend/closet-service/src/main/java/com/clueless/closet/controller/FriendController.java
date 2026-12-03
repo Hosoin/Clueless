@@ -37,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 @CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true", allowedHeaders = {"Content-Type", "X-CSRF-TOKEN"})
 public class FriendController {
 
-    private static final Pattern FRIEND_TAG = Pattern.compile("[A-Z0-9]{8}");
+    private static final Pattern FRIEND_TAG = Pattern.compile("[A-Za-z0-9]{8}");
     private static final Pattern ID = Pattern.compile("[1-9][0-9]{0,18}");
     private static final int MAX_JSON_BYTES = 64 * 1024;
 

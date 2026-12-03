@@ -150,9 +150,30 @@ class FriendApiTests {
     }
 
     @Test
+    void lookupAndSendUseTheExactCaseOfAnAsciiCode() throws Exception {
+        String mixedTag = "Ab12Cd34";
+        String otherCase = "ab12cd34";
+        String mixedBody = "{\"friendTag\":\"" + mixedTag + "\"}";
+        String otherCaseBody = "{\"friendTag\":\"" + otherCase + "\"}";
+        when(friends.findByTag(mixedTag)).thenReturn(Optional.of(new Target(OTHER, "별이")));
+        when(friends.findRelation(MEMBER, OTHER)).thenReturn(Optional.empty());
+        when(friends.send(MEMBER, OTHER)).thenReturn(Optional.of(RELATION_ID));
+
+        write(json(post(LOOKUP), mixedBody)).andExpect(status().isOk());
+        write(json(post(REQUESTS), mixedBody)).andExpect(status().isCreated());
+        write(json(post(LOOKUP), otherCaseBody)).andExpect(status().isNotFound());
+        write(json(post(REQUESTS), otherCaseBody)).andExpect(status().isNotFound());
+        verify(friends, times(2)).findByTag(mixedTag);
+        verify(friends, times(2)).findByTag(otherCase);
+        verify(friends).findRelation(MEMBER, OTHER);
+        verify(friends).send(MEMBER, OTHER);
+        verifyNoMoreInteractions(friends);
+    }
+
+    @Test
     void validatesCodesBodiesIdsAndDirectionBeforeUsingTheRepository() throws Exception {
         for (String bad : List.of("", "{}", "null", "[]", "{\"friendTag\":12345678}",
-                "{\"friendTag\":\"ab12cd34\"}", "{\"friendTag\":\"AB12CD34 \"}", "{\"friendTag\":\"ＡB12CD34\"}",
+                "{\"friendTag\":\"AB12CD3\"}", "{\"friendTag\":\"AB12CD34 \"}", "{\"friendTag\":\"ＡB12CD34\"}",
                 TAG_BODY + "{}", "{\"friendTag\":\"AB12CD34\",\"friendTag\":\"AB12CD34\"}",
                 "{\"friendTag\":\"AB12CD34\",\"userId\":1}")) {
             write(json(post(LOOKUP), bad)).andExpect(status().isBadRequest());

@@ -46,7 +46,7 @@ class FriendPostgresIntegrationTest {
         transactions.executeWithoutResult(tx -> db.execute("""
                 CREATE TABLE public.user_info (
                     id bigint PRIMARY KEY, nick_name text, email text,
-                    friend_tag text UNIQUE CHECK (friend_tag ~ '^[A-Z0-9]{8}$')
+                    friend_tag text UNIQUE CHECK (friend_tag ~ '^[A-Za-z0-9]{8}$')
                 );
                 CREATE TABLE public.friend_relations (
                     relation_id bigint GENERATED ALWAYS AS IDENTITY (START WITH 9007199254740993) PRIMARY KEY,
@@ -112,6 +112,16 @@ class FriendPostgresIntegrationTest {
         missing(() -> service.resolve(b, relation, true));
         service.cancel(b, relation);
         assertThat(relationCount(a)).isZero();
+    }
+
+    @Test
+    void mixedCaseTagsUseExactDatabaseEquality() {
+        long a = member(4);
+        long b = member(5);
+        db.update("UPDATE public.user_info SET friend_tag = ? WHERE id = ?", "FrND0005", b);
+
+        assertThat(service.lookup(a, "FrND0005")).isEqualTo(new FriendService.Lookup("member-5", NONE));
+        missing(() -> service.lookup(a, tag(b)));
     }
 
     @Test
