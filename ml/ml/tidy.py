@@ -275,7 +275,8 @@ def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | No
     src, out = median_color(clf, crop), median_color(clf, garment_on_white)
     hex_ = FRONT_COLORS[color]
     target = _lab([int(hex_[i:i + 2], 16) for i in (1, 3, 5)])
-    toward_user = out is not None and (src is None or np.linalg.norm(_lab(out) - target) < np.linalg.norm(_lab(out) - _lab(src)))
+    # 원본이나 결과에서 옷 색을 못 재면 사용자 색으로 바뀌었는지 알 수 없으니 실패
+    toward_user = out is not None and src is not None and np.linalg.norm(_lab(out) - target) < np.linalg.norm(_lab(out) - _lab(src))
     return bool(sim >= MIN_SIMILARITY and toward_user), sim, shift, True
 
 

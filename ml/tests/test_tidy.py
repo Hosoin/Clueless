@@ -74,6 +74,21 @@ assert not tidy.judge(_Clf(), black, gray, "블랙", "블랙")[0]  # 색을 안 
 assert not tidy.judge(_Clf(), black, gray, "그레이")[3]  # 분석 색을 모르면(백엔드 배포 전) 지금 기준
 assert tidy.judge(_Clf(), black, black, "블랙", "블랙")[0]
 
+
+class _EmptyMask:  # 원본에서 옷을 못 찾음 (마스크가 빔)
+    def mask(self, im):
+        return np.zeros((im.size[1], im.size[0]), bool)
+
+
+class _ClfNoSrc(_Clf):
+    remover = _EmptyMask()
+
+
+_orig_median = tidy.median_color
+tidy.median_color = lambda clf, im: None if im is black else _orig_median(_Clf(), im)
+assert not tidy.judge(_ClfNoSrc(), black, shirt((200, 40, 40)), "그레이", "블랙")[0]  # 원본 색을 못 재면 결과가 빨강이어도 통과시키지 않음
+tidy.median_color = _orig_median
+
 # 사용자가 색을 바꿨으면 프롬프트에 그 색으로 바꾸라고 (원래 색 보존 문구는 뺌)
 p_recolor = tidy.build_prompt("상의", "니트", "그레이", recolor=True)[0]
 assert "Change the garment's main fabric color to grey" in p_recolor and "color and shade" not in p_recolor
