@@ -6,8 +6,10 @@
 // - 내 부탁: 받은 조합을 사진으로 비교하고 [이걸로 입기]로 정한다. 정하면 그 조합을 강조하고 나머지는 흐리게, [다시 고르기]로 되돌린다.
 //   정해도 친구에게 알림은 가지 않는다(서버 알림 기능이 없음). 캘린더에도 아직 넣지 않는다: 후보가 예시 옷이라 서버 캘린더가 모르는 옷이다.
 //   커뮤니티 API와 진짜 옷장이 연결되면 a.date 날짜로 캘린더 API(PUT /api/calendar/{date})에 넣는다
-// - 내 부탁은 맨 아래 '이 글 삭제'로 지운다 (12/3). 확인 창을 거쳐 지우고 커뮤니티로 돌아간다. 친구들이 보낸 조합도 함께 사라진다
-// 아직 API가 없어 useMockStore의 asks를 바꾼다 (proposeAsk, chooseProposal, deleteAsk). 커뮤니티 API가 생기면 삭제는 서버 요청으로 바꾼다
+// - 내 부탁은 맨 아래 '부탁 취소'로 내린다 (12/3). 팀 정책(GitHub 이슈 #181)상 작성자는 부탁을 '취소'할 수 있고,
+//   취소하면 친구들이 더는 조합을 보낼 수 없다. 서버에서는 기록을 지우지 않는 취소다(DELETE /outfit-requests/{id}, 물리 삭제 아님).
+//   확인 창을 거쳐 취소하고 커뮤니티로 돌아간다. 취소한 기록을 화면에 어떻게 보여 줄지는 FE·BE가 아직 합의 전이라 지금은 목록에서 뺀다
+// 아직 API가 없어 useMockStore의 asks를 바꾼다 (proposeAsk, chooseProposal, cancelAsk). 커뮤니티 API가 생기면 취소는 서버 요청으로 바꾼다
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
@@ -32,8 +34,8 @@ function Board({ items }: { items: Item[] }) {
 export default function CommunityAsk() {
   const nav = useNavigate()
   const { id } = useParams()
-  const { asks, items, friends, proposeAsk, chooseProposal, deleteAsk } = useMockStore(useShallow((s) => ({
-    asks: s.asks, items: s.items, friends: s.friends, proposeAsk: s.proposeAsk, chooseProposal: s.chooseProposal, deleteAsk: s.deleteAsk,
+  const { asks, items, friends, proposeAsk, chooseProposal, cancelAsk } = useMockStore(useShallow((s) => ({
+    asks: s.asks, items: s.items, friends: s.friends, proposeAsk: s.proposeAsk, chooseProposal: s.chooseProposal, cancelAsk: s.cancelAsk,
   })))
   const me = useSessionStore((s) => s.me)
   // 골라 주기에서 종류마다 고른 옷 id와 한마디. 보내기 전까지 이 화면에서만 쓴다
@@ -89,17 +91,18 @@ export default function CommunityAsk() {
               <div className="cm-grid">{clothes(a.cands).map((it) => <div key={it.id} className="cm-tile">{it.img && <img src={it.img} alt={it.name} />}</div>)}</div>
             </>
           )}
-          {/* 내 부탁 글 삭제 (12/3): 커뮤니티 글의 '이 글 삭제'(Post.tsx)와 같은 모양·확인 창.
+          {/* 부탁 취소 (12/3, 정책 이슈 #181): 커뮤니티 글의 '이 글 삭제'(Post.tsx)와 같은 모양의 빨간 글자 링크와 확인 창.
+              정책상 '삭제'가 아니라 '취소'라 문구도 취소로 쓴다. 확인 창의 닫는 버튼은 '취소'와 헷갈리지 않게 '닫기'로 둔다.
               창 안의 버튼이라 nav()가 아니라 go(): 창을 열 때 쌓은 방문 기록 칸을 커뮤니티로 바꿔 끼워 뒤로가기가 꼬이지 않게 한다 */}
           <button className="link danger" style={{ marginTop: 10 }} onClick={() => openModal(() => (
             <>
-              <h3>이 글을 삭제할까요?</h3><p className="sub">친구들이 보낸 조합도 함께 사라지고, 되돌릴 수 없어요</p>
+              <h3>이 부탁을 취소할까요?</h3><p className="sub">취소하면 친구들이 더는 조합을 보낼 수 없어요</p>
               <div className="row2 mt18">
-                <button className="btn" onClick={closeAll}>취소</button>
-                <button className="btn solid" onClick={() => { closeAll(); go('/community'); deleteAsk(a.id); toast('글을 삭제했어요') }}>삭제</button>
+                <button className="btn" onClick={closeAll}>닫기</button>
+                <button className="btn solid" onClick={() => { closeAll(); go('/community'); cancelAsk(a.id); toast('부탁을 취소했어요') }}>부탁 취소</button>
               </div>
             </>
-          ))}>이 글 삭제</button>
+          ))}>부탁 취소</button>
         </div>
       </section>
     )
