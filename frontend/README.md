@@ -27,11 +27,11 @@ npm run lint     # oxlint로 코드 검사
 | `src/pages/` | 화면 하나 = 파일 하나 (홈, 옷장, 옷 등록, 캘린더, 커뮤니티와 그 안의 친구·코디 부탁 화면, 글 보기, MY, 설정, 회원 탈퇴, 로그인, 첫 설정) |
 | `src/components/` | 공통 부품 (폰 틀·하단 탭, 옷 사진 칸, 아이콘, 코디 올리기) |
 | `src/queries/` | 서버 데이터 (TanStack Query). 옷장·캘린더·저장한 코디·날씨·코디 추천·친구를 훅(`useItems` 등)으로 읽고 바꾼다 |
-| `src/stores/` | 화면 상태 저장소 (Zustand). 탭·필터, 홈 선택, 로그인 상태, 열린 창, 아직 API가 없는 가짜 데이터(`mock.ts`) |
+| `src/stores/` | 화면 상태 저장소 (Zustand). 탭·필터, 홈 선택, 로그인 상태, 열린 창, 아직 프론트에 연결하지 않은 가짜 데이터(`mock.ts`) |
 | `src/rules.ts`, `src/actions.ts` | 상태가 없는 규칙·계산(조사, 날짜 문구, 홈 줄 계산) / 여러 저장소를 함께 바꾸는 일(로그아웃 정리, 하단 탭 다시 누르기) |
 | `src/ui.tsx` | 알림·아래 창·가운데 창 (`toast`, `openSheet`, `openModal`) |
 | `src/nav.ts` | 창 안의 버튼에서 화면 옮기기 |
-| `src/api/` | 백엔드 요청 함수. 지금은 로그인(`/api/auth/me`, 로그아웃, Google 로그인 시작)과 옷(사진 분석, 확정 저장, 옷장 목록·상세·삭제·이름·메모 수정·추천 제외 변경)이 있다. 코디 추천·선택(`outfits.ts`, 홈의 [코디 추천받기]·[이 코디로 입을래요])과 캘린더·저장한 코디(`calendar.ts`, 캘린더 화면)도 있다 |
+| `src/api/` | 백엔드 요청 함수 (`client.ts` 공통 요청, `error.ts` 에러). 로그인(`auth.ts`), 옷(`items.ts`), 날씨(`weather.ts`), 코디 추천·선택(`outfits.ts`), 캘린더·저장한 코디(`calendar.ts`), 친구(`friends.ts`)는 백엔드와, 내 지역(`region.ts`)은 카카오 지도와 연결. 도메인별 계약은 `docs/knowledge/playbooks/API_CONTRACTS.md` |
 | `src/data/` | 가짜 데이터(`seed.ts`)와 타입. 백엔드 API가 생기면 가짜 데이터 대신 `src/queries/`의 훅으로 바꾼다 |
 | `src/styles/` | `proto.css`(프로토타입 스타일) 위에 `luxe.css`(지금 디자인)를 덮어씀 |
 | `src/assets/` | 옷 사진, 커뮤니티 사진 |
@@ -69,7 +69,7 @@ frontend/
 │  │  ├─ session.ts       로그인 여부, 첫 설정, 내 프로필·취향, 내 지역 (useSessionStore)
 │  │  ├─ home.ts          홈에서 고른 옷·보기·스타일·서버 추천 (useHomeStore, useHomeCombo)
 │  │  ├─ upload.ts        옷 등록 사진 묶음과 진행 (useUploadStore)
-│  │  └─ mock.ts          아직 API가 없는 가짜 데이터: 홈 코디 줄의 옷, 입은 기록, 커뮤니티 (useMockStore)
+│  │  └─ mock.ts          아직 프론트에 연결하지 않은 가짜 데이터: 홈 코디 줄의 옷, 트렌드 코디의 입기·저장, 커뮤니티 (useMockStore)
 │  ├─ api/                백엔드(closet-service) 요청 함수
 │  │  ├─ client.ts        공통 요청(closetFetch): 세션 쿠키 같이 보내기, CSRF 토큰 붙이기
 │  │  ├─ auth.ts          로그인 확인(fetchMe), 내 정보 저장(updateProfile), 로그아웃(logout), Google 로그인 주소(GOOGLE_LOGIN_URL)
@@ -152,7 +152,7 @@ stores/의 저장소 (useViewStore, useHomeStore …) ──고른 값만──�
 6. 화면 이동은 컴포넌트 안에서는 `useNavigate()`, 창 안의 버튼처럼 컴포넌트 밖에서는 `nav.ts`의 `go`를 씁니다.
 
 - 저장은 메모리뿐입니다. 새로고침하면 서버 데이터는 다시 받고, 화면 상태와 가짜 데이터는 처음 상태로 돌아갑니다. (기기에 남기는 것은 다크 모드 `clueless.theme`, 성별 `clueless.gender`, 위치 기록·격자뿐입니다)
-- **로그인과 옷장(목록·상세·삭제·이름·메모 수정·추천 제외 변경)·옷 등록(분석·확정 저장)·날씨(위쪽 날씨 칸)를 뺀 모든 데이터는 아직 `seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082) 두 서비스입니다. `closet-service`에는 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인. API 명세: [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)). 프론트는 옷장 화면에 목록·상세·삭제와 이름·메모 수정·추천 제외 변경을, 옷 등록 화면에 분석·확정 저장을 연결했고, 추천 API는 아직 없습니다. 추천 제외 변경(`PATCH`의 `recommend_yn`)은 BE 문서상 배포 전이라 개발 서버 반영 여부를 BE와 확인해야 합니다. 로그인과 옷장·옷 등록만 `closet-service`와 연결되어 있습니다. (아래 [로그인](#로그인-백엔드-연결))
+- **로그인·옷(등록·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구는 서버와 연결되어 있고, 나머지(커뮤니티 글·코디 부탁, 홈 코디 줄 등)는 아직 `useMockStore`·`seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082, 코디 추천·선택) 두 서비스입니다. 도메인별 계약과 BE에는 있지만 아직 연결하지 않은 API는 [`docs/knowledge/playbooks/API_CONTRACTS.md`](docs/knowledge/playbooks/API_CONTRACTS.md), BE 원문 명세는 [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)(옷장·캘린더 등)와 [`backend/docs/OUTFIT_API.md`](../backend/docs/OUTFIT_API.md)(추천·선택)에 있습니다.
 - API가 열리면 서비스별로 `seed.ts`가 하던 일을 `src/api/`의 요청 함수가 대신합니다. 그때까지는 같은 함수가 가짜 데이터를 돌려주는 방식으로 넘어갑니다. 자세한 방법은 [`docs/API_CONVENTION.md`](docs/API_CONVENTION.md)를 참고하세요.
 - 화면 구성에만 쓰는 보기 상태(`kView`, `cTab` 등)는 `useViewStore`에 있어서, 탭을 옮겨 다녀도 유지됩니다.
 - 날짜는 `YYYY-MM-DD` 문자열로 저장하고 "며칠 전" 같은 문구는 그릴 때 계산합니다 (`data/dates.ts`). 홈에서 고른 옷은 옷 id(`useHomeStore`의 `pick`)로 기억합니다.
