@@ -2,13 +2,14 @@
 // - 주소: /community/friends/:user 또는 MY에서 연 /my/friends/:user (user는 상대 회원 id = 친구 API의 friendId, 12/3).
 //   친구 목록(GET /api/friends, queries/friends.ts의 useFriends)에 없으면(끊었거나 잘못된 주소) 같은 쪽 친구 화면으로 돌려보낸다.
 //   목록을 불러오는 중에는 돌려보내지 않고 기다린다
-// - 12/3 친구 API(#177) 연결: 이름과 '옷 N벌 공개'(sharedItemCount)는 서버 값이다. 친구가 공개한 옷 사진은
-//   아직 API가 없어서 비워 두고 '아직 볼 수 없어요'만 보여 준다 (가짜 예시 옷으로 채우지 않기로 함)
+// - 12/3 친구 API(#177) 연결: 이름과 '옷 N벌 공개'(sharedItemCount)는 서버 값이다
+// - 12/4 '옷장' 탭은 주석으로 숨겼다(#231): 친구가 공개한 옷 목록·사진 API가 아직 없어 늘 '볼 수 없어요'만 보였다. 지금은 OOTD만 보인다.
+//   되살릴 때는 '옷장 탭 (숨김)'이라고 적힌 주석 네 곳(useState 가져오기, 탭 상태, 탭 버튼, 탭 내용)을 풀고 OOTD 표시(span)를 지운다
 // - 12/4 OOTD API 연결: OOTD 탭은 서버 글 목록(useOotdFeed)에서 이 친구 글(authorId = 친구 id)만 고른다.
 //   작성자로 거르는 API가 없어 받은 페이지(20개씩) 안에서 고르고, 더 받을 페이지가 있으면 [더 보기]
 // - '친구 끊기': 확인 창에서 한 번 더 묻고 서버에 끊는다(DELETE /api/friends/{friendId}). 끊으면 친구 목록을 다시 받아,
 //   이 친구가 목록에서 빠지면 아래 Navigate가 친구 화면으로 돌려보낸다
-import { useState } from 'react'
+// 옷장 탭 (숨김): import { useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { Back } from '../components/Icons'
 import { Face } from '../components/Face'
@@ -45,8 +46,8 @@ export default function CommunityFriend() {
   const friends = useFriends()
   // 서버 글 목록. OOTD 탭에서 이 친구 글만 고른다
   const feed = useOotdFeed()
-  // 옷장 / OOTD 탭. 이 화면에서만 쓰고 다른 친구로 가면 다시 옷장부터 보여 주면 돼서 useState에 둔다
-  const [tab, setTab] = useState<'closet' | 'ootd'>('closet')
+  // 옷장 탭 (숨김): 옷장 / OOTD 탭. 이 화면에서만 쓰고 다른 친구로 가면 다시 옷장부터 보여 주면 돼서 useState에 둔다
+  // const [tab, setTab] = useState<'closet' | 'ootd'>('closet')
   if (!friends.data) {
     return (
       <section className="screen on" id="s-friend">
@@ -72,15 +73,21 @@ export default function CommunityFriend() {
         {/* 친구 끊기: 되돌리기 번거로운 일이라 큰 버튼 대신 작은 회색 글씨로 아래에 둔다 (12/3 요청) */}
         <button className="link cm-unfriend" onClick={() => openModal(() => <Unfriend user={f.user} nick={f.nick} />)}>친구 끊기</button>
       </div>
+      {/* '옷장' 탭은 숨김 (12/4, #231): 친구가 공개한 옷 목록·사진 API(COMMUNITY_API_LIST 2절 GET /friends/{friendId}/closet/items 등)가 아직 없다.
+          공개한 옷 수는 위 '옷 N벌 공개'(sharedItemCount)로 보인다. 되살릴 때는 파일 맨 위 설명대로 '옷장 탭 (숨김)' 주석을 푼다.
+          탭이 하나뿐이라 누를 수 없는 표시(span)로 둔다: 눌러도 아무 일 없는 버튼이 키보드 포커스만 받지 않게 (#231 리뷰 7번) */}
       <div className="tabs cm-tabs">
+        {/* 옷장 탭 (숨김): 풀면 아래 span 대신 두 탭 버튼을 쓴다
         <button className={tab === 'closet' ? 'on' : ''} onClick={() => setTab('closet')}>옷장 {f.sharedCount}</button>
-        <button className={tab === 'ootd' ? 'on' : ''} onClick={() => setTab('ootd')}>OOTD{feed.posts ? ` ${posts.length}${feed.hasMore ? '+' : ''}` : ''}</button>
+        <button className={tab === 'ootd' ? 'on' : ''} onClick={() => setTab('ootd')}>OOTD{feed.posts ? ` ${posts.length}${feed.hasMore ? '+' : ''}` : ''}</button> */}
+        <span className="tab-only">OOTD{feed.posts ? ` ${posts.length}${feed.hasMore ? '+' : ''}` : ''}</span>
       </div>
       <div className="pad">
+        {/* 옷장 탭 (숨김): 풀면 아래 OOTD 내용 앞에 이 분기를 다시 둔다 (닫는 괄호는 OOTD 내용 끝의 ')}' 앞에 ')' 하나 더)
         {tab === 'closet' ? (
-          /* 친구의 공개 옷 목록 API가 아직 없어 비워 둔다 */
           <p className="empty">친구가 공개한 옷은 아직 볼 수 없어요</p>
-        ) : !feed.posts ? (feed.isError
+        ) : !feed.posts ? (… 아래 OOTD 내용 …)} */}
+        {!feed.posts ? (feed.isError
           ? <div className="empty">{errorText(feed.error)}<br /><button className="btn mt8" onClick={() => void feed.refetch()}>다시 불러오기</button></div>
           : <p className="note">불러오는 중이에요</p>
         ) : (

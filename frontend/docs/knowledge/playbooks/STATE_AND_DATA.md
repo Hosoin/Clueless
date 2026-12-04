@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 서버에서 받은 것 | TanStack Query 캐시 (`src/queries/`) | 옷장, 캘린더, 저장한 코디, 친구, 날씨, 추천 |
 | 탭을 옮겨도 남을 화면 상태 | Zustand (`src/stores/`) | 탭·필터·정렬(`view.ts`), 홈 선택(`home.ts`), 로그인 정보(`session.ts`) |
-| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 친구에게 보여 줄 옷(`shared`, 공개 설정 API 없음), 홈 코디 줄의 옷, 트렌드 코디의 입기·저장. OOTD·코디 부탁은 12/4부터 서버 |
+| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 홈 코디 줄의 옷, 트렌드 코디의 입기·저장. OOTD·코디 부탁·옷 친구 공개(`shareYn`)는 12/4부터 서버 |
 | 한 컴포넌트 안에서만 | `useState` | 창 안에서 고치는 중인 값 |
 | 기기에 남길 것 | `localStorage` (`clueless.*` 키, 아래 표) | 다크 모드, 성별, 위치 |
 
@@ -32,6 +32,7 @@
 절차 (새 쓰기 기능):
 1. `api/`에 요청 함수를 만듭니다.
 2. `queries/`에 `useMutation` 훅을 만들고 `onSuccess`에서 **그 데이터를 보여 주는 모든 키**를 무효화합니다. 옷 이름·사진은 캘린더와 저장한 코디에도 보이니 같이 무효화합니다.
+   - 예외: 여러 벌을 한 벌씩 차례로 바꾸는 쓰기(친구 공개 `useSetShared`)는 훅이 `onMutate`에서 진행 중인 **목록** 다시 받기를 멈추고(`cancelQueries`로 `lists`·`byCategory`만. 상세는 `fetchQuery`라 멈추면 `CancelledError`를 던져 빼야 함) `onSuccess`에서 캐시 값만 바로 고칩니다(`setQueriesData`). 무효화는 부르는 쪽이 다 보낸 뒤 한 번 합니다(`ShareGrid`는 기다린 뒤 칸을 풂, 옷 크게 보기 창은 `onSettled`에서). 한 벌마다 무효화하면 같은 목록을 여러 번 받고, 기다리지 않으면 예전 값이 잠깐 보입니다 (#231).
 3. 409처럼 "이미 그렇다"는 실패는 `onError`에서 캐시를 다시 받고 안내합니다 (예: `useSaveRecommendation`의 '이미 저장한 코디예요').
 4. 진행 중 버튼을 막으려면 busy 훅(`useCalendarBusy`, `useOutfitsBusy`, `useRecommendBusy`)을 씁니다.
 

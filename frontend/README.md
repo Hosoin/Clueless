@@ -123,6 +123,7 @@ frontend/
 │  │  ├─ PostCard.tsx     커뮤니티 글 카드 (커뮤니티 격자, 친구 프로필이 같이 씀)
 │  │  ├─ StyleGrid.tsx    좋아하는 스타일 고르기 격자 (첫 설정·설정에서 같이 씀)
 │  │  ├─ PullRefresh.tsx  당겨서 새로고침 (커뮤니티 첫 화면·친구 화면)
+│  │  ├─ ShareGrid.tsx    친구에게 보여 줄 옷 고르기 칸(ShareGrid)과 부탁 쓰기용 아래 창 내용(ShareSheet)
 │  │  ├─ Icons.tsx        선 아이콘
 │  │  └─ WriteSheet.tsx   내 글 수정 창의 내용(`Write`). 여는 함수는 sheets.tsx의 `writeSheet`
 │  ├─ styles/             proto.css(기본) 위에 luxe.css(확정 디자인)를 덮어씀. dark.css는 다크 모드일 때만 색 변수를 바꿈
