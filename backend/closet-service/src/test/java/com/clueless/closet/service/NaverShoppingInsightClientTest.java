@@ -43,19 +43,43 @@ class NaverShoppingInsightClientTest {
                     client-id: synthetic-id
                     client-secret: synthetic-secret
                 """);
-        new ApplicationContextRunner()
+        clientContext().withPropertyValues("spring.config.additional-location=" + yaml.toUri())
+                .run(context -> assertThat(context.getBean(NaverShoppingInsightClient.class).hasCredentials()).isTrue());
+    }
+
+    @Test
+    void bindsClientIdAndClientSecretFromBootRunEnvImport(@TempDir Path temp) throws Exception {
+        Path dotenv = Files.writeString(temp.resolve(".env"), """
+                NAVER_CLIENT_ID=synthetic-id
+                NAVER_CLIENT_SECRET=synthetic-secret
+                """);
+        clientContext().withPropertyValues("spring.config.import=optional:" + dotenv.toUri() + "[.properties]")
+                .run(context -> {
+                    var env = context.getEnvironment();
+                    assertThat(env.getProperty("naver.shopping-insight.client-id")).isEqualTo("synthetic-id");
+                    assertThat(env.getProperty("naver.shopping-insight.client-secret")).isEqualTo("synthetic-secret");
+                    assertThat(context.getBean(NaverShoppingInsightClient.class).hasCredentials()).isTrue();
+                });
+    }
+
+    @Test
+    void hasNoCredentialsWhenEnvAndExternalYamlAreAbsent() {
+        clientContext().run(context ->
+                assertThat(context.getBean(NaverShoppingInsightClient.class).hasCredentials()).isFalse());
+    }
+
+    private ApplicationContextRunner clientContext() {
+        return new ApplicationContextRunner()
                 .withInitializer(context -> {
                     var sources = context.getEnvironment().getPropertySources();
                     sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
                     sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
                     new ConfigDataApplicationContextInitializer().initialize(context);
                 })
-                .withPropertyValues("spring.config.location=classpath:/application.yml",
-                        "spring.config.additional-location=" + yaml.toUri())
+                .withPropertyValues("spring.config.location=classpath:/application.yml")
                 .withBean(PropertySourcesPlaceholderConfigurer.class)
                 .withBean(ObjectMapper.class, () -> JSON)
-                .withUserConfiguration(NaverShoppingInsightClient.class)
-                .run(context -> assertThat(context.getBean(NaverShoppingInsightClient.class).hasCredentials()).isTrue());
+                .withUserConfiguration(NaverShoppingInsightClient.class);
     }
 
     @Test
