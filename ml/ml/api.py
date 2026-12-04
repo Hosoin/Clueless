@@ -349,7 +349,6 @@ class RecommendResponse(BaseModel):
 
 class TidyResult(BaseModel):
     image_webp_base64: str  # 옷장 화면용 (정사각 1024, 베이지 배경, WebP). 백엔드가 closet-images/tidy/…webp에 저장
-    avatar_png_base64: str  # 아바타용 투명 PNG (정사각 1024, 종류별 기준 위치). 백엔드가 closet-images/avatar/…png에 저장
     passed: bool  # 같은 옷·같은 색인지 (유사도 0.75 이상 + 색 차이 25 이하). false면 백엔드는 크롭을 그대로 쓴다
     similarity: float  # 원본 크롭과 결과의 FashionCLIP 유사도 (배경 제거 후)
     color_shift: float  # 원본 크롭과 결과의 옷 색 차이 (Lab ΔE, 정상 10 이하)
@@ -364,7 +363,7 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
                  photo_color: str | None = Form(None),  # 분석이 사진에서 고른 색 (사용자가 색을 바꿨는지 판단, 없으면 지금 기준)
                  item_id: str | None = Form(None, max_length=64),  # 옷 id (선택). 로그에만 남김: 정리가 실패한 옷을 찾기 위해
                  clf: GarmentClassifier = Depends(get_classifier)) -> TidyResult:
-    """크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진 + 아바타용 투명 PNG. 20초 안팎, 1장 약 $0.023.
+    """크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진. 20초 안팎, 1장 약 $0.023.
     백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기."""
     crop = read_image(image).convert("RGB")
     size = crop.size
@@ -383,13 +382,12 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
         log_event(event="tidy_failed", status=e.status, error=type(e.__cause__).__name__ if e.__cause__ else None, **item)
         raise HTTPException(e.status, str(e)) from e
     with _lock:
-        garment, shown, white = tidy.postprocess(clf, png, category)
+        _, shown, white = tidy.postprocess(clf, png, category)  # 투명 PNG(첫 값)는 응답에 넣지 않음 (12/4, 백엔드가 쓰지 않음)
         ok, sim, shift, recolored = tidy.judge(clf, crop, white, color, photo_color)  # 사용자가 색을 바꿨으면 그 색 기준
     cost = tidy.cost_usd(usage)
     log_event(event="tidy", **item, recolored=recolored, passed=ok, reasons=tidy.fail_reasons(ok, sim, shift, recolored), ms=round((time.perf_counter() - start) * 1000), similarity=round(sim, 3), color_shift=round(shift, 1), cost_usd=cost,
               prompt_version=tidy.PROMPT_VERSION)
-    return TidyResult(image_webp_base64=base64.b64encode(tidy.to_webp(shown)).decode(),
-                      avatar_png_base64=base64.b64encode(tidy.to_rgba_png(garment)).decode(), passed=ok, color_shift=round(shift, 1),
+    return TidyResult(image_webp_base64=base64.b64encode(tidy.to_webp(shown)).decode(), passed=ok, color_shift=round(shift, 1),
                       similarity=round(sim, 3), description=desc, prompt_version=tidy.PROMPT_VERSION, cost_usd=cost)
 
 
@@ -406,7 +404,7 @@ class FittingItem(BaseModel):
     sleeve: Literal["민소매", "반팔", "7부", "긴팔"] | None = None
     print_name: Literal["무지", "스트라이프", "체크", "도트", "플라워", "프린트"] | None = Field(None, alias="print")
     fit: Literal["슬림", "레귤러", "루즈", "오버핏"] | None = None  # 사용자가 고른 핏 (없으면 사진 그대로)
-    image_url: str = Field(..., max_length=4096)  # 옷 사진 읽기 링크 (Blob SAS, 몇 분이면 충분). 아바타용 투명 PNG가 있으면 그것, 없으면 확정 크롭
+    image_url: str = Field(..., max_length=4096)  # 옷 사진 읽기 링크 (Blob SAS, 몇 분이면 충분). 정리 사진이 있으면 그것, 없으면 확정 크롭
 
 
 class FittingRequest(BaseModel):

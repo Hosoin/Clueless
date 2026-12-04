@@ -133,6 +133,7 @@ API의 모든 이름은 **프론트 `frontend/src/data/seed.ts`와 같아요**: 
 - 응답 모양은 그대로 (`passed`가 위 기준). 로그 `tidy` 이벤트에 `recolored`
 - 실패 원인 기록 (12/3): 요청에 `item_id`(옷 id, 선택, 64자 이하)를 함께 보내면 로그에만 남김. 로그 `tidy`·`tidy_failed` 이벤트에 옷 정보(`item_id`·`category`·`subcategory`·`color`·`photo_color`·`sleeve`·`print`, 예전 캡처를 다시 잘랐는지 `recropped`)와 실패 이유 `reasons`(`similarity` 모양이 다름, `color` 색이 다름, `recolor` 고른 색으로 안 바뀜, 통과면 빈 목록)를 남김. 사진·링크·키는 남기지 않음. **백엔드 할 일(선택):** 정리 요청에 `item_id` 추가
 - Azure 연결 끊김 (12/3): Azure가 응답 없이 연결을 끊으면(RemoteDisconnected 등) 옷 정리·피팅 모두 **500이 아니라 502** (전엔 500이 나고 로그도 안 남았음). 로그 `tidy_failed`·`fitting_failed`에 원인 이름 `error`(예: `RemoteDisconnected`, `HTTPError`, `URLError`). 백엔드는 지금처럼 502면 잠시 뒤 다시
+- 아바타용 투명 PNG 뺌 (12/4): 응답에서 `avatar_png_base64` 칸이 없어짐 (응답 크기 중앙 약 420KB → 40KB). 백엔드는 #167부터 이 칸을 읽지 않으므로 할 일 없음. 나머지 칸은 그대로
 
 **목업 채우기 (`fill_mockups: true`, 이슈 #154)**
 - 목업: Blob `closet-images/mockups/v1/{top|bottom|outer|dress|layer}/{세부}_{white|black}.webp` (24종 × 화이트 `#FFFDF7`·블랙 `#222222`, 목록은 같은 폴더 `manifest.json` = `ml/mockups.py`). 덧입기 목업은 채우기에 쓰지 않음
