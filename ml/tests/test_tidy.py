@@ -82,6 +82,27 @@ assert not tidy.judge(_Clf(), black, black, "그레이", "블랙")[0]  # 사용�
 assert not tidy.judge(_Clf(), black, gray, "블랙", "블랙")[0]  # 색을 안 바꿨는데 결과 색이 바뀌면 실패 (지금 기준)
 assert not tidy.judge(_Clf(), black, gray, "그레이")[3]  # 분석 색을 모르면(백엔드 배포 전) 지금 기준
 assert tidy.judge(_Clf(), black, black, "블랙", "블랙")[0]
+# 분석은 네이비라 했지만 사진의 옷 색은 이미 블랙 견본에 가장 가까움(12/3 실사용 #158): 색을 바꾼 것이 아니므로 보통 기준
+dark = shirt((24, 27, 34))
+ok, _, _, recolored = tidy.judge(_Clf(), dark, dark, "블랙", "네이비")
+assert ok and not recolored
+assert not tidy.judge(_Clf(), dark, shirt((200, 40, 40)), "블랙", "네이비")[0]  # 그래도 결과 색이 틀어지면 실패
+
+
+class _LostResult:  # 옷이 그려진 사진에서만 옷을 찾음 (한 색으로 찬 결과에서는 못 찾음)
+    def mask(self, im):
+        return np.full((im.size[1], im.size[0]), bool(np.asarray(im).std(axis=(0, 1)).any()))
+
+
+_lost = _Clf()
+_lost.remover = _LostResult()
+_blank = Image.new("RGB", (64, 64), (24, 27, 34))
+_sim = tidy.similarity
+tidy.similarity = lambda clf, crop, out: 0.9  # 모양은 통과라고 쳐도
+ok, _, shift, recolored = tidy.judge(_lost, dark, _blank, "블랙", "네이비")
+assert not ok and shift == 0.0 and not recolored  # 이름만 달랐던 옷: 결과에 옷이 없으면 색 차이 0이어도 실패
+assert tidy.fail_reasons(ok, 0.9, shift, recolored) == ["no_garment"]  # 로그에서 옷 미검출을 구분
+tidy.similarity = _sim
 
 
 class _EmptyMask:  # 원본에서 옷을 못 찾음 (마스크가 빔)
@@ -174,6 +195,17 @@ assert ev["passed"] is False and ev["reasons"] == ["similarity"] and ev["item_id
 assert ev["subcategory"] == "니트" and ev["color"] == "블랙" and ev["recropped"] is False and "photo_color" not in ev
 assert not any(isinstance(v, str) and ("http" in v or "base64" in v) for v in ev.values())
 assert client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data={**form, "item_id": "x" * 65}).status_code == 422
+# 보내는 프롬프트도 judge와 같은 기준: 이름만 다르면 다시 칠하라고 하지 않고, 사진 색이 정말 다르면 그 색으로
+sent = []
+_generate = tidy.generate
+tidy.generate = lambda image, prompt: (sent.append(prompt) or png("beige"), {})
+tidy.median_color = lambda clf, im: np.array([24, 27, 34])  # 사진의 옷 색은 이미 블랙
+client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data={**form, "photo_color": "네이비"})
+assert "Change the garment's main fabric color" not in sent[-1] and "color and shade" in sent[-1]
+tidy.median_color = lambda clf, im: np.array([200, 40, 40])  # 사진은 빨강인데 사용자가 블랙을 고름
+client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png")}, data={**form, "photo_color": "레드"})
+assert "Change the garment's main fabric color to black" in sent[-1]
+tidy.generate, tidy.median_color = _generate, lambda clf, im: None
 assert tidy.fail_reasons(True, 0.5, 40.0, False) == []
 assert tidy.fail_reasons(False, 0.9, 40.0, False) == ["color"] and tidy.fail_reasons(False, 0.5, 40.0, False) == ["similarity", "color"]
 assert tidy.fail_reasons(False, 0.9, 40.0, True) == ["recolor"] and tidy.fail_reasons(False, 0.5, 40.0, True) == ["similarity"]

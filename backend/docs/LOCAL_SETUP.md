@@ -60,6 +60,15 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 3. **실제 Google 로그인:** `closet-service`를 실행하고 `http://localhost:8081/oauth2/authorization/google`을 브라우저로 연다. 승인 후 백엔드가 설정된 FE 주소(기본 `http://localhost:5173/home`)로 `302` 리디렉션하는지 확인한다. Google 콜백은 `http://localhost:8081/login/oauth2/code/google`로 유지한다. FE 서버 실행과 복귀 경로 라우팅은 별도이며, FE 화면이 열리지 않는 것만으로 로그인 실패를 단정하지 않는다. **처음 사용하는 계정이면 연결된 DB에 실제 회원 행이 생성된다.** 같은 계정으로 재로그인하면 내부 ID를 재사용한다.
 4. **세션 확인:** 같은 브라우저에서 `http://localhost:8081/api/auth/me`를 열어 `200`과 본인 정보를 확인한다. [API 명세의 로그아웃 예시](AUTH_API.md#브라우저-확인-예시)로 `POST /api/auth/logout` → `204`, 다시 `/me` → `401`까지 확인한다. 브라우저로 로그인한 뒤 별도의 `curl`이나 Postman을 열면 세션 쿠키가 공유되지 않는다.
 
+## 홈 패션 클릭 추이 (#226)
+
+- `naver.shopping-insight.enabled`는 **기본 `true`**다. 키가 없거나 형식이 맞지 않으면 외부 호출을 건너뛰고 빈 `PREPARING` 응답을 반환한다. 앱 기동과 `/test` 응답에는 영향이 없다. `false`로 덮어쓰면 갱신이 꺼지고 `DISABLED`를 반환한다.
+- `bootRun`에서 트렌드를 사용하려면 `backend/.env`에 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`을 직접 입력한다. JAR을 직접 실행할 때는 `.env`를 자동으로 읽지 않으므로 실행 환경에 같은 두 변수를 지정한다.
+- 기존 외부 YAML은 그대로 사용할 수 있다. 예를 들어 `--spring.config.additional-location=optional:file:${HOME}/.config/clueless/issue-226/application-local.yml` 앱 인자로 지정한 파일의 `naver.shopping-insight.client-id`, `naver.shopping-insight.client-secret`이 기본 매핑을 덮어쓴다. 실제 호출 없이 실행하려면 `./gradlew :closet-service:bootRun --args='--naver.shopping-insight.enabled=false'`처럼 명시적으로 끈다(JAR 실행 시 동일한 앱 인자를 전달). `.env`와 키 파일은 커밋·JAR·프런트 설정·로그에 넣지 않는다.
+- [네이버 클라우드 API 이용약관](https://www.ncloud.com/policy/terms/opapi) 제5조 8항의 캐시·가공·재표시 허용 여부와 허용 보관 기간은 미확인이다. 24시간 TTL은 기술 설계값이지 약관상 허용 기간이 아니다. 실제 서비스에서 데이터를 사용하기 전에 허용 범위를 확인한다.
+- 단일 인스턴스의 메모리 캐시이며, 활성화 시 시작 직후 비동기 및 매일 06:00 KST에 갱신한다. 정상 갱신 시점부터 24시간 동안 유효하고, 기준일이 이전이면 `STALE`이다. 실패 시 만료 전 결과를 유지한다. 재시작하면 캐시를 다시 준비한다.
+- 초기 고정 후보 30개는 홈 기존 키워드 11개와 일반·계절 의류 19개다. 양쪽 최대 6개를 뽑을 때 결측·보합을 제외해도 후보가 남도록 한 시작점이며 전수 랭킹은 아니다. [HUB 키워드별 API](https://api.ncloud-docs.com/docs/naver-api-hub-shopping-insight-keywords)로 같은 `50000000` 카테고리에 5개씩 정상 갱신당 6회 조회한다. 14일 완전한 관측과 직전 평균 0 초과인 후보만 비교하며 누락은 0으로 대체하지 않는다. 각 키워드의 두 기간 평균 증감률(소수 둘째 자리 반올림)을 사용하며 배치 간 원본 비율은 비교하지 않는다.
+
 ## 자주 막히는 지점
 
 | 증상 | 먼저 확인할 것 |

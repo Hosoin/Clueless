@@ -143,7 +143,7 @@ docker compose -p clueless-closet-dev \
 
 deploy는 대상 이미지의 로컬 존재와 Compose 구성을 확인하고, 실행 중 이미지 ID에 `clueless-closet:rollback-<이미지ID>` 태그를 붙인다. 이후 이미지 override를 교체하고 closet만 `--no-deps --force-recreate --no-build --pull never`로 재생성한다. DB·ML·Caddy는 재생성하지 않으며 자동 롤백·건강 상태 보증은 하지 않는다.
 
-스크립트가 만든 `compose.closet-image.yaml`은 이미지 선택 override다. 이후 수동 Compose 명령에도 항상 **마지막 `-f`**로 넣어야 기본 파일의 옛 이미지로 돌아가지 않는다.
+스크립트가 만든 `compose.closet-image.yaml`은 이미지를 선택하고, 셸 또는 `backend/.env`의 선택 항목 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`을 `closet-service`에만 전달한다. 파일에는 실제 값이 아닌 Compose 참조만 저장된다. 이후 수동 Compose 명령에도 항상 **마지막 `-f`**로 넣어야 기본 파일의 옛 이미지로 돌아가지 않는다.
 
 ```sh
 docker compose -p clueless-closet-dev \
