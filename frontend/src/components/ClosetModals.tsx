@@ -10,7 +10,8 @@ import type { ClosetDetail } from '../api/items'
 import type { Item } from '../data/types'
 import { COLORS } from '../data/seed'
 import { useSavedOutfits } from '../queries/calendar'
-import { EXCLUDE_TOAST, invalidateItems, itemChangeFailed, useDeleteItem, usePendingExcludes, useSetExcluded, useSetShared, useUpdateItem } from '../queries/items'
+import { EXCLUDE_TOAST, invalidateItems, itemChangeFailed, useDeleteItem, useLiveItem, usePendingExcludes, useSetExcluded, useSetShared, useUpdateItem } from '../queries/items'
+import { TidyBadge, TidyNote, TidyRow } from './TidyBadge'
 import { hexOf, iga, worn } from '../rules'
 import { useMockStore } from '../stores/mock'
 import { closeAll, toast } from '../ui'
@@ -63,7 +64,9 @@ const closetName = (d: ClosetDetail) => d.name ?? ''
  *  추천 제외(recommend_yn)와 따로다. 진행 중인 코디 부탁의 후보 옷이면 409 → '진행 중인 코디 부탁에 포함된 옷은…' 알림, 없는 옷(404)이면 창을 닫는다.
  *  서버가 공개 여부를 주지 않으면(null) 줄만 '알 수 없음'으로 두고 버튼은 숨긴다.
  *  onEdit(field): 이름·메모 '변경', onDelete: '옷장에서 삭제' */
-export function ClosetDetailView({ d, onEdit, onDelete }: { d: ClosetDetail; onEdit: (field: 'name' | 'memo') => void; onDelete: () => void }) {
+export function ClosetDetailView({ d: opened, onEdit, onDelete }: { d: ClosetDetail; onEdit: (field: 'name' | 'memo') => void; onDelete: () => void }) {
+  // 창을 열 때 받은 상세(opened)로 시작하고, 사진 정리 중이면 몇 초마다 다시 받아 창을 연 채로도 사진·상태가 바뀐다 (12/4, BE #235)
+  const d = useLiveItem(opened)
   const setExcluded = useSetExcluded()
   const setShared = useSetShared()
   // 같은 옷의 추천 제외를 바꾸는 중이면(옷장의 '다시 추천받기'에서 보낸 것 포함) 버튼을 막는다
@@ -93,16 +96,21 @@ export function ClosetDetailView({ d, onEdit, onDelete }: { d: ClosetDetail; onE
     <>
       <div className="ph big">
         {d.previewUrl && <img src={d.previewUrl} alt="" />}
+        {/* 사진 정리 상태: 다듬는 중이면 흐리게 + [다듬는 중], 실패면 [원본 사진] (TidyBadge) */}
+        <TidyBadge tidy={d.tidy} large />
         <span className="chip" style={{ background: chip }} />
         <p className="lbl">{d.previewUrl ? '' : '사진 자리'}</p>
       </div>
       <h3>{closetName(d)}</h3>
+      <TidyNote tidy={d.tidy} />
       <dl>
         {/* 이름과 메모는 항상 보여 주고(메모가 없으면 '없음'), '변경'으로 서버에 고친다 */}
         <dt>이름</dt><dd>{closetName(d)}<button className="link alias-edit" onClick={() => onEdit('name')}>변경</button></dd>
         <dt>메모</dt><dd>{d.memo || '없음'}<button className="link alias-edit" onClick={() => onEdit('memo')}>변경</button></dd>
         <dt>종류</dt><dd>{d.cat}{d.sub ? ` · ${d.sub}` : ''}</dd>
         <dt>색</dt><dd>{d.color || '고르지 않음'}</dd>
+        {/* 사진 정리 상태 줄: 모름(null)·정리 대상 아님(NONE, 정리 기능 전 옷 대부분)이면 뺀다 (#237 리뷰 2번) */}
+        {d.tidy && d.tidy !== 'NONE' && <><dt>사진</dt><dd><TidyRow tidy={d.tidy} /></dd></>}
         {d.styles.length > 0 && <><dt>스타일</dt><dd>{d.styles.join(', ')}</dd></>}
         {d.tags.length > 0 && <><dt>태그</dt><dd>{d.tags.join(', ')}</dd></>}
         <dt>입은 횟수</dt><dd>{d.wearCount > 0 ? `${d.wearCount}번 입음` : '아직 안 입음'}</dd>

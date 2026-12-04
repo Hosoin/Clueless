@@ -223,12 +223,25 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
  *  - POST   /api/closet/items/{id}/confirm                      옷 확정 저장 (분석으로 만든 DRAFT를 옷장에 넣음, 204 본문 없음)
  * 서버 필드 이름은 이 파일 안에서 프론트 이름으로 바꾼다. 화면은 서버 필드 이름을 모른다 (API_CONVENTION 2장).
  * 옷 id는 서버가 큰 숫자(bigint)로 만들어서 문자열로 주고받는다. 앱의 Item.id(숫자)와는 다른 옷이라 따로 쓴다 (옷장 화면 전용).
+ * 목록·상세 응답의 tidyStatus(사진 AI 정리 상태, BE #235, 명세 FE_API_HANDOFF '의류 상세 응답' 아래)는 tidy로 바꾸고,
+ * DONE이면 사진 주소에 &tidy=done을 붙여 정리 사진을 새로 받게 한다(tidySrc). 화면: 옷장 카드(Closet.tsx)·옷 크게 보기(ClosetModals.tsx).
  * 가짜 데이터 상태(VITE_MOCK_CLOSET=true)면 서버 대신 아래 mockCloset을 쓴다. */
 
 /** 옷장 목록의 옷 한 벌. 카드에는 사진과 이름만 보여 준다. name·previewUrl은 null일 수 있다.
  *  isShared: 친구에게 공개한 옷인지 (서버 shareYn 'Y'/'N', 12/4 BE #229. 배포 여부는 API_CONTRACTS.md의 [확인 필요]). 응답에 칸이 없으면 null(모름) — 예전 서버에서도 깨지지 않게.
+ *  tidy: 사진 AI 정리 상태(서버 tidyStatus, 아래 TidyStatus, 12/4 BE #235). 응답에 칸이 없으면 null(표시 안 함).
  *  목록이 아닌 곳(홈의 추천 옷 등)에서 이 모양을 만들 때는 빼도 된다(없음 = 모름) */
-export type ClosetListItem = { id: string; name: string | null; previewUrl: string | null; isShared?: boolean | null }
+export type ClosetListItem = { id: string; name: string | null; previewUrl: string | null; isShared?: boolean | null; tidy?: TidyStatus | null }
+
+/** 옷 사진 AI 정리(가공) 상태 (12/4, BE #235). 확정한 뒤 서버가 뒤에서 사진을 정리한다(보통 20초 안팎).
+ *  - PENDING: 대기 · RUNNING: 진행 중 → 화면은 가공 중 [다듬는 중]
+ *  - DONE: 완료(사진 주소가 정리 사진을 줌) → 화면은 가공 완료(표시 없음)
+ *  - FAILED: 실패, 다시 시도하지 않음(원래 사진 그대로) → 화면은 가공 실패 [원본 사진]
+ *  - NONE: 정리 대상 아님. 사진이 없는 옷과 정리 기능 전에 확정한 옷 전부(BE 009 마이그레이션이 기존 옷을 NONE으로 채움, 확정 때만 PENDING)
+ *    → 화면은 아무 표시도 하지 않는다. 처음에는 실패와 같게 보였으나 기존 옷 거의 전부에 [원본 사진]이 붙어 바꿨다 (#237 리뷰 2번)
+ *  상태를 화면 문구로 바꾸는 판단(isTidying·tidyText 등)은 rules.ts에 있다 (api/는 요청·응답 검사만)
+ *  응답에 칸이 없으면(BE #235 배포 전 서버) null이고, 화면은 아무 표시도 하지 않는다 */
+export type TidyStatus = 'NONE' | 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED'
 
 /** 옷장 목록. totalCount는 필터를 적용한 뒤의 개수다 (빈 결과는 404가 아니라 totalCount 0, items 빈 배열) */
 export type ClosetList = { totalCount: number; items: ClosetListItem[] }
@@ -252,10 +265,11 @@ export type ClosetFilter = { category?: Category; color?: string; recommend?: 'Y
  *  - hex: 이 옷의 색 코드. 색 필터의 대표 색(COLORS)과 다를 수 있다
  *  - isExcluded: 추천에서 뺀 옷(recommend_yn이 'N')인지
  *  - isShared: 친구에게 공개한 옷(shareYn이 'Y')인지. 응답에 칸이 없으면 null (목록과 같음)
+ *  - tidy: 사진 AI 정리 상태(TidyStatus). 응답에 칸이 없으면 null (목록과 같음)
  *  - wearCount: 입은 횟수. 캘린더에 이 옷이 들어간 서로 다른 날 수(서울 기준 오늘까지)를 서버가 센다. 한 번도 안 입었으면 0 */
 export type ClosetDetail = {
   id: string; name: string | null; cat: Category; sub: string | null; color: string | null; hex: string | null
-  styles: string[]; tags: string[]; memo: string | null; isExcluded: boolean; isShared: boolean | null; previewUrl: string | null; wearCount: number
+  styles: string[]; tags: string[]; memo: string | null; isExcluded: boolean; isShared: boolean | null; tidy: TidyStatus | null; previewUrl: string | null; wearCount: number
 }
 
 /** 목록·상세 요청의 시간 제한(밀리초). 백엔드가 응답하지 않아도 무한히 기다리지 않게 한다 */
@@ -300,15 +314,22 @@ async function readObject(res: Response): Promise<Record<string, unknown>> {
 /** 문자열만 남긴 배열. 배열이 아니면 빈 배열 */
 const textList = (v: unknown): string[] => Array.isArray(v) ? v.filter(isText) : []
 
+/** 서버 tidyStatus(camelCase)를 TidyStatus로. 칸이 없거나 모르는 값이면 null(표시 안 함). BE #235 */
+const tidyOf = (v: unknown): TidyStatus | null =>
+  (v === 'NONE' || v === 'PENDING' || v === 'RUNNING' || v === 'DONE' || v === 'FAILED' ? v : null)
+/** 정리가 끝난(DONE) 옷의 사진 주소 끝에 &tidy=done을 붙인다. 서버의 사진 주소는 정리 전후로 같아서(BE #235),
+ *  그대로 두면 React·브라우저가 정리 전 사진을 계속 보여 준다. 서버는 id 말고 다른 쿼리는 보지 않는다(ClosetPreviewController) */
+const tidySrc = (url: string | null, tidy: TidyStatus | null) => (url && tidy === 'DONE' ? `${url}${url.includes('?') ? '&' : '?'}tidy=done` : url)
+
 /** 서버 shareYn('Y'/'N', camelCase 칸 이름)을 true/false로. 칸이 없거나 다른 값이면 null(모름). BE #229 */
 const sharedOf = (v: unknown): boolean | null => (v === 'Y' ? true : v === 'N' ? false : null)
 
 /** 가짜 데이터 상태에서 쓰는 옷장. 서버의 CONFIRMED 옷을 흉내 낸다. 삭제하면 여기서 빠지고, 새로고침하면 처음으로 돌아온다 */
 let mockCloset: ClosetDetail[] = [
-  { id: '104', name: '아이보리 니트', cat: '상의', sub: '니트', color: '아이보리', hex: '#F1E9D6', styles: ['미니멀'], tags: ['데일리'], memo: null, isExcluded: false, isShared: null, previewUrl: null, wearCount: 3 },
-  { id: '103', name: '블랙 슬랙스', cat: '하의', sub: '슬랙스', color: '블랙', hex: '#1E2235', styles: ['클래식'], tags: [], memo: '출근할 때 입기 좋음', isExcluded: false, isShared: null, previewUrl: null, wearCount: 12 },
-  { id: '102', name: '카멜 코트', cat: '아우터', sub: '코트', color: '카멜', hex: null, styles: [], tags: [], memo: null, isExcluded: true, isShared: null, previewUrl: null, wearCount: 0 },
-  { id: '101', name: '화이트 셔츠', cat: '상의', sub: '셔츠', color: '화이트', hex: '#FFFDF7', styles: ['클래식'], tags: ['데일리'], memo: null, isExcluded: true, isShared: null, previewUrl: null, wearCount: 1 },
+  { id: '104', name: '아이보리 니트', cat: '상의', sub: '니트', color: '아이보리', hex: '#F1E9D6', styles: ['미니멀'], tags: ['데일리'], memo: null, isExcluded: false, isShared: null, tidy: null, previewUrl: null, wearCount: 3 },
+  { id: '103', name: '블랙 슬랙스', cat: '하의', sub: '슬랙스', color: '블랙', hex: '#1E2235', styles: ['클래식'], tags: [], memo: '출근할 때 입기 좋음', isExcluded: false, isShared: null, tidy: null, previewUrl: null, wearCount: 12 },
+  { id: '102', name: '카멜 코트', cat: '아우터', sub: '코트', color: '카멜', hex: null, styles: [], tags: [], memo: null, isExcluded: true, isShared: null, tidy: null, previewUrl: null, wearCount: 0 },
+  { id: '101', name: '화이트 셔츠', cat: '상의', sub: '셔츠', color: '화이트', hex: '#FFFDF7', styles: ['클래식'], tags: ['데일리'], memo: null, isExcluded: true, isShared: null, tidy: null, previewUrl: null, wearCount: 1 },
 ]
 
 /** 가짜 옷장의 정렬용 값 (화면에는 안 보이고 목록 순서에만 쓴다). 서버는 캘린더·추천 기록으로 세는 값이라 가짜 옷마다 정해 둔다.
@@ -354,7 +375,7 @@ export async function getItems(filter: ClosetFilter = {}): Promise<ClosetList> {
     const found = mockCloset.filter((m) => (!filter.category || m.cat === filter.category) && (!filter.color || m.color === filter.color)
       && (!filter.recommend || m.isExcluded === (filter.recommend === 'N')))
     const list = sortMockCloset(found, filter.sort)
-    return mock({ totalCount: list.length, items: list.map((m) => ({ id: m.id, name: m.name, previewUrl: m.previewUrl, isShared: m.isShared })) })
+    return mock({ totalCount: list.length, items: list.map((m) => ({ id: m.id, name: m.name, previewUrl: m.previewUrl, isShared: m.isShared, tidy: m.tidy })) })
   }
 
   const query = new URLSearchParams()
@@ -372,7 +393,8 @@ export async function getItems(filter: ClosetFilter = {}): Promise<ClosetList> {
     const r = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>
     const id = idText(r.id)
     if (!id) throw badClosetResponse()
-    return { id, name: isText(r.name) ? r.name : null, previewUrl: previewSrc(r.preview_url), isShared: sharedOf(r.shareYn) }
+    const tidy = tidyOf(r.tidyStatus)
+    return { id, name: isText(r.name) ? r.name : null, previewUrl: tidySrc(previewSrc(r.preview_url), tidy), isShared: sharedOf(r.shareYn), tidy }
   })
   return { totalCount: raw.total_count, items }
 }
@@ -408,7 +430,8 @@ export async function getItem(id: string): Promise<ClosetDetail> {
     memo: isText(raw.memo) ? raw.memo : null,
     isExcluded: raw.recommend_yn === 'N',
     isShared: sharedOf(raw.shareYn),
-    previewUrl: previewSrc(raw.preview_url),
+    tidy: tidyOf(raw.tidyStatus),
+    previewUrl: tidySrc(previewSrc(raw.preview_url), tidyOf(raw.tidyStatus)),
     // 입은 횟수: 0 이상의 정수일 때만 쓰고, 없거나 이상한 값이면 0(아직 안 입음)으로 본다. 화면 하나 때문에 상세 전체를 실패로 만들지 않으려고
     wearCount: typeof raw.wearCount === 'number' && Number.isInteger(raw.wearCount) && raw.wearCount > 0 ? raw.wearCount : 0,
   }
@@ -512,7 +535,7 @@ export async function createItem(draftId: string, edit: ConfirmEdit): Promise<vo
     // 가짜 데이터 상태에서는 가짜 옷장에도 바로 나오게 넣는다
     mockCloset = [{
       id: draftId, name: edit.name ?? null, cat: edit.cat ?? '상의', sub: edit.sub ?? null, color: edit.color ?? null, hex: edit.hex ?? null,
-      styles: [], tags: [], memo: edit.memo || null, isExcluded: false, isShared: null, previewUrl: null, wearCount: 0,
+      styles: [], tags: [], memo: edit.memo || null, isExcluded: false, isShared: null, tidy: null, previewUrl: null, wearCount: 0,
     }, ...mockCloset]
     return mock(undefined)
   }
