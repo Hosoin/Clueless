@@ -109,6 +109,15 @@ export const useSetExcluded = () => useMutation({
   onSettled: () => { void invalidateItems() },
 })
 
+/** 친구에게 공개·비공개 바꾸기 (PATCH의 shareYn, 12/4 BE #229). '친구에게 보여 줄 옷' 화면이 부른다.
+ *  끝나면(성공·실패 모두) 옷장 캐시를 다시 받는다. 실패 알림은 부르는 쪽이 한다(여러 벌을 한꺼번에 바꿀 때 한 번만 알리려고).
+ *  진행 중인 코디 부탁의 후보 옷이면 409(SHARE_LOCKED)로 실패한다 */
+export const useSetShared = () => useMutation({
+  mutationKey: ['items', 'share'],
+  mutationFn: ({ id, shared }: { id: string; shared: boolean }) => itemsApi.updateItem(id, { shared }),
+  onSettled: () => { void invalidateItems() },
+})
+
 /** 지금 추천 제외를 바꾸는 중인 옷 id들. 옷장의 '다시 추천받기'와 상세 창 버튼이 같은 옷에 두 번 보내지 않게 막는 데 쓴다.
  *  어느 화면에서 보냈든 캐시 전체의 진행 중인 요청을 보므로, 탭을 옮겼다 와도 맞다 */
 export const usePendingExcludes = () => new Set(useMutationState({

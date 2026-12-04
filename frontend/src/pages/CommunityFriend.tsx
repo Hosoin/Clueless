@@ -4,11 +4,12 @@
 //   목록을 불러오는 중에는 돌려보내지 않고 기다린다
 // - 12/3 친구 API(#177) 연결: 이름과 '옷 N벌 공개'(sharedItemCount)는 서버 값이다. 친구가 공개한 옷 사진은
 //   아직 API가 없어서 비워 두고 '아직 볼 수 없어요'만 보여 준다 (가짜 예시 옷으로 채우지 않기로 함)
+// - 12/4 '옷장' 탭은 주석으로 숨겼다: 친구 공개 옷 목록 API가 아직 없음. 지금은 OOTD 탭만 보인다
 // - 12/4 OOTD API 연결: OOTD 탭은 서버 글 목록(useOotdFeed)에서 이 친구 글(authorId = 친구 id)만 고른다.
 //   작성자로 거르는 API가 없어 받은 페이지(20개씩) 안에서 고르고, 더 받을 페이지가 있으면 [더 보기]
 // - '친구 끊기': 확인 창에서 한 번 더 묻고 서버에 끊는다(DELETE /api/friends/{friendId}). 끊으면 친구 목록을 다시 받아,
 //   이 친구가 목록에서 빠지면 아래 Navigate가 친구 화면으로 돌려보낸다
-import { useState } from 'react'
+// import { useState } from 'react' // 옷장 탭을 숨기며 쓰지 않음 (탭 주석을 풀 때 함께 푼다)
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { Back } from '../components/Icons'
 import { Face } from '../components/Face'
@@ -45,8 +46,8 @@ export default function CommunityFriend() {
   const friends = useFriends()
   // 서버 글 목록. OOTD 탭에서 이 친구 글만 고른다
   const feed = useOotdFeed()
-  // 옷장 / OOTD 탭. 이 화면에서만 쓰고 다른 친구로 가면 다시 옷장부터 보여 주면 돼서 useState에 둔다
-  const [tab, setTab] = useState<'closet' | 'ootd'>('closet')
+  // 옷장 / OOTD 탭. 12/4 '옷장' 탭을 숨겨서 OOTD만 보여 준다(아래 주석). 친구 옷장 API가 생기면 이 줄과 탭·내용 주석을 함께 푼다
+  // const [tab, setTab] = useState<'closet' | 'ootd'>('closet')
   if (!friends.data) {
     return (
       <section className="screen on" id="s-friend">
@@ -72,15 +73,17 @@ export default function CommunityFriend() {
         {/* 친구 끊기: 되돌리기 번거로운 일이라 큰 버튼 대신 작은 회색 글씨로 아래에 둔다 (12/3 요청) */}
         <button className="link cm-unfriend" onClick={() => openModal(() => <Unfriend user={f.user} nick={f.nick} />)}>친구 끊기</button>
       </div>
-      <div className="tabs cm-tabs">
+      {/* '옷장' 탭은 숨김 (12/4): 친구가 공개한 옷 목록·사진 API(COMMUNITY_API_LIST 2절 GET /friends/{friendId}/closet/items 등)가 아직 없어
+          늘 '볼 수 없어요'만 보였다. 공개한 옷 수는 위 '옷 N벌 공개'(친구 목록의 sharedItemCount)로 보인다. API가 생기면 아래 주석을 푼다
         <button className={tab === 'closet' ? 'on' : ''} onClick={() => setTab('closet')}>옷장 {f.sharedCount}</button>
-        <button className={tab === 'ootd' ? 'on' : ''} onClick={() => setTab('ootd')}>OOTD{feed.posts ? ` ${posts.length}${feed.hasMore ? '+' : ''}` : ''}</button>
+        <button className={tab === 'ootd' ? 'on' : ''} onClick={() => setTab('ootd')}>OOTD…</button> */}
+      <div className="tabs cm-tabs">
+        <button className="on">OOTD{feed.posts ? ` ${posts.length}${feed.hasMore ? '+' : ''}` : ''}</button>
       </div>
       <div className="pad">
-        {tab === 'closet' ? (
-          /* 친구의 공개 옷 목록 API가 아직 없어 비워 둔다 */
-          <p className="empty">친구가 공개한 옷은 아직 볼 수 없어요</p>
-        ) : !feed.posts ? (feed.isError
+        {/* 옷장 탭 내용 (숨김):
+          {tab === 'closet' ? <p className="empty">친구가 공개한 옷은 아직 볼 수 없어요</p> : …OOTD…} */}
+        {!feed.posts ? (feed.isError
           ? <div className="empty">{errorText(feed.error)}<br /><button className="btn mt8" onClick={() => void feed.refetch()}>다시 불러오기</button></div>
           : <p className="note">불러오는 중이에요</p>
         ) : (

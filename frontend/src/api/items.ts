@@ -225,8 +225,10 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
  * 옷 id는 서버가 큰 숫자(bigint)로 만들어서 문자열로 주고받는다. 앱의 Item.id(숫자)와는 다른 옷이라 따로 쓴다 (옷장 화면 전용).
  * 가짜 데이터 상태(VITE_MOCK_CLOSET=true)면 서버 대신 아래 mockCloset을 쓴다. */
 
-/** 옷장 목록의 옷 한 벌. 카드에는 사진과 이름만 보여 준다. name·previewUrl은 null일 수 있다 */
-export type ClosetListItem = { id: string; name: string | null; previewUrl: string | null }
+/** 옷장 목록의 옷 한 벌. 카드에는 사진과 이름만 보여 준다. name·previewUrl은 null일 수 있다.
+ *  isShared: 친구에게 공개한 옷인지 (서버 shareYn 'Y'/'N', 12/4 BE #229, 운영 배포 df3fb16). 응답에 칸이 없으면 null(모름) — 예전 서버(배포 전 VM 등)에서도 깨지지 않게.
+ *  목록이 아닌 곳(홈의 추천 옷 등)에서 이 모양을 만들 때는 빼도 된다(없음 = 모름) */
+export type ClosetListItem = { id: string; name: string | null; previewUrl: string | null; isShared?: boolean | null }
 
 /** 옷장 목록. totalCount는 필터를 적용한 뒤의 개수다 (빈 결과는 404가 아니라 totalCount 0, items 빈 배열) */
 export type ClosetList = { totalCount: number; items: ClosetListItem[] }
@@ -249,10 +251,11 @@ export type ClosetFilter = { category?: Category; color?: string; recommend?: 'Y
 /** 옷 상세. 목록에는 없는 값들이다. name·sub·color·hex·memo·previewUrl은 null일 수 있고 styles·tags는 빈 배열일 수 있다
  *  - hex: 이 옷의 색 코드. 색 필터의 대표 색(COLORS)과 다를 수 있다
  *  - isExcluded: 추천에서 뺀 옷(recommend_yn이 'N')인지
+ *  - isShared: 친구에게 공개한 옷(shareYn이 'Y')인지. 응답에 칸이 없으면 null (목록과 같음)
  *  - wearCount: 입은 횟수. 캘린더에 이 옷이 들어간 서로 다른 날 수(서울 기준 오늘까지)를 서버가 센다. 한 번도 안 입었으면 0 */
 export type ClosetDetail = {
   id: string; name: string | null; cat: Category; sub: string | null; color: string | null; hex: string | null
-  styles: string[]; tags: string[]; memo: string | null; isExcluded: boolean; previewUrl: string | null; wearCount: number
+  styles: string[]; tags: string[]; memo: string | null; isExcluded: boolean; isShared: boolean | null; previewUrl: string | null; wearCount: number
 }
 
 /** 목록·상세 요청의 시간 제한(밀리초). 백엔드가 응답하지 않아도 무한히 기다리지 않게 한다 */
@@ -297,12 +300,15 @@ async function readObject(res: Response): Promise<Record<string, unknown>> {
 /** 문자열만 남긴 배열. 배열이 아니면 빈 배열 */
 const textList = (v: unknown): string[] => Array.isArray(v) ? v.filter(isText) : []
 
+/** 서버 shareYn('Y'/'N', camelCase 칸 이름)을 true/false로. 칸이 없거나 다른 값이면 null(모름). BE #229 */
+const sharedOf = (v: unknown): boolean | null => (v === 'Y' ? true : v === 'N' ? false : null)
+
 /** 가짜 데이터 상태에서 쓰는 옷장. 서버의 CONFIRMED 옷을 흉내 낸다. 삭제하면 여기서 빠지고, 새로고침하면 처음으로 돌아온다 */
 let mockCloset: ClosetDetail[] = [
-  { id: '104', name: '아이보리 니트', cat: '상의', sub: '니트', color: '아이보리', hex: '#F1E9D6', styles: ['미니멀'], tags: ['데일리'], memo: null, isExcluded: false, previewUrl: null, wearCount: 3 },
-  { id: '103', name: '블랙 슬랙스', cat: '하의', sub: '슬랙스', color: '블랙', hex: '#1E2235', styles: ['클래식'], tags: [], memo: '출근할 때 입기 좋음', isExcluded: false, previewUrl: null, wearCount: 12 },
-  { id: '102', name: '카멜 코트', cat: '아우터', sub: '코트', color: '카멜', hex: null, styles: [], tags: [], memo: null, isExcluded: true, previewUrl: null, wearCount: 0 },
-  { id: '101', name: '화이트 셔츠', cat: '상의', sub: '셔츠', color: '화이트', hex: '#FFFDF7', styles: ['클래식'], tags: ['데일리'], memo: null, isExcluded: true, previewUrl: null, wearCount: 1 },
+  { id: '104', name: '아이보리 니트', cat: '상의', sub: '니트', color: '아이보리', hex: '#F1E9D6', styles: ['미니멀'], tags: ['데일리'], memo: null, isExcluded: false, isShared: null, previewUrl: null, wearCount: 3 },
+  { id: '103', name: '블랙 슬랙스', cat: '하의', sub: '슬랙스', color: '블랙', hex: '#1E2235', styles: ['클래식'], tags: [], memo: '출근할 때 입기 좋음', isExcluded: false, isShared: null, previewUrl: null, wearCount: 12 },
+  { id: '102', name: '카멜 코트', cat: '아우터', sub: '코트', color: '카멜', hex: null, styles: [], tags: [], memo: null, isExcluded: true, isShared: null, previewUrl: null, wearCount: 0 },
+  { id: '101', name: '화이트 셔츠', cat: '상의', sub: '셔츠', color: '화이트', hex: '#FFFDF7', styles: ['클래식'], tags: ['데일리'], memo: null, isExcluded: true, isShared: null, previewUrl: null, wearCount: 1 },
 ]
 
 /** 가짜 옷장의 정렬용 값 (화면에는 안 보이고 목록 순서에만 쓴다). 서버는 캘린더·추천 기록으로 세는 값이라 가짜 옷마다 정해 둔다.
@@ -348,7 +354,7 @@ export async function getItems(filter: ClosetFilter = {}): Promise<ClosetList> {
     const found = mockCloset.filter((m) => (!filter.category || m.cat === filter.category) && (!filter.color || m.color === filter.color)
       && (!filter.recommend || m.isExcluded === (filter.recommend === 'N')))
     const list = sortMockCloset(found, filter.sort)
-    return mock({ totalCount: list.length, items: list.map((m) => ({ id: m.id, name: m.name, previewUrl: m.previewUrl })) })
+    return mock({ totalCount: list.length, items: list.map((m) => ({ id: m.id, name: m.name, previewUrl: m.previewUrl, isShared: m.isShared })) })
   }
 
   const query = new URLSearchParams()
@@ -366,7 +372,7 @@ export async function getItems(filter: ClosetFilter = {}): Promise<ClosetList> {
     const r = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>
     const id = idText(r.id)
     if (!id) throw badClosetResponse()
-    return { id, name: isText(r.name) ? r.name : null, previewUrl: previewSrc(r.preview_url) }
+    return { id, name: isText(r.name) ? r.name : null, previewUrl: previewSrc(r.preview_url), isShared: sharedOf(r.shareYn) }
   })
   return { totalCount: raw.total_count, items }
 }
@@ -401,6 +407,7 @@ export async function getItem(id: string): Promise<ClosetDetail> {
     tags: textList(raw.tags),
     memo: isText(raw.memo) ? raw.memo : null,
     isExcluded: raw.recommend_yn === 'N',
+    isShared: sharedOf(raw.shareYn),
     previewUrl: previewSrc(raw.preview_url),
     // 입은 횟수: 0 이상의 정수일 때만 쓰고, 없거나 이상한 값이면 0(아직 안 입음)으로 본다. 화면 하나 때문에 상세 전체를 실패로 만들지 않으려고
     wearCount: typeof raw.wearCount === 'number' && Number.isInteger(raw.wearCount) && raw.wearCount > 0 ? raw.wearCount : 0,
@@ -432,14 +439,16 @@ export async function deleteItem(id: string): Promise<void> {
 /** 확정 저장·수정에 보낼 수 있는 칸 (프론트 이름). 적지 않은(undefined) 칸은 서버가 그대로 둔다 (확정 저장은 분석한 값, 수정은 지금 값).
  *  서버가 받는 칸은 이름(50자까지)·종류·세부 종류·색·색 코드·스타일·태그·메모, 그리고 수정에서만 추천 제외다. 스타일·태그는 아직 쓰지 않아 뺐다
  *  - excluded: 추천에서 뺄지(true) 되돌릴지(false). 서버 recommend_yn 'N'/'Y'로 보낸다.
- *    수정(updateItem)에서만 쓴다. 확정 저장에 보내면 서버가 400을 줘서 createItem은 이 칸을 받지 않는다 (ConfirmEdit) */
+ *    수정(updateItem)에서만 쓴다. 확정 저장에 보내면 서버가 400을 줘서 createItem은 이 칸을 받지 않는다 (ConfirmEdit)
+ *  - shared: 친구에게 공개할지(true) 말지(false). 서버 shareYn 'Y'/'N'(camelCase, 정확히 대문자)로 보낸다 (12/4 BE #229).
+ *    수정에서만 쓴다(확정 저장은 받지 않음). 진행 중인 코디 부탁의 후보 옷이면 실제로 바꿀 때 409 (같은 값은 괜찮음) */
 export type ClosetEdit = {
   name?: string; memo?: string | null; cat?: Category; sub?: string | null; color?: string; hex?: string | null
-  excluded?: boolean
+  excluded?: boolean; shared?: boolean
 }
 
-/** 확정 저장(createItem)에 보낼 수 있는 칸. 추천 제외는 서버가 확정 저장에서 받지 않는다 (새 옷은 늘 추천에 포함) */
-export type ConfirmEdit = Omit<ClosetEdit, 'excluded'>
+/** 확정 저장(createItem)에 보낼 수 있는 칸. 추천 제외·공개는 서버가 확정 저장에서 받지 않는다 (새 옷은 늘 추천에 포함, 비공개로 시작) */
+export type ConfirmEdit = Omit<ClosetEdit, 'excluded' | 'shared'>
 
 /** ClosetEdit을 서버 칸 이름의 JSON으로 바꾼다. 적지 않은 칸은 빼고, 지우는 값은 서버 규칙대로 보낸다
  *  (세부 종류·색 코드는 null, 메모는 빈 문자열 ""). 메모를 null로 보내면 서버가 400을 주기 때문에 null이면 ""로 바꾼다 */
@@ -452,6 +461,7 @@ function editBody(e: ClosetEdit): Record<string, unknown> {
   if (e.hex !== undefined) body.hex = e.hex
   if (e.memo !== undefined) body.memo = e.memo ?? ''
   if (e.excluded !== undefined) body.recommend_yn = e.excluded ? 'N' : 'Y'
+  if (e.shared !== undefined) body.shareYn = e.shared ? 'Y' : 'N'
   return body
 }
 
@@ -467,6 +477,9 @@ async function sendEdit(method: 'PATCH' | 'POST', path: string, edit: ClosetEdit
     res = await send()
   }
   if (res.status === 404 && notFound) throw new ApiError(404, 'NOT_FOUND', notFound)
+  // 409는 공개 여부를 바꿀 때만 온다: 진행 중인 코디 부탁(입을 날이 오늘 이후, 취소 안 됨)의 후보 옷 (BE #229, 정책 #181).
+  // 본문이 없고, 같이 보낸 다른 칸(이름·메모)도 저장되지 않는다. 문구는 BE 명세 'CLOSET_ITEM_SHARE_API_FE'(12/4)가 정한 그대로
+  if (res.status === 409) throw new ApiError(409, 'SHARE_LOCKED', '진행 중인 코디 부탁에 포함된 옷은 공개 설정을 바꿀 수 없어요')
   if (res.status !== 204 && !res.ok) throw closetError(res.status)
 }
 
@@ -480,7 +493,7 @@ export async function updateItem(id: string, edit: ClosetEdit): Promise<void> {
     if (!mockCloset.some((m) => m.id === id)) throw closetError(404)
     mockCloset = mockCloset.map((m) => m.id !== id ? m : {
       ...m, ...(edit.name !== undefined && { name: edit.name }), ...(edit.memo !== undefined && { memo: edit.memo || null }),
-      ...(edit.excluded !== undefined && { isExcluded: edit.excluded }),
+      ...(edit.excluded !== undefined && { isExcluded: edit.excluded }), ...(edit.shared !== undefined && { isShared: edit.shared }),
     })
     return mock(undefined)
   }
@@ -499,7 +512,7 @@ export async function createItem(draftId: string, edit: ConfirmEdit): Promise<vo
     // 가짜 데이터 상태에서는 가짜 옷장에도 바로 나오게 넣는다
     mockCloset = [{
       id: draftId, name: edit.name ?? null, cat: edit.cat ?? '상의', sub: edit.sub ?? null, color: edit.color ?? null, hex: edit.hex ?? null,
-      styles: [], tags: [], memo: edit.memo || null, isExcluded: false, previewUrl: null, wearCount: 0,
+      styles: [], tags: [], memo: edit.memo || null, isExcluded: false, isShared: null, previewUrl: null, wearCount: 0,
     }, ...mockCloset]
     return mock(undefined)
   }

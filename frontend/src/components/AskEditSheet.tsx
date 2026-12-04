@@ -2,7 +2,7 @@
 // 12/4 코디 부탁 API(#219) 연결: PATCH /api/community/outfit-requests/{id}. 바꾼 칸만 보낸다. 받는 친구는 바꿀 수 없다(명세).
 // 팀 정책(이슈 #181, 12/4 정정): 마감 전에만 고친다. 제목·상황·메모는 늘 고칠 수 있고, 입을 날·후보 옷은 조합이 한 번도 오기 전에만 바꾼다
 //   (서버는 숨겨진 조합까지 세서 409를 줄 수 있다. 그때는 안내하고 상세를 다시 받는다)
-// 후보 옷은 서버 옷장(종류별 목록)에서 고른다. 서버는 '친구에게 공개'인 옷만 받는다(공개 API가 아직 없어 안 맞으면 404 안내)
+// 후보 옷은 서버 옷장(종류별 목록)에서 '친구에게 공개한 옷'(shareYn 'Y', BE #229)만 보여 준다. 공개 여부를 모르면(서버 미배포) 거르지 않는다
 import { useRef, useState } from 'react'
 import { CheckIc } from './Icons'
 import type { RequestDetail, RequestPatch } from '../api/outfitRequests'
@@ -30,7 +30,7 @@ export function AskEdit({ ask }: { ask: RequestDetail }) {
   // 조합이 하나라도 왔으면 입을 날·후보는 고정 (정책 #181)
   const locked = ask.proposalCount > 0
   const closet = useItemsByCategory(!locked)
-  const pool = (closet.data ?? []).flatMap(([, list]) => list)
+  const pool = (closet.data ?? []).flatMap(([, list]) => list).filter((it) => it.isShared !== false)
   const today = todayDateKey()
   const ok = !!title.trim() && charCount(title) <= TITLE_MAX && charCount(note) <= NOTE_MAX && cands.length > 0 && !update.isPending
   const save = () => {
