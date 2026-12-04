@@ -24,11 +24,12 @@ public interface ClosetItemService {
     record ItemList(@JsonProperty("total_count") int totalCount, List<ItemSummary> items) { }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    record ItemSummary(String id, String name, @JsonProperty("preview_url") String previewUrl, String shareYn) { }
+    /** tidyStatus: AI 정리 사진 상태. NONE(대상 아님)·PENDING(대기)·RUNNING(진행 중)·DONE(완료, preview가 정리 사진)·FAILED(실패, 원래 사진 유지). */
+    record ItemSummary(String id, String name, @JsonProperty("preview_url") String previewUrl, String shareYn, String tidyStatus) { }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record ItemDetail(String id, String name, String category, @JsonProperty("sub_category") String subcategory,
             String color, @JsonProperty("color_hex") String colorHex, String[] styles, String[] tags, String memo,
             @JsonProperty("recommend_yn") String recommendYn, String shareYn, @JsonProperty("preview_url") String previewUrl,
-            long wearCount) { }
+            long wearCount, String tidyStatus) { }
 }

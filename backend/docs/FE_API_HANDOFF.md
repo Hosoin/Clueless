@@ -277,9 +277,22 @@ Cookie: JSESSIONID=<session>
   "recommend_yn": "Y",
   "shareYn": "Y",
   "preview_url": "/api/closet/preview?id=5000000001",
-  "wearCount": 2
+  "wearCount": 2,
+  "tidyStatus": "DONE"
 }
 ```
+
+**`tidyStatus`(로컬 구현·미배포):** 목록과 상세 응답에 AI 정리 사진 상태를 문자열로 추가한다(키는 camelCase). 확정 뒤 정리는 뒤에서 돌기 때문에 화면이 이 값으로 진행 상태를 보여 준다.
+
+| 값 | 뜻 | `preview_url`이 주는 사진 |
+|---|---|---|
+| `NONE` | 정리 대상 아님 (사진 없음) | 없음 또는 원래 사진 |
+| `PENDING` | 대기 중 | 원래 사진 |
+| `RUNNING` | 진행 중 (보통 20초 안팎) | 원래 사진 |
+| `DONE` | 완료 | 정리 사진 |
+| `FAILED` | 실패 (다시 시도하지 않음) | 원래 사진 |
+
+`PENDING`·`RUNNING`인 옷이 있을 때만 목록을 5~10초 간격으로 다시 조회하고, 모두 `NONE`·`DONE`·`FAILED`가 되면 멈춘다. `preview_url` 주소는 상태가 바뀌어도 같으므로, `DONE`으로 바뀐 옷은 사진을 다시 받아야 정리 사진이 보인다.
 
 `preview_url`은 이미지 참조가 없으면 JSON `null`, 있으면 `/api/closet/preview?id={id}` 형태의 상대 경로다. 직접 SAS URL이 아니다. FE는 같은 세션 쿠키가 전달되는 오리진/프록시에서 `<img src="...">`로 사용한다. 상세 JSON GET은 이미지 바이트를 포함하지 않으며 `img`가 별도의 GET을 발생시킨다. 이미지 참조가 있어도 실제 Blob이 없으면 이미지 GET은 `404`일 수 있다. 직접 cross-origin CORS 허용은 별도 확인 대상이다.
 

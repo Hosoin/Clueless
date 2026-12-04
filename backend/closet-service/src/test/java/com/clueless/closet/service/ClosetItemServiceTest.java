@@ -135,7 +135,7 @@ class ClosetItemServiceTest {
     void listUsesSessionOwnerAndReturnsOnlyTheSummaryFieldsWithOrWithoutFilters() throws Exception {
         var session = member();
         when(items.findList(OWNER, "상의", ClosetColor.BLACK.storedLabels(), "N", ListOrder.MOST_WORN))
-                .thenReturn(List.of(new ListValues(ITEM, "셔츠", true, "Y"), new ListValues(ITEM - 1, null, false, "N")));
+                .thenReturn(List.of(new ListValues(ITEM, "셔츠", true, "Y", "RUNNING"), new ListValues(ITEM - 1, null, false, "N", "NONE")));
         mvc.perform(get(LIST_PATH).session(session).header(HttpHeaders.ORIGIN, ORIGIN)
                         .param("category", "상의").param("color", "블랙").param("recommend_yn", "N")
                         .param("sort", "most_worn").param("user_id", "1"))
@@ -145,8 +145,8 @@ class ClosetItemServiceTest {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().json("""
                         {"total_count":2,"items":[
-                          {"id":"9007199254740993","name":"셔츠","preview_url":"/api/closet/preview?id=9007199254740993","shareYn":"Y"},
-                          {"id":"9007199254740992","name":null,"preview_url":null,"shareYn":"N"}]}
+                          {"id":"9007199254740993","name":"셔츠","preview_url":"/api/closet/preview?id=9007199254740993","shareYn":"Y","tidyStatus":"RUNNING"},
+                          {"id":"9007199254740992","name":null,"preview_url":null,"shareYn":"N","tidyStatus":"NONE"}]}
                         """, JsonCompareMode.STRICT));
         mvc.perform(get(LIST_PATH).session(session)).andExpect(status().isOk())
                 .andExpect(content().json("""
@@ -186,7 +186,7 @@ class ClosetItemServiceTest {
     @Test
     void detailReturnsOnlyAllowlistedJsonWithStringIdAndRelativePreview() throws Exception {
         when(items.findDetail(OWNER, ITEM)).thenReturn(Optional.of(new DetailValues(ITEM, "셔츠", "상의", "반팔",
-                "블루", "#00bbff", new String[] {"캐주얼"}, new String[] {"쉼,표"}, "", "N", "Y", true, 2)));
+                "블루", "#00bbff", new String[] {"캐주얼"}, new String[] {"쉼,표"}, "", "N", "Y", true, 2, "DONE")));
         mvc.perform(get(PATH).session(member()).header(HttpHeaders.ORIGIN, ORIGIN))
                 .andExpect(status().isOk()).andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN))
@@ -194,7 +194,7 @@ class ClosetItemServiceTest {
                 .andExpect(content().json("""
                         {"id":"9007199254740993","name":"셔츠","category":"상의","sub_category":"반팔",
                          "color":"블루","color_hex":"#00bbff","styles":["캐주얼"],"tags":["쉼,표"],"memo":"",
-                         "recommend_yn":"N","shareYn":"Y","preview_url":"/api/closet/preview?id=9007199254740993","wearCount":2}
+                         "recommend_yn":"N","shareYn":"Y","preview_url":"/api/closet/preview?id=9007199254740993","wearCount":2,"tidyStatus":"DONE"}
                         """, JsonCompareMode.STRICT))
                 .andExpect(jsonPath("$.id").isString());
         verify(items).findDetail(OWNER, ITEM);
@@ -204,12 +204,12 @@ class ClosetItemServiceTest {
     @Test
     void detailIncludesNullsWhenNoImageIsReferenced() throws Exception {
         when(items.findDetail(OWNER, ITEM)).thenReturn(Optional.of(new DetailValues(ITEM, null, "상의", null,
-                "블루", null, new String[0], new String[0], null, "Y", "N", false, 0)));
+                "블루", null, new String[0], new String[0], null, "Y", "N", false, 0, "NONE")));
         mvc.perform(get(PATH).session(member())).andExpect(status().isOk())
                 .andExpect(content().json("""
                         {"id":"9007199254740993","name":null,"category":"상의","sub_category":null,
                          "color":"블루","color_hex":null,"styles":[],"tags":[],"memo":null,
-                         "recommend_yn":"Y","shareYn":"N","preview_url":null,"wearCount":0}
+                         "recommend_yn":"Y","shareYn":"N","preview_url":null,"wearCount":0,"tidyStatus":"NONE"}
                         """, JsonCompareMode.STRICT));
     }
 

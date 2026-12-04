@@ -318,6 +318,7 @@ class ClosetDraftPostgresTest {
         String tidy = "items/" + owner + "/tidy/" + id + "-" + b.token() + ".webp";
         assertThat(items.finishTidy(id, b.token(), true, tidy)).isTrue();
         assertThat(items.findImageBlob(owner, id)).contains(tidy);
+        assertThat(items.findDetail(owner, id).orElseThrow().tidyStatus()).isEqualTo("DONE"); // 화면이 정리 상태를 볼 수 있게
         assertThat(db.queryForObject("SELECT tidy_token FROM public.closet_items WHERE id = ?", Object.class, id)).isNull();
 
         db.update("UPDATE public.closet_items SET tidy_status = 'PENDING', tidy_attempts = 3 WHERE id = ?", id);

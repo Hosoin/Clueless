@@ -141,7 +141,7 @@ public class ClosetItemRepository {
                     """;
         };
         String sql = """
-                SELECT item.id, item.name, item.share_yn, NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image
+                SELECT item.id, item.name, item.share_yn, item.tidy_status, NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image
                 FROM public.closet_items item
                 %s
                 WHERE item.user_id = :userId AND item.status = 'CONFIRMED' AND item.disp_yn = 'Y'
@@ -170,16 +170,16 @@ public class ClosetItemRepository {
         };
         return jdbc.sql(sql + " ORDER BY " + primaryOrder + "item.created_at DESC, item.id DESC").params(params)
                 .query((rs, row) -> new ListValues(rs.getLong("id"), rs.getString("name"), rs.getBoolean("has_image"),
-                        rs.getString("share_yn")))
+                        rs.getString("share_yn"), rs.getString("tidy_status")))
                 .list();
     }
 
-    public record ListValues(long id, String name, boolean hasImage, String shareYn) { }
+    public record ListValues(long id, String name, boolean hasImage, String shareYn, String tidyStatus) { }
 
     public Optional<DetailValues> findDetail(long userId, long itemId) {
         return jdbc.sql("""
                 SELECT item.id, item.name, item.category, item.subcategory, item.color, item.color_hex,
-                       item.styles, item.tags, item.memo, item.recommend_yn, item.share_yn,
+                       item.styles, item.tags, item.memo, item.recommend_yn, item.share_yn, item.tidy_status,
                        NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image,
                        (SELECT %s
                         %s
@@ -192,7 +192,7 @@ public class ClosetItemRepository {
                         rs.getString("subcategory"), rs.getString("color"), rs.getString("color_hex"),
                         (String[]) rs.getArray("styles").getArray(), (String[]) rs.getArray("tags").getArray(),
                         rs.getString("memo"), rs.getString("recommend_yn"), rs.getString("share_yn"),
-                        rs.getBoolean("has_image"), rs.getLong("wear_count")))
+                        rs.getBoolean("has_image"), rs.getLong("wear_count"), rs.getString("tidy_status")))
                 .optional();
     }
 
@@ -206,7 +206,8 @@ public class ClosetItemRepository {
     }
 
     public record DetailValues(long id, String name, String category, String subcategory, String color, String colorHex,
-            String[] styles, String[] tags, String memo, String recommendYn, String shareYn, boolean hasImage, long wearCount) { }
+            String[] styles, String[] tags, String memo, String recommendYn, String shareYn, boolean hasImage, long wearCount,
+            String tidyStatus) { }
 
     /** 옷장 화면 사진: AI 정리가 끝났으면 정리 사진, 아니면 원래 크롭. */
     public Optional<String> findImageBlob(long userId, long itemId) {
