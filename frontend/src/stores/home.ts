@@ -12,6 +12,7 @@ import type { Combo, ExtraKey, ExtrasOn, Picks, RowKey } from '../rules'
 import type { Item } from '../data/types'
 import { useMockStore } from './mock'
 import { useSettingsStore } from './settings'
+import type { TrendCategory } from '../api/trends'
 
 type HomeData = {
   /** 지금 보여 주는 추천 코디 번호 (가짜 추천 코디 목록 mock.outfits의 순서) */
@@ -38,8 +39,9 @@ type HomeData = {
   recLimitDay: string | null
   /** 옷 고르기 창의 정렬: 잘 어울리는 순 / 오래 안 입은 순 (창을 다시 열어도 유지) */
   pkSort: 'fit' | 'old'
-  /** 홈 아래 트렌드: 고른 키워드 번호, 상승·하락 랭킹, 트렌드 코디를 펼쳤는지 */
-  trend: { sel: number; up: boolean; result: boolean }
+  /** 홈 아래 패션 트렌드(서버 순위, queries/trends.ts): 고른 카테고리(남성의류·여성의류), 고른 키워드(null이면 1위), 트렌드 코디를 펼쳤는지.
+   *  키워드는 순위가 다시 와도 이름으로 찾는다(번호로 두면 순위가 바뀔 때 다른 키워드가 골라짐) */
+  trend: { category: TrendCategory; keyword: string | null; result: boolean }
 }
 
 type HomeActions = {
@@ -66,7 +68,7 @@ type HomeActions = {
 const initial = (): HomeData => ({
   oi: 0, pick: { t: 1, m: null, j: null, o: 10, b: 6 }, on: { m: false, j: false, o: true }, fresh: true, view: 'rows',
   chosenKey: null, appliedKey: '1-0-0-10-6', pickedStyle: null, srvRec: null, recPicked: null, recLimitDay: null,
-  pkSort: 'fit', trend: { sel: 0, up: true, result: false },
+  pkSort: 'fit', trend: { category: 'men', keyword: null, result: false },
 })
 
 /** 홈 줄 계산 결과: 줄마다 놓일 옷 목록(L), 실제 선택(pick·on), 지금 코디(c) */
