@@ -10,12 +10,13 @@
 // - 로그아웃하면 캐시가 통째로 비워지고, 하단 [캘린더] 탭을 다시 누르면 무효화되어 새로 받는다 (actions.ts)
 // - 보던 달·고른 날은 탭을 옮겨 다녀도 남도록 보기 저장소(stores/view.ts의 calMonth·calSel)에 둔다
 // - 서버에 보내는 중에는 버튼을 막아 두 번 보내지 않는다 (useCalendarBusy. 저장 POST는 보낼 때마다 새 코디가 생김)
+// - 저장한 코디는 [수정]으로 내 옷을 빼고 더할 수 있다 (12/4, PUT /api/saved-outfits/{id}, EditSaved). 기본 옷은 서버가 바꾸지 않아 그대로 둔다
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import type { CalendarDetail, OutfitPiece } from '../api/calendar'
+import type { CalendarDetail, OutfitPiece, SavedOutfit } from '../api/calendar'
 import { errorText } from '../api/error'
 import { Arrow } from '../components/Icons'
-import { useCalendarBusy, useCalendarDay, useCalendarMonth, useDeleteCalendarDay, useDeleteSavedOutfit, useSaveDayAsOutfit, useSavedOutfits, useSetCalendarDay } from '../queries/calendar'
+import { useCalendarBusy, useCalendarDay, useCalendarMonth, useDeleteCalendarDay, useDeleteSavedOutfit, useSaveDayAsOutfit, useSavedOutfits, useSetCalendarDay, useUpdateSavedOutfit } from '../queries/calendar'
 import { useIsDeletedItem, useItemsByCategory } from '../queries/items'
 import { NO_SAVE_MOCK, agoOf, dateOf, dayLabel, dkey } from '../rules'
 import { useClockStore } from '../stores/clock'
@@ -200,7 +201,8 @@ function PlanSheet({ date }: { date: string }) {
   )
 }
 
-/** 저장한 코디 목록: 코디마다 사진, 저장한 날. '이 코디로 입기'는 오늘 날짜에 그 코디를 넣는다 (PUT, savedOutfitId) */
+/** 저장한 코디 목록: 코디마다 사진, 저장한 날. '이 코디로 입기'는 오늘 날짜에 그 코디를 넣는다 (PUT, savedOutfitId).
+ *  [수정]은 내 옷 구성을 고치는 아래 창(EditSaved), [삭제]는 저장한 코디를 지운다 */
 function SavedList() {
   const nav = useNavigate()
   const today = useClockStore((s) => s.today)
@@ -223,12 +225,66 @@ function SavedList() {
               <button className="btn solid" disabled={done || busy} onClick={() => setDay.mutate({ date: today, input: { savedOutfitId: o.savedOutfitId } }, {
                 onSuccess: () => toast('오늘 코디로 정했어요'),
               })}>{done ? '오늘 코디로 정했어요' : '이 코디로 입기'}</button>
+              <button className="link" disabled={busy} onClick={() => editSaved(o)}>수정</button>
               <button className="link" disabled={busy} onClick={() => delSaved.mutate(o.savedOutfitId, { onSuccess: () => toast('코디를 삭제했어요') })}>삭제</button>
             </div>
           </div>
         )
       })}
     </div>
+  )
+}
+
+/* 저장한 코디 고치기 (12/4): 입은 기록 고치기(EditDay)와 같은 모양. 내 옷은 빼고 더하고, 저장하면 남길 내 옷 전체를 보낸다
+   (PUT /api/saved-outfits/{id} { closetItemIds }, useUpdateSavedOutfit).
+   - 기본 옷(목업, mock)은 이 API로 바꿀 수 없어 서버가 그대로 둔다. 그래서 목록에 두되 [빼기] 대신 '그대로 남아요'로 보여 준다
+   - 내 옷이 0벌이면 서버가 400으로 거절해 저장을 막는다. 코디를 통째로 없애려면 목록의 [삭제]를 쓴다
+   - 바뀐 게 없으면 서버에 보내지 않고 닫는다. 다른 저장한 코디와 구성이 같아지면 서버가 409('같은 구성으로 저장한 코디가 이미 있어요')
+   - 지운 옷은 사진 자리를 점선 칸으로 보인다(useIsDeletedItem). 서버가 그 옷을 404로 거절하니 빼고 저장해야 한다 */
+function editSaved(o: SavedOutfit) {
+  openSheet(() => <EditSaved o={o} />)
+}
+function EditSaved({ o }: { o: SavedOutfit }) {
+  /** 남길 옷(기본 옷 포함). 창 안에서만 고치다가 저장할 때 내 옷만 서버에 보낸다 */
+  const [pieces, setPieces] = useState(o.items)
+  const closetByCat = useItemsByCategory()
+  const busy = useCalendarBusy()
+  const update = useUpdateSavedOutfit()
+  const gone = useIsDeletedItem()
+  const mine = pieces.filter((p) => !p.mock)
+  const has = new Set(pieces.map((p) => p.id))
+  // 처음과 내 옷 구성이 같은지 (순서 무관). 같으면 보내지 않고 닫는다
+  const key = (ps: OutfitPiece[]) => ps.filter((p) => !p.mock).map((p) => p.id).sort().join()
+  const same = key(pieces) === key(o.items)
+  const finish = () => same
+    ? closeAll()
+    : update.mutate({ savedOutfitId: o.savedOutfitId, closetItemIds: mine.map((p) => p.id) }, { onSuccess: () => { closeAll(); toast('저장한 코디를 고쳤어요') } })
+  return (
+    <>
+      <h3>저장한 코디 고치기</h3><p>빼고 싶은 옷은 빼고, 넣고 싶은 옷은 아래에서 골라 주세요</p>
+      <div className="list" style={{ marginBottom: 14 }}>
+        {pieces.map((p) => (
+          <div className="erow" key={p.id}>{gone(p.id) ? <span className="ph gone" role="img" aria-label={GONE} title={GONE} /> : <span className="ph">{p.previewUrl && <img src={p.previewUrl} alt="" />}</span>}<p>{nameOf(p)}<span>{p.mock ? '기본 옷 · 그대로 남아요' : p.category}</span></p>
+            {!p.mock && <button className="btn" onClick={() => setPieces(pieces.filter((x) => x.id !== p.id))}>빼기</button>}</div>
+        ))}
+        {!mine.length && <p className="note" style={{ padding: '12px 0' }}>내 옷을 1벌 이상 남겨 주세요. 코디를 없애려면 목록에서 삭제해 주세요</p>}
+      </div>
+      <h4>옷 더하기</h4>
+      {!closetByCat.data ? <LoadNote query={closetByCat} />
+        : closetByCat.data.map(([c, items]) => {
+          const rest = items.filter((i) => !has.has(i.id))
+          return rest.length ? (
+            <div key={c}><p className="optcat">{c}</p>
+              <div className="opts">{rest.map((i) => <button key={i.id} className="opt" onClick={() => {
+                setPieces([...pieces, { id: i.id, name: i.name, category: c, previewUrl: i.previewUrl }])
+              }}>{i.name ?? c}</button>)}</div></div>
+          ) : null
+        })}
+      <div className="row2">
+        <button className="btn" onClick={closeAll}>취소</button>
+        <button className="btn solid" disabled={busy || !mine.length} onClick={finish}>저장</button>
+      </div>
+    </>
   )
 }
 

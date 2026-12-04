@@ -308,9 +308,20 @@ export async function saveRecommendationAsOutfit(requestId: string, pieces: Outf
   return raw.savedOutfitId
 }
 
+/** 저장한 코디 고치기(PUT /api/saved-outfits/{id})의 상태 코드별 문구 (12/4). 캘린더 표(ERRORS)의 404·409는 이 요청에서 뜻이 달라 따로 둔다.
+ *  BE 명세 '저장·수정·삭제 경계': 없는 코디·내 옷이 아니거나 지운 옷·숨긴 옷(그 코디에 원래 없던 것)이면 404,
+ *  다른 저장한 코디와 내 옷·기본 옷 구성이 모두 같으면 409. 그 밖은 캘린더 표를 따른다 */
+const savedEditError = (status: number) =>
+  status === 404 ? new ApiError(404, 'NOT_FOUND', '지웠거나 쓸 수 없는 옷이 있어요. 목록을 다시 확인해 주세요')
+    : status === 409 ? new ApiError(409, 'CONFLICT', '같은 구성으로 저장한 코디가 이미 있어요')
+      : calendarError(status)
+
 /**
- * 저장한 코디의 옷 구성을 통째로 바꾼다 (PUT /api/saved-outfits/{id}). id와 저장 시각은 그대로다.
- * 남길 옷 전체를 보낸다. 없는 코디면 새로 만들지 않고 404
+ * 저장한 코디의 옷 구성을 통째로 바꾼다 (PUT /api/saved-outfits/{id}, 204). id와 저장 시각은 그대로다.
+ * - 남길 내 옷 전체를 보낸다(closetItemIds). 기본 옷(목업)은 이 요청으로 바꿀 수 없어 서버가 그대로 둔다. 기본 옷 id를 넣으면 400이라 checkItemIds가 막는다
+ * - 빈 목록·같은 옷 두 번은 400 (보내기 전에 막음). 지금 구성 그대로 보내도 204 (아무것도 안 바뀜)
+ * - 없는 코디면 새로 만들지 않고 404. 404·409 문구는 savedEditError
+ * - 화면: 캘린더 → 저장한 코디의 [수정] (pages/Calendar.tsx의 EditSaved, queries/calendar.ts의 useUpdateSavedOutfit)
  */
 export async function updateSavedOutfit(savedOutfitId: string, closetItemIds: string[]): Promise<void> {
   if (!isId(savedOutfitId)) throw invalid('저장한 코디가 올바르지 않아요')
@@ -320,7 +331,8 @@ export async function updateSavedOutfit(savedOutfitId: string, closetItemIds: st
     if (!o) throw calendarError(404)
     o.ids = [...closetItemIds]; return mock(undefined)
   }
-  await expect204(write(`/api/saved-outfits/${savedOutfitId}`, 'PUT', { closetItemIds: [...closetItemIds] }))
+  const res = await write(`/api/saved-outfits/${savedOutfitId}`, 'PUT', { closetItemIds: [...closetItemIds] })
+  if (res.status !== 204) throw savedEditError(res.status)
 }
 
 /** 저장한 코디를 지운다 (DELETE /api/saved-outfits/{id}). 이미 그 코디를 넣어 둔 캘린더 날짜는 그대로 남는다. 다시 지우면 404 */
