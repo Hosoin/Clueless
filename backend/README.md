@@ -159,7 +159,7 @@ curl -i http://localhost:8082/test
 - `POST /api/outfits/fitting` → `jobId`(202) 또는 같은 코디면 바로 `DONE`(200), `GET /api/outfits/fitting/{jobId}`로 3초마다 상태, `GET …/{jobId}/image`로 사진(WebP 1024×1536). 자세한 값은 Swagger.
 - 옷은 내 확정 옷 id 또는 추천에 섞인 기본 옷 id(`mock:…`). 기본 옷 정보는 Blob `mockups/v1/manifest.json`에서 읽는다.
 - 하루 5장(서울 자정 기준, 같은 코디 재사용·실패는 안 셈), 같은 사용자는 한 번에 하나. 옷 사진을 정리 중이면 최대 5분 기다렸다가 정리 사진으로 만든다.
-- `FITTING_WORKER_ENABLED=true`인 서버의 `FittingWorker`가 3초마다 하나씩 ML `POST /v1/outfits/fitting`을 부른다(`FOR UPDATE SKIP LOCKED` + 시도별 `token`). 429는 시도로 세지 않고 다시 대기, 그 밖은 3번까지. 10분 넘게 안 끝나면 `FAILED`.
+- `FITTING_WORKER_ENABLED=true`인 서버의 `FittingWorker`가 3초마다 4장까지 동시에(Azure 피팅 배포 한도와 같게, 429를 받으면 20초 쉼) ML `POST /v1/outfits/fitting`을 부른다(`FOR UPDATE SKIP LOCKED` + 시도별 `token`). 429는 시도로 세지 않고 다시 대기, 그 밖은 3번까지. 10분 넘게 안 끝나면 `FAILED`.
 - 결과 사진은 `BLOB_CONTAINER_NAME`의 `fittings/{user}/{job}-{token}.webp`. 추천 서비스에도 `AZURE_STORAGE_CONNECTION_STRING`(계정 키 포함, 옷 사진 읽기 링크 발급용)·`BLOB_CONTAINER_NAME`·`BLOB_DRAFTS_CONTAINER`가 필요하다(`compose.recommendation.yaml`). 없으면 `503 FITTING_UNAVAILABLE`.
 - 테이블은 `014` 마이그레이션(`outfit_fittings`, 013 다음). 배포 전에 DB 상태를 먼저 보고 둘 중 하나로:
   1. **피팅 표가 이미 있는 DB** (개발 DB: 12/3에 예전 이름 `013_outfit_fittings.sql`로 적용됨) → 아래 확인이 **열 16개·인덱스 4개**이면 014는 반영된 것으로 보고 **건너뜀** (다시 실행하면 `CREATE TABLE`이 실패)

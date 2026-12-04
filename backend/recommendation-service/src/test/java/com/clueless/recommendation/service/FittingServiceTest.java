@@ -226,6 +226,75 @@ class FittingServiceTest {
         verifyNoInteractions(ml);
     }
 
+    // ---- 한 주기에 여러 장
+
+    private static Claimed jobNo(int n) {
+        return new Claimed(new UUID(0, n), TOKEN, 1, USER, "male", ITEMS);
+    }
+
+    @Test
+    void oneTickMakesUpToTheGenerationLimitAtTheSameTimeAndSurvivesOneFailure() {
+        var next = new java.util.concurrent.atomic.AtomicInteger(); // 대기가 한도보다 많음 (작업마다 다른 id)
+        when(repo.claim(anyInt(), anyInt(), anyInt())).thenAnswer(i -> Optional.of(jobNo(next.incrementAndGet())));
+        when(blobs.readLink(any())).thenReturn(Optional.of("https://blob/x?sas"));
+        var together = new java.util.concurrent.CyclicBarrier(FittingWorker.CONCURRENCY);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(ml.fitting(any())).thenAnswer(i -> {
+            together.await(5, java.util.concurrent.TimeUnit.SECONDS); // 한도만큼이 동시에 와야 지나간다
+            if (calls.incrementAndGet() == 1) {
+                throw new IllegalStateException("one broken job");
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "ML_REJECTED");
+        });
+
+        worker.tick();
+
+        verify(repo, times(FittingWorker.CONCURRENCY)).claim(anyInt(), anyInt(), anyInt());
+        verify(repo, times(FittingWorker.CONCURRENCY - 1)).finish(any(), eq(TOKEN), eq(false), eq("GENERATION_FAILED"), isNull(), isNull(), isNull());
+    }
+
+    @Test
+    void aJobAlreadyClaimedIsStillMadeWhenTheNextClaimFails() {
+        when(repo.claim(anyInt(), anyInt(), anyInt())).thenReturn(Optional.of(job(1)))
+                .thenThrow(new org.springframework.dao.QueryTimeoutException("down"));
+        when(blobs.readLink(any())).thenReturn(Optional.of("https://blob/x?sas"));
+        when(ml.fitting(any())).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "ML_REJECTED"));
+
+        worker.tick(); // 두 번째 가져오기 실패가 스케줄러로 새지 않고
+
+        verify(repo).finish(JOB_ID, TOKEN, false, "GENERATION_FAILED", null, null, null); // 첫 작업은 RUNNING으로 묶이지 않고 끝까지
+    }
+
+    @Test
+    void aJobSentBackByA429IsNotSentToMlAgainInTheSameTickAndTheWorkerPauses() {
+        var claimingAgain = new java.util.concurrent.CountDownLatch(1);
+        var sentBack = new java.util.concurrent.CountDownLatch(1);
+        when(blobs.readLink(any())).thenReturn(Optional.of("https://blob/x?sas"));
+        when(ml.fitting(any())).thenAnswer(i -> {
+            claimingAgain.await(5, java.util.concurrent.TimeUnit.SECONDS); // 429는 다음 가져오기가 시작된 뒤에 온다 (쉬는지 확인을 지난 뒤)
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ML_BUSY");
+        });
+        when(repo.retry(JOB_ID, TOKEN, true, "BUSY")).thenAnswer(i -> {
+            sentBack.countDown();
+            return true;
+        });
+        // 대기열에 이 작업뿐: 두 번째 가져오기는 429로 돌아온 같은 작업을 받는다
+        when(repo.claim(anyInt(), anyInt(), anyInt())).thenReturn(Optional.of(job(1))).thenAnswer(i -> {
+            claimingAgain.countDown();
+            sentBack.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return Optional.of(job(1));
+        });
+
+        worker.tick();
+
+        verify(ml, times(1)).fitting(any()); // 한도에 걸린 작업을 같은 주기에 또 보내지 않음
+        verify(repo, times(2)).claim(anyInt(), anyInt(), anyInt()); // 그 뒤로는 더 가져가지 않음
+        verify(repo, times(2)).retry(JOB_ID, TOKEN, true, "BUSY"); // 다시 가져온 것도 횟수를 세지 않고 돌려놓음
+        clearInvocations(repo);
+        worker.tick(); // 쉬는 중
+        verify(repo, never()).claim(anyInt(), anyInt(), anyInt());
+    }
+
     private static void fails(Runnable call, HttpStatus status, String code) {
         assertThatExceptionOfType(ResponseStatusException.class).isThrownBy(call::run)
                 .satisfies(e -> assertThat(e.getStatusCode()).isEqualTo(status)).satisfies(e -> assertThat(e.getReason()).isEqualTo(code));
