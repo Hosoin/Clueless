@@ -86,9 +86,9 @@ graph LR
   docker builder prune -f
   ```
 - `docker container prune --filter "until=…"`은 쓰지 않습니다. `until`은 컨테이너를 **만든 시각** 기준이라, 하루 넘게 돌다가 방금 멈춘 컨테이너도 바로 지워집니다. 그러면 장애를 조사할 때 필요한 컨테이너 상태·로그·쓰기 레이어가 사라집니다. ([Docker 문서: container prune 필터](https://docs.docker.com/reference/cli/docker/container/prune/#filtering---filter))
-- `[VM 반영 필요]` 대시보드(`~/clueless-monitoring/dashboard/clueless.html`)의 복사 버튼은 아직 예전 명령(`docker container prune -f --filter "until=24h"` → image → builder)을 복사합니다. 위 1·3번으로 바꿔야 합니다.
+- 대시보드(`~/clueless-monitoring/dashboard/clueless.html`)에는 2026-12-04에 반영함. 1번과 3번에 복사 버튼을 **따로** 둠. 한 번에 복사해 붙여넣으면 3번이 2번보다 먼저 실행돼, 멈춘 컨테이너가 붙잡은 이미지가 풀리지 않기 때문. 2번은 복사 버튼 없이 "직접 입력"으로 표시함.
 - `docker image prune -f`만 실행했을 때 지워지는 게 없던 원인: 이름 없는 이미지 4개를 멈춘 컨테이너 4개가 붙잡고 있었음. 용량 대부분은 태그가 붙은 이전 버전 이미지와 빌드 캐시였음.
-- **이전 버전 이미지 규칙(팀 결정):** 서비스별로 바로 이전 버전 1개만 남김. 배포 스크립트가 만든 `rollback-[[ORCA_RICH_MD:e4b644aba63a762c87894ec8bb0fa2df:inline-html:%3CID%3E]]` 태그도 함께 지워야 공간이 비워짐.
+- **이전 버전 이미지 규칙(팀 결정):** 서비스별로 바로 이전 버전 1개만 남김. 배포 스크립트가 만든 `rollback-<ID>` 태그도 함께 지워야 공간이 비워짐.
 
 ## 8. Azure 비용·리소스
 
