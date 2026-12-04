@@ -193,9 +193,10 @@ export default function Home() {
   const loggedIn = useSessionStore((s) => s.loggedIn)
   const closetCount = useClosetCount(loggedIn)
   // 서버의 오늘 추천 목록. 받으면 이 기기의 묶음(todayRecs.ts)을 맞춰 두므로, 받은 시각(synced)이 바뀌면 아래에서 묶음을 다시 읽는다.
-  // 서버가 센 남은 횟수(srvLeft)도 남은 횟수 계산에 같이 쓴다 (옷 0벌 추천은 카드에서 빠져도 횟수는 쓴 것이라)
+  // 서버가 센 남은 횟수(srvLeft)도 남은 횟수 계산에 같이 쓴다 (옷 0벌 추천은 카드에서 빠져도 횟수는 쓴 것이라).
+  // 단 오늘 보낸 조회의 값만: 홈을 연 채 자정을 넘기면 쿼리에 어제 목록이 남아 있어, 어제 남은 횟수로 버튼이 막혔다 (리뷰 #243 재리뷰 1)
   const todayQ = useTodayOutfits(loggedIn)
-  const synced = todayQ.dataUpdatedAt, srvLeft = todayQ.data?.remaining
+  const synced = todayQ.dataUpdatedAt, srvLeft = todayQ.data?.day === today ? todayQ.data.remaining : undefined
   // 추천을 받는 중인지 (하단 버튼·빈 카드의 '맞추는 중'용). busy는 고르기·저장까지 포함해 버튼 연타를 막는 데 쓴다
   const receiving = useRecommendBusy()
   const scrRef = useRef<HTMLElement>(null)

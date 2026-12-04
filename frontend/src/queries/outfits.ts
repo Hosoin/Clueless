@@ -7,7 +7,7 @@
 import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/error'
 import { fetchTodayOutfits, recommendOutfit, selectOutfit } from '../api/outfits'
-import type { RecommendLocation, RecommendStyle } from '../api/outfits'
+import type { RecommendLocation, RecommendStyle, TodayOutfits } from '../api/outfits'
 import { todayDateKey } from '../data/dates'
 import { useHomeStore } from '../stores/home'
 import { MOCK } from '../api/client'
@@ -30,21 +30,24 @@ const TODAY_KEY = ['outfits', 'today'] as const
  *   · 받는 사이 취소된 조회(추천·고르기 뒤 무효화로 새 조회가 시작됨)의 응답은 버린다. signal을 읽어야 TanStack이 취소 때 signal을 끊어 준다
  *   · 보낼 때와 받을 때 날짜가 다르면(자정을 넘김) 어제 목록이라 맞추지 않는다. 맞추면 어제 추천이 오늘 날짜로 남고 '모두 받음'으로 막혔다
  *   · 이 기기에만 있는 추천은 조회를 보낸 뒤(sentAt) 받은 것만 남긴다 (todayRecs.ts의 syncTodayRecs)
+ * - 결과에 조회를 보낸 날(day, 기기 날짜 YYYY-MM-DD)을 붙인다. 홈은 day가 오늘일 때만 서버 남은 횟수를 쓴다:
+ *   이 쿼리는 홈에 다시 들어올 때만 다시 받아서, 홈을 연 채 자정을 넘기면 어제 목록이 남는다 (리뷰 #243 재리뷰 1:
+ *   어제 5번을 다 받았으면 오늘도 추천 버튼이 숨겨졌다). 자정을 넘겨 도착한 응답도 day가 어제라 같이 걸러진다
  * - 실패하면 알림 없이 이 기기에 남은 묶음을 그대로 쓴다 (401은 client.ts가 로그인 화면으로 보냄)
  * - enabled: 로그인했을 때만. 가짜 추천(VITE_MOCK_RECOMMENDATION)이면 서버에 없는 추천이라 부르지 않는다
  */
 export const useTodayOutfits = (enabled: boolean) => useQuery({
   queryKey: TODAY_KEY,
-  queryFn: async ({ signal }) => {
+  queryFn: async ({ signal }): Promise<TodayOutfits & { day: string }> => {
     const sentAt = Date.now(), day = todayDateKey()
     const t = await fetchTodayOutfits()
     if (signal.aborted) throw new DOMException('취소된 오늘 추천 조회', 'AbortError')
-    if (todayDateKey() !== day) return t
+    if (todayDateKey() !== day) return { ...t, day }
     syncTodayRecs(t, sentAt, day)
     const home = useHomeStore.getState()
     if (t.remaining <= 0) home.setRecLimitDay(day)
     if (t.picked && home.recPicked && home.recPicked !== t.picked) useHomeStore.setState({ recPicked: null })
-    return t
+    return { ...t, day }
   },
   enabled: enabled && !MOCK.recommendation,
   refetchOnMount: 'always',
