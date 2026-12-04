@@ -23,6 +23,10 @@ const HOLD = 44
 const RESIST = 0.5
 /** 새로고침 표시를 보여 주는 최소 시간(밀리초) */
 const MIN_SHOW_MS = 500
+/** 새로고침을 기다리는 최대 시간(밀리초). 받는 중에 망이 끊기면 TanStack Query가 망이 돌아올 때까지 멈춰 기다려서(paused)
+ *  onRefresh가 끝나지 않는다. 그러면 '새로 불러오는 중'이 계속 보이고 다시 당겨도 무시돼서, 이 시간이 지나면 표시를 접는다 (#224 리뷰 8번).
+ *  받기 자체는 멈추지 않고 망이 돌아오면 이어서 받는다 */
+const MAX_WAIT_MS = 15_000
 
 /**
  * 당겨서 새로고침 칸.
@@ -49,7 +53,10 @@ export function PullRefresh({ onRefresh }: { onRefresh: () => Promise<unknown> }
     const atTop = () => (scrollerOf(screen)?.scrollTop ?? 0) <= 0
     const reset = () => { tracking = false; decided = false; dist = 0; setPull(0) }
     const onStart = (e: TouchEvent) => {
-      tracking = !busy && e.touches.length === 1 && atTop()
+      // 당기는 중에 두 번째 손가락이 닿으면(핀치·실수) 당기기를 그만두고 칸을 접는다.
+      // 예전에는 tracking만 끄고 칸 높이(pull)를 그대로 둬서, 손을 떼도 onEnd가 일찍 끝나 칸이 열린 채 남았다 (#224 리뷰 1번)
+      if (e.touches.length !== 1) { reset(); return }
+      tracking = !busy && atTop()
       decided = false; dist = 0
       if (tracking) { startX = e.touches[0].clientX; startY = e.touches[0].clientY }
     }
@@ -72,7 +79,9 @@ export function PullRefresh({ onRefresh }: { onRefresh: () => Promise<unknown> }
       if (!go) return
       busy = true; setLoading(true)
       const t0 = Date.now()
-      void refresh.current().catch(() => undefined).finally(() => {
+      const giveUp = new Promise<void>((done) => { timer = window.setTimeout(done, MAX_WAIT_MS) })
+      void Promise.race([refresh.current().catch(() => undefined), giveUp]).finally(() => {
+        window.clearTimeout(timer)
         timer = window.setTimeout(() => { busy = false; setLoading(false) }, Math.max(0, MIN_SHOW_MS - (Date.now() - t0)))
       })
     }

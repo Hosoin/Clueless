@@ -48,8 +48,11 @@ export default function CommunityFriends() {
   const myTag = useMyFriendTag().data
   const lookup = useLookupFriend(), send = useSendFriendRequest(), answer = useAnswerFriendRequest(), cancel = useCancelFriendRequest()
   const [q, setQ] = useState('')
-  // 신청 시각을 '3시간 전'으로 셀 지금 시각 (화면을 열 때 한 번. 그리는 중에 Date.now를 부르지 않게)
-  const [now] = useState(() => Date.now())
+  // 신청 시각을 '3시간 전'으로 셀 기준 시각: 화면을 연 시각과 그 요청함을 마지막으로 받은 시각(dataUpdatedAt) 중 늦은 것.
+  // 화면을 연 채로 다시 받기(당겨서 새로고침·앱 복귀)를 하므로, 화면을 연 시각만 쓰면 몇 시간 뒤에도 시간이 그대로이고
+  // 새로 받은 요청은 기준보다 늦게 생겨 '방금'으로 보였다 (#224 리뷰 6번). 그리는 중에 Date.now를 부르지 않으려고 쿼리 시각을 쓴다
+  const [opened] = useState(() => Date.now())
+  const inNow = Math.max(opened, incoming.dataUpdatedAt), outNow = Math.max(opened, outgoing.dataUpdatedAt)
   // 찾은 사람 (찾은 코드와 결과). 코드를 바꾸면 결과를 지운다
   const [found, setFound] = useState<{ tag: string; who: FriendLookup } | null>(null)
   const tag = q.trim()
@@ -99,7 +102,7 @@ export default function CommunityFriends() {
           {inFailed ? <div className="pad"><LoadNote query={incoming} /></div> : inList.map((r) => (
             <div key={r.relationId} className="cm-row static">
               <Face name={r.nickName ?? '?'} className="cm-av" />
-              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>{agoText(r.requestedAt, now)}</small></span>
+              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>{agoText(r.requestedAt, inNow)}</small></span>
               <span className="cm-acts">
                 <button disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'reject' }, { onSuccess: () => toast('요청을 거절했어요') })}>거절</button>
                 <button className="ink" disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'accept' }, { onSuccess: () => { const n = r.nickName ?? '친구'; toast(`${n}${wagwa(n)} 친구가 됐어요`) } })}>수락</button>
@@ -126,7 +129,7 @@ export default function CommunityFriends() {
           {outFailed ? <div className="pad"><LoadNote query={outgoing} /></div> : outList.map((r) => (
             <div key={r.relationId} className="cm-row static">
               <Face name={r.nickName ?? '?'} className="cm-av" />
-              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>수락을 기다리는 중 · {agoText(r.requestedAt, now)}</small></span>
+              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>수락을 기다리는 중 · {agoText(r.requestedAt, outNow)}</small></span>
               <span className="cm-acts"><button disabled={busy} onClick={() => cancel.mutate(r.relationId, { onSuccess: () => toast('친구 요청을 취소했어요') })}>취소</button></span>
             </div>
           ))}

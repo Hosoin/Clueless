@@ -20,3 +20,12 @@ export const COMMUNITY_KEYS = [friendKeys.list, ['friends', 'requests']] as cons
 export const refreshCommunity = async (): Promise<void> => {
   await Promise.all(COMMUNITY_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
 }
+
+/**
+ * 앱으로 잠깐 다녀왔을 때 쓰는 가벼운 다시 받기: 지금 보이는 커뮤니티 쿼리 중 받은 지 staleTime(30초, queries/client.ts)이 지난 것만 다시 받는다.
+ * refreshCommunity(무효화)는 staleTime을 무시해서, 컴퓨터에서 다른 탭을 몇 초씩 오갈 때마다 친구 목록·요청함 GET이 나갔다 (#224 리뷰 5번).
+ * 당겨서 새로고침은 사람이 직접 원한 것이라 refreshCommunity로 늘 다시 받는다
+ */
+export const refreshStaleCommunity = async (): Promise<void> => {
+  await Promise.all(COMMUNITY_KEYS.map((queryKey) => queryClient.refetchQueries({ queryKey, type: 'active', stale: true })))
+}
