@@ -1,5 +1,5 @@
 // 커뮤니티 데이터를 한꺼번에 다시 받기 (12/4).
-// 커뮤니티의 서버 데이터는 다른 사람이 바꾼다 (친구가 보낸 요청·수락, 앞으로 친구 글·댓글·코디 부탁의 제안).
+// 커뮤니티의 서버 데이터는 다른 사람이 바꾼다 (친구가 보낸 요청·수락, 친구 OOTD 글·좋아요·댓글, 코디 부탁·조합·조합 댓글).
 // 내가 아무것도 하지 않아도 달라지므로, 내가 값을 바꿀 때만 다시 받는 다른 탭과 달리 두 곳에서 따로 다시 받는다.
 //  - 당겨서 새로고침 (components/PullRefresh.tsx): 커뮤니티 첫 화면·친구 화면
 //  - 앱으로 돌아올 때 (queries/refetchOnReturn.ts): 다른 앱에 갔다 오거나 화면을 다시 켜면
@@ -7,10 +7,15 @@
 // 실시간 알림(SSE)이 생겨도 연결이 끊긴 동안 놓친 것을 채우려고 앱으로 돌아올 때 다시 받는 것은 그대로 둔다.
 import { STALE_MS, queryClient } from './client'
 import { friendKeys } from './friends'
+import { ootdKeys } from './ootd'
+import { requestKeys } from './outfitRequests'
 
 /** 커뮤니티 데이터의 쿼리 키 (앞부분이 같은 키를 모두 포함한다).
- *  친구 목록, 받은·보낸 친구 요청. 내 친구 코드(friendKeys.myTag)는 바뀌지 않아서 넣지 않는다 */
-export const COMMUNITY_KEYS = [friendKeys.list, ['friends', 'requests']] as const
+ *  - 친구 목록, 받은·보낸 친구 요청. 내 친구 코드(friendKeys.myTag)는 바뀌지 않아서 넣지 않는다
+ *  - OOTD 전부(ootdKeys.all): 글 목록(피드·MY·친구 프로필), 글 상세, 댓글 (12/4 OOTD API)
+ *  - 코디 부탁 전부(requestKeys.all): 보낸·받은 목록, 부탁 상세, 조합 댓글 (12/4 코디 부탁 API)
+ *  지금 보이는 화면의 쿼리만 바로 다시 받으므로, 글 보기·부탁 보기를 띄운 채 앱으로 돌아오면 그 글·부탁과 댓글도 새로 받는다 */
+export const COMMUNITY_KEYS = [friendKeys.list, ['friends', 'requests'], ootdKeys.all, requestKeys.all] as const
 
 /**
  * 커뮤니티 데이터를 다시 받는다. 지금 화면에 보이는 것(쓰는 컴포넌트가 있는 쿼리)은 바로 다시 받고,

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 서버에서 받은 것 | TanStack Query 캐시 (`src/queries/`) | 옷장, 캘린더, 저장한 코디, 친구, 날씨, 추천 |
 | 탭을 옮겨도 남을 화면 상태 | Zustand (`src/stores/`) | 탭·필터·정렬(`view.ts`), 홈 선택(`home.ts`), 로그인 정보(`session.ts`) |
-| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 커뮤니티 글·댓글·코디 부탁, 홈 코디 줄의 옷, 트렌드 코디의 입기·저장 |
+| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 친구에게 보여 줄 옷(`shared`, 공개 설정 API 없음), 홈 코디 줄의 옷, 트렌드 코디의 입기·저장. OOTD·코디 부탁은 12/4부터 서버 |
 | 한 컴포넌트 안에서만 | `useState` | 창 안에서 고치는 중인 값 |
 | 기기에 남길 것 | `localStorage` (`clueless.*` 키, 아래 표) | 다크 모드, 성별, 위치 |
 
@@ -23,6 +23,8 @@
 | 캘린더 | `calendarKeys`: `['calendar','month',YYYY-MM]`, `['calendar','day',YYYY-MM-DD]` | 캘린더 쓰기 뒤 `['calendar']` 전체와 `['items','list']`(입은 횟수·정렬이 바뀜) |
 | 저장한 코디 | `savedOutfitKeys.all = ['saved-outfits']` | 저장·삭제 뒤 |
 | 친구 | `friendKeys`: `['friends','list']`, 신청함 등 | 신청·수락·끊기 뒤 |
+| OOTD | `ootdKeys`: `['ootd','feed']`(무한 목록), `['ootd','post',id]`, `['ootd','comments',id]`(무한 목록). 내 회원 id `['me','id']` | 글 쓰기·고치기 뒤 그 글과 목록, 삭제 뒤 목록만(보던 글 보기에서 404가 잠깐 보이지 않게 글 캐시는 일부러 건드리지 않음), 댓글 뒤 댓글·글·목록(댓글 수). 좋아요는 누르자마자 상세·목록을 바꾸고(실패하면 되돌림) 끝나면 다시 받음 |
+| 코디 부탁 | `requestKeys`: `['outfit-requests','box','sent'\|'received']`, `['outfit-requests','detail',id]`, `['outfit-requests','comments',proposalId]`(무한 목록) | 쓰기(성공·실패 모두) 뒤 그 부탁 상세와 두 목록. 409(마감·그사이 바뀜)·404여도 다시 받아 읽기 전용 등 지금 상태로 바꿈. 취소는 상세 캐시를 건드리지 않고 목록만 |
 | 추천 | `useRecommend`·`useSelectOutfit` | 추천 뒤 `['items','list']`, 고른 뒤 `['calendar']`·`['items','list']` |
 | 날씨 | `weatherKey(grid)` | 위치가 바뀌면 키가 바뀜 |
 | 가상 피팅 | `fittingKeys.status(jobId)` = `['fitting','status',jobId]` | 무효화 없음. 끝날 때까지 `refetchInterval`로 다시 받고(3초마다, 2분에 멈춤. 멈추기 전 `checkFittingNow`로 한 번 더 확인), 결과는 `useFittingStore`로 옮김 |
@@ -37,7 +39,7 @@
 
 ### 다른 사람이 바꾸는 데이터 다시 받기 (2026-12-04)
 
-- 커뮤니티 데이터(친구 목록·받은/보낸 요청, 앞으로 글·댓글·코디 부탁)는 다른 사람이 바꿔서, 내가 바꿀 때 무효화하는 규칙만으로는 새것이 안 보인다.
+- 커뮤니티 데이터(친구 목록·받은/보낸 요청, OOTD 글·댓글, 코디 부탁·조합 댓글. `COMMUNITY_KEYS` = 친구 키 + `ootdKeys.all` + `requestKeys.all`)는 다른 사람이 바꿔서, 내가 바꿀 때 무효화하는 규칙만으로는 새것이 안 보인다.
 - 그래서 `queries/community.ts`의 `COMMUNITY_KEYS`에 커뮤니티 쿼리 키를 모으고, `refreshCommunity()`로 한꺼번에 다시 받는다. **새 커뮤니티 API를 붙이면 그 키를 `COMMUNITY_KEYS`에 더한다.**
 - 앱으로 돌아오면 다시 받기 (`queries/refetchOnReturn.ts`, `Layout`에서 한 번 켬): 문서가 다시 보이면(`visibilitychange`) 커뮤니티는 받은 지 `STALE_MS`(30초)가 지난 것만 `refreshStaleCommunity()`, 나머지는 **5분 넘게** 떠나 있었을 때만 `invalidateQueries()`. 지금 보이는 쿼리만 바로 받고 나머지는 열 때 받는다.
 - 30초가 지났는지는 `query.isStaleByTime(STALE_MS)`로 시계로 잽니다. `refetchQueries({ stale: true })`는 화면이 저장해 둔 값(타이머가 돌아야 바뀜)을 읽어서, 폰이 잠겼다 돌아오면 다시 받지 않을 수 있습니다 (#224 재리뷰).
@@ -77,5 +79,5 @@
 ## 가짜 데이터에서 서버로 옮길 때
 
 - 화면은 가짜인지 진짜인지 모르게 합니다. 같은 `api/` 함수가 `MOCK.*` 스위치에 따라 가짜 값을 돌려줍니다 ([`API_INTEGRATION.md`](API_INTEGRATION.md)).
-- 옮긴 뒤에는 `useMockStore`의 해당 값을 화면에서 쓰지 않고, 용어 사전(`frontend/CLAUDE.md`)에 "12/N부터 화면에서 쓰지 않음"을 적습니다 (친구가 그렇게 옮겨짐, 2026-12-03).
+- 옮긴 뒤에는 `useMockStore`의 해당 값을 화면에서 쓰지 않고, 용어 사전(`frontend/CLAUDE.md`)에 "12/N부터 화면에서 쓰지 않음"을 적습니다 (친구 2026-12-03, OOTD 글·댓글·코디 부탁 2026-12-04).
 - `seed.ts`(가짜 데이터) 수정과 `types.ts` 변경은 먼저 사용자에게 묻습니다.
