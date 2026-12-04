@@ -358,7 +358,7 @@ Cache-Control: no-store
 - **복사**: 추천을 오늘 코디로 선택하면 그 추천의 기본 옷도 오늘 캘린더에, 캘린더에서 저장(`POST /api/saved-outfits` `calendarDate`)하면 저장 코디에(스냅샷으로), 저장 코디를 캘린더에 배정(`savedOutfitId`)하면 다시 캘린더에 같이 들어간다.
 - **읽기**: `GET /api/calendar/{date}`의 `items`에 기본 옷이 내 옷 뒤에 붙는다: `{"id":"mock:bottom/denim_black","name":"블랙 데님","category":"하의","previewUrl":"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp","mock":true}`. **내 옷에는 `mock` 칸이 없다** (지금 응답과 같음). 한 달 보기의 날짜 사진은 내 옷이 우선이고, 내 옷 사진이 없으면 기본 옷 사진.
 - FE: `mock: true`면 "기본 옷" 표시, 눌러도 옷장 상세로 가지 않게.
-- DB: `014_outfit_calendar_mockups.sql` (`outfit_calendar.mockups`). 저장 코디의 `saved_outfits.mockups`는 012(#207).
+- DB: `015_outfit_calendar_mockups.sql` (`outfit_calendar.mockups`). 저장 코디의 `saved_outfits.mockups`는 012(#207).
 
 ## 12. 캘린더 조회 (미배포 로컬 계약)
 

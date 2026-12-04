@@ -96,7 +96,7 @@ public class SavedOutfitRepository {
                 .query(Long.class).list();
     }
 
-    /** 캘린더 코디의 기본 옷(목업) id 목록 (014). */
+    /** 캘린더 코디의 기본 옷(목업) id 목록 (015). */
     public List<String> calendarMockupIds(long calendarId) {
         return jdbc.sql("SELECT ARRAY(SELECT jsonb_array_elements_text(cal.mockups)) AS mockups FROM public.outfit_calendar cal WHERE cal.id = ?")
                 .param(calendarId).query((rs, row) -> CalendarRepository.mockups(rs)).optional().orElse(List.of());
