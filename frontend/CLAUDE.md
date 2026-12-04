@@ -125,7 +125,7 @@
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
 | | `PullRefresh` | 당겨서 새로고침. 화면(`.screen`)의 맨 처음 자식으로 넣고 `onRefresh`를 준다 |
 | | `Icons.tsx` | 선 아이콘 (`Arrow`, `Heart`, `Back`, `Plus` 등) |
-| `src/sheets.tsx` | `writeSheet`, `askEditSheet`, `shareSheet` | 내 글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
+| `src/sheets.tsx` | `writeSheet`, `askEditSheet`, `shareSheet` | 창 여는 함수: 내 OOTD 글 수정(`writeSheet`, 내용은 `components/WriteSheet.tsx`의 `Write`), 내 코디 부탁 고치기(`askEditSheet`, `AskEditSheet.tsx`의 `AskEdit`), 친구에게 보여 줄 옷 고르기(`shareSheet`, 부탁 쓰기에서 엶, `ShareGrid.tsx`의 `ShareSheet`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
 | `src/image.ts` | `resizeImage`, `shrinkPostPhoto` | 사진 줄이기 (옷: 1024px 정사각형, 프로필: 256px, OOTD: 비율 그대로 긴 변 1280px) |
 | `src/data/seed.ts` | `COLORS`, `MATERIALS`, `CATS`, `SUBS`, `TRENDS`, `STYLES` | 색·재질·종류·스타일 목록 |
 | `src/data/dates.ts` | `todayDateKey`, `toDateKey`, `dateKeyDaysAgo`, `daysBetweenDateKeys`, `formatDateKey` | `YYYY-MM-DD` 날짜 키 만들기, 두 날짜의 차이, '11월 20일' 같은 문구 |
