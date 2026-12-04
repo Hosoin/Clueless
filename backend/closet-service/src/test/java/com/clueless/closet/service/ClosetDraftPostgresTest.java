@@ -298,6 +298,7 @@ class ClosetDraftPostgresTest {
         assertThat(race(i -> items.claimTidy(3, 600).isPresent() ? 1 : 0)).containsExactlyInAnyOrder(1, 0);
         var first = db.queryForMap("SELECT tidy_status, tidy_attempts, tidy_token FROM public.closet_items WHERE id = ?", id);
         assertThat(first).containsEntry("tidy_status", "RUNNING").containsEntry("tidy_attempts", 1);
+        assertThat(listedTidyStatus(items, owner, id)).isEqualTo("RUNNING"); // 화면이 다시 조회하는 목록도 실제 상태를 읽는다
         var firstToken = (java.util.UUID) first.get("tidy_token");
         assertThat(items.retryTidy(id, java.util.UUID.randomUUID(), true)).isFalse(); // 다른 시도의 토큰은 못 바꿈
         assertThat(items.retryTidy(id, firstToken, true)).isTrue();
@@ -319,6 +320,7 @@ class ClosetDraftPostgresTest {
         assertThat(items.finishTidy(id, b.token(), true, tidy)).isTrue();
         assertThat(items.findImageBlob(owner, id)).contains(tidy);
         assertThat(items.findDetail(owner, id).orElseThrow().tidyStatus()).isEqualTo("DONE"); // 화면이 정리 상태를 볼 수 있게
+        assertThat(listedTidyStatus(items, owner, id)).isEqualTo("DONE");
         assertThat(db.queryForObject("SELECT tidy_token FROM public.closet_items WHERE id = ?", Object.class, id)).isNull();
 
         db.update("UPDATE public.closet_items SET tidy_status = 'PENDING', tidy_attempts = 3 WHERE id = ?", id);
@@ -326,6 +328,11 @@ class ClosetDraftPostgresTest {
         assertThat(items.claimTidy(3, 600)).isEmpty();
         assertThat(items.findImageBlob(owner, id)).contains(promoted(owner, id));
         db.update("UPDATE public.closet_items SET tidy_status = 'DONE', tidy_blob = ? WHERE id = ?", tidy, id);
+    }
+
+    private static String listedTidyStatus(ClosetItemRepository items, long owner, long id) {
+        return items.findList(owner, null, List.of(), null, ClosetItemRepository.ListOrder.NEWEST).stream()
+                .filter(row -> row.id() == id).findFirst().orElseThrow().tidyStatus();
     }
 
     private static int status(Runnable action) {
