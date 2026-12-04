@@ -929,3 +929,5 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 .ptr-ic{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ink)}
 .ptr-in.busy .ptr-ic{animation:r .8s linear infinite}
 @media (prefers-reduced-motion:reduce){.ptr{transition:none}.ptr-in.busy .ptr-ic{animation:none}}
+/* 탭이 하나뿐일 때 누를 수 없는 표시 (친구 프로필의 OOTD, 12/4 #231). 모양은 고른 탭(.tabs button.on)과 같다 */
+.tabs .tab-only{display:inline-flex;align-items:center;padding:0 0 10px;min-height:36px;font-size:14px;font-weight:500;color:var(--ink);border-bottom:2px solid var(--ink);margin-bottom:-1px}

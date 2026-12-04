@@ -5,7 +5,7 @@
 // - 12/4 코디 부탁 API(#219) 연결: POST /api/community/outfit-requests { title, targetDate, occasion?, note?, recipientIds, closetItemIds }.
 //   보내면 그 부탁 보기(/community/ask/{id})로 간다
 // - 후보 옷은 서버 옷장(종류별 목록, useItemsByCategory)에서 '친구에게 공개한 옷'(shareYn 'Y', BE #229)만 보여 주고 1벌 이상 고른다.
-//   공개한 옷이 없으면 [보여 줄 옷 고르기](CommunityShare)로 보낸다. 서버가 아직 공개 여부를 주지 않으면(미배포) 모든 옷을 보여 주고,
+//   공개한 옷이 없으면 [보여 줄 옷 고르기]로 공개 설정 창(sheets.tsx shareSheet)을 연다. 화면을 옮기지 않아 쓰던 내용이 남는다(#231 리뷰). 서버가 아직 공개 여부를 주지 않으면(미배포) 모든 옷을 보여 주고,
 //   공개하지 않은 옷을 고르면 서버가 404를 줘서 '친구 관계와 후보 옷의 친구 공개 여부' 안내가 뜬다
 // - 팀 정책(이슈 #181, 12/4 정정): 제목(100자)과 입을 날은 필수, 상황·메모는 선택(메모 200자). 입을 날은 오늘 이후만 (마감 = 입을 날 다음 날 0시).
 //   고른 상황 칩을 다시 누르면 고르기를 푼다
@@ -25,6 +25,7 @@ import { NOTE_MAX, TITLE_MAX } from '../api/outfitRequests'
 import { charCount } from '../api/ootd'
 import { errorText } from '../api/error'
 import { toast } from '../ui'
+import { shareSheet } from '../sheets'
 
 /** 고를 수 있는 상황 */
 const SITUATIONS = ['출근', '데이트', '하객', '여행', '모임', '면접', '운동'] as const
@@ -144,7 +145,7 @@ export default function CommunityAskWrite() {
               : <p className="note">불러오는 중이에요</p>)
             : groups.length < 1 && (owned ? (
               <div className="empty">친구에게 공개한 옷이 아직 없어요<br />후보는 공개한 옷에서 골라요
-                <button className="btn cta solid" onClick={() => nav('/community/share')}>보여 줄 옷 고르기</button></div>
+                <button className="btn cta solid" onClick={shareSheet}>보여 줄 옷 고르기</button></div>
             ) : (
               <div className="empty">옷장에 옷이 아직 없어요
                 <button className="btn cta solid" onClick={() => nav('/upload')}>옷 등록하기</button></div>

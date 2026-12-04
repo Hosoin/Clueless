@@ -109,13 +109,27 @@ export const useSetExcluded = () => useMutation({
   onSettled: () => { void invalidateItems() },
 })
 
-/** 친구에게 공개·비공개 바꾸기 (PATCH의 shareYn, 12/4 BE #229). '친구에게 보여 줄 옷' 화면이 부른다.
- *  끝나면(성공·실패 모두) 옷장 캐시를 다시 받는다. 실패 알림은 부르는 쪽이 한다(여러 벌을 한꺼번에 바꿀 때 한 번만 알리려고).
- *  진행 중인 코디 부탁의 후보 옷이면 409(SHARE_LOCKED)로 실패한다 */
+/** 캐시에 든 그 옷의 isShared를 바로 바꾼다. 옷장 키(['items', …])의 세 모양을 모두 고친다:
+ *  목록 { totalCount, items }, 종류별 목록 [종류, 옷[]][], 상세(ClosetDetail) */
+function patchShared(id: string, shared: boolean) {
+  const fix = <T extends { id: string; isShared?: boolean | null }>(it: T): T => (it.id === id ? { ...it, isShared: shared } : it)
+  queryClient.setQueriesData({ queryKey: itemKeys.all }, (old: unknown) => {
+    if (!old || typeof old !== 'object') return old
+    if (Array.isArray(old)) return (old as [string, ClosetListItem[]][]).map(([c, list]) => [c, list.map(fix)])
+    const o = old as { items?: ClosetListItem[]; id?: string }
+    if (Array.isArray(o.items)) return { ...o, items: o.items.map(fix) }
+    return o.id === id ? { ...o, isShared: shared } : old
+  })
+}
+
+/** 친구에게 공개·비공개 바꾸기 (PATCH의 shareYn, 12/4 BE #229). 공개 설정 칸(ShareGrid)과 옷 크게 보기 창이 부른다.
+ *  성공하면 캐시의 그 옷 값을 바로 바꾼다(다시 받기를 기다리면 잠깐 예전 값이 보였다, #231 리뷰 3번).
+ *  옷장 다시 받기(invalidateItems)는 부르는 쪽이 한다: 여러 벌을 바꿀 때 한 벌마다 다시 받지 않고 다 보낸 뒤 한 번만 받으려고.
+ *  실패 알림도 부르는 쪽이 한다. 진행 중인 코디 부탁의 후보 옷이면 409(SHARE_LOCKED)로 실패한다 */
 export const useSetShared = () => useMutation({
   mutationKey: ['items', 'share'],
   mutationFn: ({ id, shared }: { id: string; shared: boolean }) => itemsApi.updateItem(id, { shared }),
-  onSettled: () => { void invalidateItems() },
+  onSuccess: (_d, v) => patchShared(v.id, v.shared),
 })
 
 /** 지금 추천 제외를 바꾸는 중인 옷 id들. 옷장의 '다시 추천받기'와 상세 창 버튼이 같은 옷에 두 번 보내지 않게 막는 데 쓴다.

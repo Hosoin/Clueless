@@ -10,7 +10,7 @@ import type { ClosetDetail } from '../api/items'
 import type { Item } from '../data/types'
 import { COLORS } from '../data/seed'
 import { useSavedOutfits } from '../queries/calendar'
-import { EXCLUDE_TOAST, itemChangeFailed, useDeleteItem, usePendingExcludes, useSetExcluded, useSetShared, useUpdateItem } from '../queries/items'
+import { EXCLUDE_TOAST, invalidateItems, itemChangeFailed, useDeleteItem, usePendingExcludes, useSetExcluded, useSetShared, useUpdateItem } from '../queries/items'
 import { hexOf, iga, worn } from '../rules'
 import { useMockStore } from '../stores/mock'
 import { closeAll, toast } from '../ui'
@@ -75,6 +75,7 @@ export function ClosetDetailView({ d, onEdit, onDelete }: { d: ClosetDetail; onE
     setShared.mutate({ id: d.id, shared }, {
       onSuccess: () => { closeAll(); toast(shared ? '친구에게 공개했어요. 코디 부탁의 후보로도 쓸 수 있어요' : '친구에게 보이지 않게 했어요') },
       onError: itemChangeFailed,
+      onSettled: () => { void invalidateItems() }, // 한 벌이라 바로 다시 받는다 (여러 벌은 ShareGrid가 다 보낸 뒤 한 번)
     })
   }
   // 칩 색: 옷의 색 코드 → 없으면 색 이름의 대표 색 → 없으면 선 색
