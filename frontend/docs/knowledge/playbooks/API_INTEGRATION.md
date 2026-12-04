@@ -21,7 +21,7 @@
    - 파일 맨 위 주석에 API 주소, 명세 출처(PR 번호·날짜), 화면이 부르는 곳을 적습니다.
 2. **쿼리 훅** `src/queries/<도메인>.ts` — 키와 무효화는 [`STATE_AND_DATA.md`](STATE_AND_DATA.md).
 3. **화면** — 훅만 부릅니다. 실패는 `errorText(e)`로 보여 줍니다.
-4. **문서** — `frontend/CLAUDE.md`의 "바꾸면 안 되는 것"의 API 목록 문장, `README.md` 트리의 `api/` 줄, 이 지식 베이스의 `API_CONTRACTS.md`를 고칩니다. 환경 변수를 더했으면 `.env.example`, `src/vite-env.d.ts`, `API_CONVENTION.md` 표도 같이 고칩니다.
+4. **문서** — `frontend/CLAUDE.md` 첫머리 "단계"의 연결된 API 목록, `README.md` 트리의 `api/` 줄, 이 지식 베이스의 `API_CONTRACTS.md`를 고칩니다. 환경 변수를 더했으면 `.env.example`, `src/vite-env.d.ts`, `API_CONVENTION.md` 표도 같이 고칩니다.
 
 ## 공통 동작 (바꾸지 말 것)
 

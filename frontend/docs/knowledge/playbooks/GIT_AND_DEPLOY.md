@@ -36,6 +36,7 @@ git switch -c FE/<type>/<짧은-설명> --no-track origin/frontend-dev
 - 본문: 변경 사항, 테스트 방법, 화면이 바뀌면 스크린샷. AI가 만든 PR은 끝에 `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 - 머지는 **Squash and merge**, 머지 화면에서 제목 앞 `[FE] `를 지웁니다. 장수 브랜치끼리는 merge commit.
 - CI(`.github/workflows/frontend-ci.yml`의 `check`: `npm ci` → lint → build)는 `frontend-dev`·`frontend`·`main` 대상 PR과 `frontend-dev`·`frontend` push에서 돕니다. 자동 배포 워크플로는 없습니다.
+- CI가 실패한 PR은 머지하지 않습니다. `frontend-dev`에는 Ruleset이 없어 실패해도 머지 버튼이 막히지 않습니다.
 - `frontend-dev`는 아직 GitHub Ruleset 보호가 없습니다(직접 푸시가 막히지 않음). 그래서 위의 `--no-track` 절차가 유일한 방어입니다.
 
 ## AI(Claude) 작업 규칙

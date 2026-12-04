@@ -5,13 +5,12 @@
 - 기준 문서: `백엔드 구조 초안.md` (BE가 공유한 구조 초안). 그 문서의 내용만 BE 사실로 적고, 거기에 없는 것은 `계약 미확정`으로 표시합니다. 확정되지 않은 내용을 정해진 것처럼 쓰지 않습니다.
 - 인증(로그인)은 BE가 이미 구현한 `closet-service` 코드(`AuthController`, `SecurityConfig`)를 확인한 내용을 BE 사실로 적습니다. 인증은 이 문서의 [4장](#4-로그인과-인증-세션-쿠키)이 기준입니다.
 - 아직 합의하지 않은 항목은 맨 아래 [BE 확인 필요](#be-확인-필요) 표에 모았습니다. 정해지면 본문의 `미확정` 표시를 고칩니다.
-- 이 문서는 규칙입니다. 지금 `src/api/`에는 로그인(`client.ts`, `error.ts`, `auth.ts`), 옷(`items.ts`: 사진 분석, 옷장 목록·상세·삭제), 내 지역(`region.ts`)이 구현되어 있고, 추천 등 나머지는 아직 없습니다. 코드를 만들 때 이 문서를 따릅니다.
-- `CLAUDE.md`의 "API 연동 방식은 정하는 중" 문구는 이 문서가 확정된 뒤에 고칩니다. 그전에는 로그인 외의 `fetch` 코드나 API 주소를 `src/`에 추가하지 않습니다.
+- 이 문서는 규칙입니다. 지금 연결된 API와 계약, 아직 가짜 데이터인 것은 [`knowledge/playbooks/API_CONTRACTS.md`](knowledge/playbooks/API_CONTRACTS.md)에 있습니다.
 - 사용할 라이브러리는 [`LIBRARIES.md`](LIBRARIES.md)의 "검토한 라이브러리"를 참고하세요. 별도 라이브러리 없이 `fetch` 래퍼를 쓰는 것을 전제로 합니다.
 
-## 0. 현재 상태: 가짜 데이터로 동작 중
+## 0. 연동 시작 때 상태 (2026-11 기록)
 
-로그인을 뺀 화면의 데이터는 모두 `src/data/seed.ts`의 가짜 데이터입니다. 서버를 부르는 코드는 로그인(`src/api/auth.ts`)뿐입니다.
+> 이 장은 연동을 시작할 무렵(2026-11)의 기록입니다. 지금 연결 상태는 [`knowledge/playbooks/API_CONTRACTS.md`](knowledge/playbooks/API_CONTRACTS.md)를 봅니다.
 
 | 항목 | 상태 |
 | --- | --- |

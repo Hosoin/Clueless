@@ -27,7 +27,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | --- | --- |
 | `POST /api/closet/analyze` | multipart `image` 1개, JPEG·PNG·WebP, 최대 10 MiB. 한 번에 200 응답 (BE가 ML을 최대 10초 기다리고 넘으면 504). `previewImg`는 5분 유효 주소. `sub_category`·`color`·`hex`는 `null`, `styles`는 `[]`일 수 있음. 422 = 옷을 알아보지 못함 |
 | `POST /api/closet/items/{id}/confirm` | 바꾼 값만 보냄, 204 |
-| `PATCH /api/closet/items/{id}` | 바꿀 칸만, 204. 추천 제외는 `recommend_yn: 'N'\|'Y'` |
+| `PATCH /api/closet/items/{id}` | 바꿀 칸만, 204. 추천 제외는 `recommend_yn: 'N'\|'Y'` (BE 문서상 "미배포 로컬", 개발 서버 반영 `[확인 필요]`) |
 | `GET /api/closet/items` | `category`·`color`·`recommend_yn`·`sort` 모두 선택. `sort`: `least_recently_worn`·`recently_worn`·`most_worn`·`most_recommended`, 없으면 최근 넣은 순. 순서는 서버가 정함 |
 | `GET /api/closet/items/{id}` / `DELETE` | 상세 / 삭제. 지운 옷도 캘린더·저장 코디에는 남음 (프론트가 '옷장에서 삭제된 옷입니다.'로 표시) |
 | `GET /api/closet/preview?id=` | 확정한 옷 사진 (이미지 자체, 세션 쿠키 필요) |
@@ -69,11 +69,19 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 
 - `POST /api/friends/lookup`(조회지만 POST라 CSRF 필요), `POST /api/friend-requests` → 201 `{ relationId }`, `GET /api/friend-requests?direction=incoming|outgoing`, `PATCH /api/friend-requests/{relationId}` `{ action: 'accept'|'reject' }` → 204, `GET /api/friends`, `DELETE /api/friends/{friendId}`, `DELETE /api/friend-requests/{relationId}`.
 - 친구 코드는 영문·숫자 8자리 (`/api/auth/me`의 `friendTag`). 형식이 틀리면 프론트가 보내기 전에 막습니다.
-- 친구가 볼 수 있는 옷은 서버 `share_yn`. 친구의 공개 옷·OOTD 목록 API는 아직 없습니다.
+- 친구가 볼 수 있는 옷은 서버 `share_yn`. 친구의 공개 옷 목록과 친구별 OOTD 목록(작성자로 거르기)은 아직 없습니다. OOTD 글 목록(`GET /api/community/posts`)은 `cursor`만 받습니다.
 
-## 아직 API가 없는 것 (가짜 데이터)
+## 프론트에 아직 연결하지 않은 것 (가짜 데이터)
 
-커뮤니티 글·댓글·좋아요, 오늘 코디 올리기(OOTD), 코디 부탁·조합 제안, 내 프로필 소개·사진, 홈 코디 줄. [확인 필요] BE 일정.
+화면은 아직 `useMockStore`·`seed.ts`의 가짜 데이터를 씁니다.
+
+- **BE `main`에 머지됨, 프론트 미연결** (개발 서버 배포 여부 `[확인 필요]`)
+  - OOTD 글: 올리기·목록·상세·사진·수정·삭제·좋아요 (`OotdPostController`, BE #180 → #201)
+  - 댓글: 글 댓글과 조합 제안 댓글의 목록·쓰기·수정·삭제 (`OotdCommentController`)
+  - 코디 부탁: 만들기·수정·삭제·조합 제안·고르기·목록·상세·후보 옷 사진 (`OutfitRequestController`, BE #181 → #219)
+  - `backend/docs`에 명세 문서가 아직 없어, 연결할 때 컨트롤러와 BE PR 본문을 읽고 계약을 이 파일에 옮깁니다.
+- **BE API 없음**: 내 프로필 소개·사진. `[확인 필요]` BE 일정.
+- **화면 쪽 가짜 데이터**: 홈 코디 줄의 옷은 서버 옷장이 아니라 가짜 옷입니다. 홈 트렌드 코디의 [이 코디로 입을래요]·[저장하기]도 가짜 입은 기록·저장한 코디에 남아서 캘린더(서버)에는 보이지 않습니다 (`Home.tsx`의 `TrendActs`).
 
 ## 열린 BE PR이 바꿀 것 (2026-12-04 기준)
 
