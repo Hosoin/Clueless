@@ -61,6 +61,7 @@ project(':closet-service') {
     dependencies {
         implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
         implementation 'com.azure:azure-storage-blob:12.37.2'
+        implementation 'org.apache.tika:tika-core:4.2.0'
     }
 
     tasks.register('runLocalGarmentAnalysis', JavaExec) {

@@ -1,4 +1,4 @@
--- Apply after 012. 가상 피팅 작업 (recommendation-service, POST /api/outfits/fitting).
+-- Apply after 013. 가상 피팅 작업 (recommendation-service, POST /api/outfits/fitting).
 -- 요청하면 PENDING → 작업자가 RUNNING → DONE(사진)/FAILED(error_code). 같은 코디는 저장한 사진을 다시 씀(cached).
 BEGIN;
 

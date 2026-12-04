@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** 가상 피팅 작업 (public.outfit_fittings, 마이그레이션 013). items의 id는 문자열 (옷 id 숫자 또는 "mock:…"). */
+/** 가상 피팅 작업 (public.outfit_fittings, 마이그레이션 014). items의 id는 문자열 (옷 id 숫자 또는 "mock:…"). */
 @Repository
 public class FittingRepository {
 
