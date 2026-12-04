@@ -25,6 +25,7 @@ import org.springframework.stereotype.Component;
 public class ClosetTidyWorker {
 
     static final int MAX_ATTEMPTS = 3;
+    static final long BUSY_BACKOFF_NANOS = 30_000_000_000L; // 생성 한도(429)를 받으면 30초 쉬었다가
     static final int STALE_SECONDS = 600; // 서버가 처리 중에 꺼진 RUNNING을 이 시간 뒤 다시 가져간다 (정리는 보통 20초)
     private static final Logger log = LoggerFactory.getLogger(ClosetTidyWorker.class);
     private final ClosetItemRepository items;
@@ -37,8 +38,14 @@ public class ClosetTidyWorker {
         this.ml = ml;
     }
 
-    @Scheduled(initialDelayString = "${closet.tidy.delay-ms:30000}", fixedDelayString = "${closet.tidy.delay-ms:30000}")
+    private volatile long busyUntil = System.nanoTime();
+
+    /** 5초마다 하나 (정리 자체가 20초 안팎이라 실제로는 쉬지 않고 하나씩). 429를 받으면 30초 쉰다. */
+    @Scheduled(initialDelayString = "${closet.tidy.delay-ms:5000}", fixedDelayString = "${closet.tidy.delay-ms:5000}")
     public void tick() {
+        if (System.nanoTime() - busyUntil < 0) {
+            return;
+        }
         try {
             items.failExhaustedTidy(MAX_ATTEMPTS, STALE_SECONDS);
             items.claimTidy(MAX_ATTEMPTS, STALE_SECONDS).ifPresent(this::process);
@@ -63,7 +70,11 @@ public class ClosetTidyWorker {
         var result = ml.tidy(image.get().bytes(), image.get().mediaType().getSubtype(), fields);
         if (result.status() != HttpStatus.OK) {
             log.info("tidy item {} not done: {}", job.id(), result.status().value());
-            items.retryTidy(job.id(), job.token(), result.status() == HttpStatus.TOO_MANY_REQUESTS);
+            boolean busy = result.status() == HttpStatus.TOO_MANY_REQUESTS;
+            if (busy) {
+                busyUntil = System.nanoTime() + BUSY_BACKOFF_NANOS;
+            }
+            items.retryTidy(job.id(), job.token(), busy);
             return;
         }
         if (!result.passed()) {
