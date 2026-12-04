@@ -8,7 +8,8 @@
 //   받은 페이지(20개씩, 나와 친구 글 섞임) 안에서만 고르고, 더 받을 페이지가 있으면 숫자 뒤에 '+'와 아래에 [더 보기]를 둔다
 // - 친구에게 보낸 조합의 결과는 MY가 아니라 커뮤니티 첫 화면의 '골라 달라는 부탁' 상태로 본다
 // - 12/4 프로필 편집의 닉네임을 서버에 저장한다(PATCH /api/auth/me의 nickName, api/auth.ts의 updateProfile).
-//   예전에는 이 기기 저장소만 바꿔서, 새로고침하거나 다른 기기·친구 화면에서는 예전 닉네임이 보였다. 사진·소개는 서버에 칸이 없어 이 기기에만 남는다
+//   예전에는 세션 저장소(메모리)만 바꿔서, 새로고침하거나 다른 기기·친구 화면에서는 예전 닉네임이 보였다.
+//   사진·소개는 서버에 칸이 없어 세션 저장소(메모리)에만 둔다. 새로고침하면 사라진다
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Gear, Heart } from '../components/Icons'
@@ -16,7 +17,7 @@ import { Face } from '../components/Face'
 import { JPEG_QUALITY, PROFILE_SIDE, resizeImage } from '../image'
 import { openPost, toLogin } from '../nav'
 import { updateMyProfile } from '../actions'
-import { updateProfile } from '../api/auth'
+import { isServerSession, updateProfile } from '../api/auth'
 import { loadGender, toServerSex } from '../gender'
 import { useOotdFeed } from '../queries/ootd'
 import { refreshCommunity } from '../queries/community'
@@ -90,10 +91,11 @@ export default function My() {
 
 /** 프로필 편집 창: 사진·닉네임·소개. 저장을 눌러야 세션 저장소의 내 프로필에 넣는다 (actions.ts updateMyProfile).
  *  닉네임을 바꿨으면 먼저 서버에 저장하고(updateProfile), 성공해야 이 기기에도 넣고 창을 닫는다. 실패하면 창을 열어 둔 채 이유를 보여 준다.
- *  - 서버는 저장할 때마다 성별(sex)을 꼭 받는다. 이 기기에 고른 성별(gender.ts)을 보내고, 없으면 보내지 않고 설정에서 고르라고 안내한다
- *    (설정의 좋아하는 스타일 저장과 같은 방식, Settings.tsx의 StylePick)
- *  - 닉네임이 그대로면 서버를 부르지 않는다 (사진·소개는 서버에 칸이 없어 이 기기에만 저장)
- *  - 서버 로그인이 아니면(가짜 로그인·둘러보기) updateProfile이 바로 끝나 지금처럼 이 기기에만 저장된다
+ *  - 서버는 저장할 때마다 성별(sex)을 꼭 받는다. 이 기기에 고른 성별(gender.ts)을 보내고, 없으면 보내지 않고
+ *    창을 열어 둔 채 닉네임 칸 아래에 '설정에서 성별을 먼저 골라 달라'고 알린다. 창을 닫으면 같이 고친 사진·소개까지 사라져서
+ *    (리뷰 #248-1: 새 기기에서 로그인하면 성별이 없어 사진·닉네임을 바꿔도 아무것도 저장되지 않았다)
+ *  - 닉네임이 그대로면 서버를 부르지 않는다 (사진·소개는 서버에 칸이 없어 세션 저장소(메모리)에만 둔다. 새로고침하면 사라진다)
+ *  - 서버 로그인이 아니면(가짜 로그인·둘러보기) 성별을 묻지 않고 서버도 부르지 않는다. 예전처럼 세션 저장소에만 넣는다
  *  고치는 동안은 창 안의 useState에만 두고, 처음 값은 창을 열 때의 내 프로필이다.
  *  @아이디 칸은 12/2에 뺐다: 친구는 '닉네임#코드'로 찾고, 아이디(handle)는 내 글을 가리키는 값으로만 남아 그대로 둔다.
  *  닉네임 옆 #코드는 바뀌지 않는 값이라 칸 밖에 글자로만 보여 준다 */
@@ -108,9 +110,9 @@ function Profile() {
     const n = nick.trim()
     // 서버 규칙과 같게 앞뒤 공백을 뺀 2~12자 (입력칸 maxLength 12, 짧으면 서버가 400)
     if (n.length < 2) return setErr('닉네임은 2자 이상이에요')
-    if (n !== me.nick) {
+    if (n !== me.nick && isServerSession()) {
       const gender = loadGender()
-      if (!gender) { closeAll(); return toast("성별을 먼저 골라 주세요. 설정의 '내 정보 › 성별'에서 고를 수 있어요") }
+      if (!gender) return setErr("닉네임을 바꾸려면 설정의 '내 정보 › 성별'을 먼저 골라 주세요")
       setSaving(true)
       try {
         await updateProfile({ sex: toServerSex(gender), nickName: n })

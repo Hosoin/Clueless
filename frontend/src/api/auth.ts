@@ -1,7 +1,7 @@
 // 로그인 확인·Google 로그인·로그아웃 (closet-service의 AuthController 기준, BE의 FE 연동 요약 1~4장).
 //  - GET  /api/auth/me          로그인했으면 200 + 사용자 정보 + CSRF 토큰 헤더(X-CSRF-TOKEN), 아니면 401
 //  - PATCH /api/auth/me        내 정보 부분 수정(성별·닉네임·좋아하는 스타일). 성별(sex)은 매번 꼭 보내야 한다(12/1 BE 변경, PROFILE_UPDATE_FE.md).
-//                               첫 설정을 마칠 때, 설정에서 스타일·성별을 바꿀 때, 홈에서 성별을 처음 고를 때 쓴다. CSRF 토큰 필요, 성공하면 204(본문 없음)
+//                               첫 설정을 마칠 때, 설정에서 스타일·성별을 바꿀 때, 홈에서 성별을 처음 고를 때, MY 프로필 편집에서 닉네임을 바꿀 때 쓴다. CSRF 토큰 필요, 성공하면 204(본문 없음)
 //  - POST /api/auth/logout      로그아웃. 같은 세션의 CSRF 토큰이 필요하고, 없거나 틀리면 403. 성공하면 204(본문 없음)
 //  - GET  /oauth2/authorization/google   Google 로그인 시작 (fetch가 아니라 브라우저 화면 이동으로 부른다)
 import { ApiError } from './error'
@@ -36,8 +36,10 @@ export const GOOGLE_LOGIN_URL = `${import.meta.env.VITE_CLOSET_LOGIN_URL || CLOS
 
 /** 서버(Google) 로그인 세션이 있는지. /me가 200이면 true, 401이거나 로그아웃하면 false.
  *  카카오·Apple 가짜 로그인은 세션 저장소(stores/session.ts)의 loggedIn만 true이고 이 값은 false라서, 로그아웃할 때 서버에 요청하지 않는다.
- *  서버 세션 여부는 요청 함수만 알면 되어서 이 파일 안에만 둔다 */
+ *  값은 이 파일 안에서만 바꾸고, 밖에서는 isServerSession()으로 읽기만 한다 (12/4: MY 프로필 편집이 서버에 저장할지 미리 따지려고 열었다) */
 let serverSession = false
+/** 서버(Google) 로그인 상태인지 (읽기 전용). My.tsx의 프로필 편집이 쓴다: 서버 로그인일 때만 닉네임 저장에 성별이 필요하다 */
+export const isServerSession = () => serverSession
 
 /** 로그인했는지 서버에 물어본다. 로그인했으면 사용자 정보, 아니면(401) null.
  *  서버에 닿지 못하거나 10초 안에 응답이 없으면 ApiError(status 0)를, 그 밖의 실패(5xx 등)는 ApiError를 던진다.
@@ -71,7 +73,8 @@ const patchMe = async (patch: ProfilePatch) =>
 
 /**
  * 내 정보(성별·닉네임·좋아하는 스타일)를 서버에 저장한다. 실패하면 ApiError를 던진다.
- * - 부르는 곳: 첫 설정의 '시작하기'(Onboard.tsx), 설정의 좋아하는 스타일 저장(Settings.tsx), 성별 바꾸기(gender.ts의 changeGender)
+ * - 부르는 곳: 첫 설정의 '시작하기'(Onboard.tsx), 설정의 좋아하는 스타일 저장(Settings.tsx), 성별 바꾸기(gender.ts의 changeGender),
+ *   MY 프로필 편집의 닉네임 저장(My.tsx의 Profile)
  * - 서버 로그인이 아니면(카카오·Apple 가짜 로그인, 로그인 없이 둘러보기) 서버에 보낼 곳이 없어 바로 끝난다.
  * - CSRF 토큰이 없거나 403이면 /me로 토큰을 새로 받아 한 번만 다시 보낸다 (logout()과 같은 방식).
  * - 401은 세션이 끝난 것이라 '다시 로그인해 주세요'로, 400은 값이 서버 규칙에 맞지 않는 것이라 따로 알린다.
