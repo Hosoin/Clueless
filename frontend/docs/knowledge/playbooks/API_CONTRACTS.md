@@ -28,7 +28,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | `POST /api/closet/analyze` | multipart `image` 1개, JPEG·PNG·WebP, 최대 10 MiB. 한 번에 200 응답 (BE가 ML을 최대 10초 기다리고 넘으면 504). `previewImg`는 5분 유효 주소. `sub_category`·`color`·`hex`는 `null`, `styles`는 `[]`일 수 있음. 422 = 옷을 알아보지 못함 |
 | `POST /api/closet/items/{id}/confirm` | 바꾼 값만 보냄, 204 |
 | `PATCH /api/closet/items/{id}` | 바꿀 칸만, 204. 추천 제외는 `recommend_yn: 'N'\|'Y'` (BE 문서상 "미배포 로컬", 개발 서버 반영 `[확인 필요]`) |
-| `PATCH /api/closet/items/{id}` `{ shareYn }` | 친구 공개 `"Y"`·`"N"`(**camelCase, 대문자만**. 소문자·null·공백 400). 다른 칸과 같이 보내도 됨, 빼면 그대로. confirm에는 못 넣음. **진행 중인 코디 부탁(입을 날이 KST 오늘 이후, 취소 안 됨)의 후보 옷은 실제 변경 시 409**(본문 없음, 같이 보낸 칸도 저장 안 됨, 같은 값 재전송은 괜찮음). 404 = 없음·남의 옷·미확정·숨김. 운영 배포됨(BE #229, `df3fb16`, 명세 'CLOSET_ITEM_SHARE_API_FE' 12/4) |
+| `PATCH /api/closet/items/{id}` `{ shareYn }` | 친구 공개 `"Y"`·`"N"`(**camelCase, 대문자만**. 소문자·null·공백 400). 다른 칸과 같이 보내도 됨, 빼면 그대로. confirm에는 못 넣음. **진행 중인 코디 부탁(입을 날이 KST 오늘 이후, 취소 안 됨)의 후보 옷은 실제 변경 시 409**(본문 없음, 같이 보낸 칸도 저장 안 됨, 같은 값 재전송은 괜찮음). 404 = 없음·남의 옷·미확정·숨김. BE #229. 배포: BE가 전달한 명세 'CLOSET_ITEM_SHARE_API_FE'(12/4, 저장소에 없음)에 '운영 배포 커밋 `df3fb16`, 배포 뒤 HTTPS `/test` 200 확인'으로 적힘. 저장소의 `backend/docs/FE_API_HANDOFF.md`는 아직 '로컬 구현·미배포' 문구라 `[확인 필요]`(BE 문서 갱신) |
 | `GET /api/closet/items`·`/{id}`의 `shareYn` | 목록 각 항목과 상세에 `"Y"`·`"N"`. 프론트는 `isShared`(true/false, 칸이 없으면 null) |
 | `GET /api/closet/items` | `category`·`color`·`recommend_yn`·`sort` 모두 선택. `sort`: `least_recently_worn`·`recently_worn`·`most_worn`·`most_recommended`, 없으면 최근 넣은 순. 순서는 서버가 정함 |
 | `GET /api/closet/items/{id}` / `DELETE` | 상세 / 삭제. 지운 옷도 캘린더·저장 코디에는 남음 (프론트가 '옷장에서 삭제된 옷입니다.'로 표시) |

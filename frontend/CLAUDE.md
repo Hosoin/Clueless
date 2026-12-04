@@ -121,10 +121,11 @@
 | | `PhPair`, `Thumbs` (`Ph.tsx`) | 코디 썸네일 줄(`.pair`), 작은 썸네일 묶음(`.thumbs`) |
 | | `Face` | 프로필 동그라미. `photo`를 주면 저장 전 사진을 미리 보여 줌 |
 | | `PostCard` | OOTD 글 카드 (2열 격자의 한 칸, 서버 글 `OotdPostView`). 커뮤니티 '오늘의 친구들'과 친구 프로필이 같이 씀 |
+| | `ShareGrid`, `ShareSheet` (`ShareGrid.tsx`) | 친구에게 보여 줄 옷 고르기 칸(공개 토글·모두 선택). '친구에게 보여 줄 옷' 화면과, 부탁 쓰기에서 여는 아래 창(`sheets.tsx`의 `shareSheet`)이 같이 씀 |
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
 | | `PullRefresh` | 당겨서 새로고침. 화면(`.screen`)의 맨 처음 자식으로 넣고 `onRefresh`를 준다 |
 | | `Icons.tsx` | 선 아이콘 (`Arrow`, `Heart`, `Back`, `Plus` 등) |
-| `src/sheets.tsx` | `writeSheet` | 내 글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
+| `src/sheets.tsx` | `writeSheet`, `askEditSheet`, `shareSheet` | 내 글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
 | `src/image.ts` | `resizeImage`, `shrinkPostPhoto` | 사진 줄이기 (옷: 1024px 정사각형, 프로필: 256px, OOTD: 비율 그대로 긴 변 1280px) |
 | `src/data/seed.ts` | `COLORS`, `MATERIALS`, `CATS`, `SUBS`, `TRENDS`, `STYLES` | 색·재질·종류·스타일 목록 |
 | `src/data/dates.ts` | `todayDateKey`, `toDateKey`, `dateKeyDaysAgo`, `daysBetweenDateKeys`, `formatDateKey` | `YYYY-MM-DD` 날짜 키 만들기, 두 날짜의 차이, '11월 20일' 같은 문구 |
