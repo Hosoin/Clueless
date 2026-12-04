@@ -5,24 +5,34 @@
 - 앱: Clueless. 내 옷장의 옷으로 오늘의 코디를 추천하고, 입은 기록을 남기고, 커뮤니티에서 코디를 공유하는 모바일 앱입니다.
 - 스택: Vite + React + TypeScript, Capacitor (웹과 폰 앱을 같은 코드로 만듭니다)
 - 상태관리: 서버 데이터는 TanStack Query(`src/queries/`), 화면 상태는 Zustand(`src/stores/`). 자세한 것은 `docs/STATE_MANAGEMENT.md`
-- 단계: 프로토타입. 로그인(`src/api/auth.ts`)과 옷(`src/api/items.ts`), 날씨(`src/api/weather.ts`)만 백엔드와 연결되어 있고, 나머지 데이터는 `src/data/seed.ts`의 가짜 데이터로 동작합니다. 옷 사진 분석과 확정 저장은 옷 등록 화면(`Upload.tsx`)에, 옷 목록(종류·색 거르기, 정렬)·상세·삭제와 이름·메모 수정·추천 제외 변경은 옷장 화면(`Closet.tsx`)과 옷 크게 보기에 연결했습니다. 정렬은 서버가 정합니다(`sort`, 다섯 가지 모두 연결). `VITE_MOCK_CLOSET=true`면 분석·확정 저장·옷장도 가짜 데이터로 동작합니다.
-- 폴더 구조와 실행 명령어는 @README.md 를, 저장소 전체 구조는 루트 `README.md`를 참고합니다.
+- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구·가상 피팅(홈 아바타 보기, `src/api/fitting.ts`)은 백엔드와 연결되어 있습니다(`src/api/`). 나머지 화면 데이터는 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터입니다. BE에 API가 있는데 프론트에 아직 연결하지 않은 것(커뮤니티 등)과 API가 없는 것은 `docs/knowledge/playbooks/API_CONTRACTS.md`의 "프론트에 아직 연결하지 않은 것"에 있습니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도(로그인 제외) 가짜 데이터로 동작합니다(`API_INTEGRATION.md`).
+- 폴더 구조·실행 명령·배포 절차는 `README.md`, 저장소 전체 구조는 루트 `README.md`에 있습니다. 매번 읽지 않고 필요할 때 엽니다.
+
+## 지식 베이스 (작업 전후 필수)
+
+프론트엔드 작업의 규칙·API 계약·결정·문제 해결 기록은 `docs/knowledge/`에 있습니다. 목차는 `docs/knowledge/INDEX.md`입니다.
+
+**작업 시작 전 (Pre-Task)**
+1. `docs/knowledge/INDEX.md`를 먼저 읽습니다.
+2. 표의 "이럴 때 읽기"에 맞는 플레이북만 골라 읽습니다. 전부 읽지 않습니다.
+3. 그다음 계획을 세웁니다.
+4. API 요청·응답, 에러, 인증을 확인해야 할 때만 백엔드(`backend/docs/FE_API_HANDOFF.md`, 필요하면 해당 Controller·DTO)를 최소 범위로 읽습니다. 백엔드 내부 로직은 플레이북에 옮겨 적지 않습니다.
+
+**작업 완료 후 (Post-Task), 사용자에게 보고하기 전에**
+1. 이번 작업에서 새로 정한 프론트 규칙, API 연동 주의점·계약 변경, 설계 결정, 해결한 문제를 해당 플레이북에 적습니다 (규칙 → 주제별 플레이북, 계약 → `API_CONTRACTS.md`, 결정 → `DECISIONS.md`, 버그 → `TROUBLESHOOTING.md`).
+2. 플레이북을 더하거나 역할이 바뀌었으면 `INDEX.md`의 표와 마지막 갱신 날짜를 고칩니다.
+3. 바꿀 것이 없으면 보고에 "Frontend Knowledge 변경 사항 없음"이라고 씁니다.
+4. 확실하지 않은 내용은 지어내지 않고 `[확인 필요]`를 붙입니다.
 
 ## 브랜치와 작업 흐름
 
-| 브랜치 | 역할 |
-| --- | --- |
-| `FE/feat/*`, `FE/fix/*` 등 | 작업 브랜치. 이름 앞에 `FE/`를 붙입니다. `frontend-dev`에서 따서 작업하고 `frontend-dev`로 PR을 올립니다 |
-| `frontend-dev` | 개발 통합 브랜치. 작업 브랜치 PR을 팀장이 승인해 머지합니다 |
-| `frontend` | 스테이징 브랜치. 개발 서버에 배포되며 여기서 테스트합니다 |
-| `main` | 스테이징에서 테스트가 통과한 변경만 PR로 반영합니다 |
+`frontend-dev`가 개발 통합이자 VM 배포 기준입니다. `frontend`는 당분간 쓰지 않습니다.
 
-흐름: `frontend-dev`에서 작업 브랜치 생성 → 작업 → `frontend-dev`로 PR(팀장 승인) → PR이 쌓이면 `frontend`로 PR → 개발 서버에서 테스트 → `main`으로 PR
-
-- `frontend-dev`, `frontend`, `main`에는 직접 커밋하지 않고 항상 PR로 반영합니다.
-- 브랜치 이름, 커밋, PR, 머지 방식은 @GIT_CONVENTION.md 를 따릅니다.
-- PR 제목은 맨 앞에 `[FE]`를 붙입니다. (예: `[FE] feat(upload): 후보 아래에 직접 선택 추가`)
+- 작업 브랜치는 `git switch -c FE/<type>/<설명> --no-track origin/frontend-dev`로 따고, `frontend-dev`로 PR을 올려 팀장이 승인하면 머지합니다. `--no-track` 없이 따면 추적 대상이 `frontend-dev`가 되어 PR 없이 올라갈 수 있습니다.
+- `frontend-dev`, `frontend`, `main`에는 직접 커밋하지 않습니다.
+- 커밋은 `<type>(<scope>): <subject>`(Conventional Commits, subject는 한국어 명사형)으로 씁니다. scope는 화면 이름(`home`, `closet`, `calendar`, `community`, `post`, `my`, `settings`, `login`, `onboard`, `upload`, `withdraw`, 커뮤니티 안의 화면은 모두 `community`), `nav`(하단 탭·화면 이동), `frontend`(전체·문서·빌드) 중에서 고르고 새로 지어내지 않습니다. PR 제목은 맨 앞에 `[FE]`를 붙입니다. (예: `[FE] feat(upload): 후보 아래에 직접 선택 추가`)
 - 푸시, PR 생성, 머지는 사용자가 요청했을 때만 합니다.
+- scope 목록과 PR·머지 방식은 `GIT_CONVENTION.md`, 실제 흐름·커밋 범위·배포는 `docs/knowledge/playbooks/GIT_AND_DEPLOY.md`를 브랜치를 따거나 커밋·PR·머지하기 전에 읽습니다. CI(`check`)가 실패한 PR은 머지하지 않습니다.
 
 ## 작업 원칙
 
@@ -89,10 +99,11 @@
 | --- | --- | --- |
 | `src/queries/` | `useItems`, `useCalendarMonth`, `useSavedOutfits`, `useWeather` 등 | 서버 데이터 읽기 (TanStack Query). 같은 쿼리 키면 요청은 한 번만 간다 (`docs/STATE_MANAGEMENT.md`) |
 | | `useFriends`, `useFriendRequests`, `useMyFriendTag` | 친구 목록·받은/보낸 요청·내 친구 코드 (`queries/friends.ts`). 친구 여부를 따지는 화면은 목록을 불러온 뒤에 판단한다 |
+| | `refreshCommunity`, `COMMUNITY_KEYS` | 커뮤니티 데이터를 한꺼번에 다시 받기 (`queries/community.ts`). 새 커뮤니티 API의 쿼리 키는 `COMMUNITY_KEYS`에 더한다 |
 | | `useDeleteItem`, `useUpdateItem`, `useSetExcluded`, `useSetCalendarDay`, `useRecommend` 등 | 서버 데이터 바꾸기 (`useMutation`). 성공하면 관련 캐시를 무효화해 다시 받는다 |
 | | `itemChangeFailed`, `EXCLUDE_TOAST` | 서버 옷 변경 실패 알림(404면 창 닫기), 추천 제외 알림 문구 (`queries/items.ts`) |
 | `src/stores/` | `useViewStore`, `useHomeStore`, `useSessionStore`, `useSettingsStore`, `useUploadStore`, `useClockStore`, `useUiStore` | 화면 상태 저장소 (Zustand). 필요한 값만 골라 읽는다: `useViewStore((s) => s.cTab)` |
-| | `useMockStore` | API가 아직 없는 가짜 데이터 (홈 코디 줄의 옷, 입은 기록, 커뮤니티). 값을 바꾸는 함수(`toggleLike`, `addComment`, `saveLook` 등)도 여기 있다 |
+| | `useMockStore` | 아직 프론트에 연결하지 않은 가짜 데이터 (홈 코디 줄의 옷, 트렌드 코디의 입기·저장, 커뮤니티). 값을 바꾸는 함수(`toggleLike`, `addComment`, `saveLook` 등)도 여기 있다 |
 | | `useHomeCombo` | 홈 줄 계산 결과 (줄마다 놓일 옷, 실제 선택, 지금 코디) (`stores/home.ts`) |
 | `src/actions.ts` | `clearMe`, `resetTab`, `rollDay`, `wearToday`, `deleteSeedItem`, `setCombo`, `updateMyProfile` | 저장소 여러 곳을 함께 바꾸는 일 (로그아웃 정리, 하단 탭 다시 누르기, 입은 기록 + 홈 표시 등) |
 | `src/rules.ts` | `findItem`, `hexOf` | 옷 찾기, 옷 색 |
@@ -110,6 +121,7 @@
 | | `Face` | 프로필 동그라미. `photo`를 주면 저장 전 사진을 미리 보여 줌 |
 | | `PostCard` | 커뮤니티 글 카드 (2열 격자의 한 칸). 커뮤니티 '오늘의 친구들'과 친구 프로필이 같이 씀 |
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
+| | `PullRefresh` | 당겨서 새로고침. 화면(`.screen`)의 맨 처음 자식으로 넣고 `onRefresh`를 준다 |
 | | `Icons.tsx` | 선 아이콘 (`Arrow`, `Heart`, `Back`, `Plus` 등) |
 | `src/sheets.tsx` | `writeSheet`, `fittingPhotoModal` | 내 글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
 | `src/data/seed.ts` | `COLORS`, `MATERIALS`, `CATS`, `SUBS`, `TRENDS`, `STYLES` | 색·재질·종류·스타일 목록 |
@@ -117,22 +129,19 @@
 
 ## 스타일링
 
-- 스타일은 `src/styles/`의 CSS 파일에 둡니다. `proto.css`(기본) 위에 `luxe.css`(확정 디자인)를 덮어씁니다.
-- 새 스타일은 `luxe.css`에 추가합니다. `proto.css`는 기존 화면이 깨질 수 있어 꼭 필요할 때만 고칩니다.
-- 다크 모드는 `dark.css`가 `<html data-theme="dark">`일 때 CSS 변수 값만 바꿔서 만듭니다(켜고 끄기·저장은 `src/theme.ts`, 설정 화면의 '다크 모드'). 색만 바꾸고 크기·여백·배치는 바꾸지 않습니다. 새 스타일도 색 변수를 쓰면 다크 모드가 저절로 맞고, 어쩔 수 없이 색 코드를 직접 썼다면 `dark.css`에 그 색의 다크 값을 같이 추가합니다.
-- 색은 CSS 변수만 씁니다: `--ink`(글자), `--ivory`(배경), `--paper`(카드), `--muted`, `--soft`(보조 글자), `--line`(선), `--ph`, `--ph2`(사진 자리). 색 코드를 직접 쓰지 않습니다.
-- `--pink`, `--yellow`는 프로토타입 때 이름만 남은 것이고 지금 값은 검정입니다. 새 코드에서는 쓰지 않습니다.
-- 글꼴은 본문 `--sans`(Noto Sans KR), 제목·장식 `--serif`(Bodoni Moda)입니다.
+- 새 스타일은 `src/styles/luxe.css`에 둡니다(`proto.css` 위에 덮어씀). `proto.css`는 기존 화면이 깨질 수 있어 꼭 필요할 때만 고칩니다.
+- 색은 CSS 변수만 씁니다: `--ink`(글자), `--ivory`(배경), `--paper`(카드), `--muted`, `--soft`(보조 글자), `--line`(선), `--ph`, `--ph2`(사진 자리). `--pink`, `--yellow`는 이름만 남은 것(값은 검정)이라 쓰지 않습니다. 글꼴은 본문 `--sans`, 제목·장식 `--serif`입니다.
+- 다크 모드는 `dark.css`가 색 변수 값만 바꿔서 만듭니다. 색 코드를 직접 썼다면 `dark.css`에 그 색의 다크 값을 같이 더합니다.
 - 먼저 있는 클래스를 씁니다: 버튼 `btn`, `btn solid`, 버튼 두 개 나란히 `row2`, 탭 `tabs`, 선택 버튼 묶음 `seg`, 필터 `pill`, 구역 `sec`, 작은 제목 `eyebrow`, 보조 문구 `sub`, 빈 화면 `empty`.
-- 인라인 `style={{}}`은 여백·크기 같은 한 곳짜리 미세 조정에만 씁니다. 두 곳 이상에서 쓰면 클래스로 뺍니다.
-- 화면 기준 폭은 390px입니다. 500px 이하에서는 폰 틀 없이 화면 전체를 씁니다.
+- 인라인 `style={{}}`은 한 곳짜리 미세 조정에만 씁니다. 화면 기준 폭은 390px이고 500px 이하에서는 폰 틀 없이 화면 전체를 씁니다.
+- 다크 모드 절차, 폰·홈 화면 앱, 창·알림·스크롤, 문구는 `docs/knowledge/playbooks/UI_AND_STYLING.md`에 있습니다.
 
 ## 바꾸면 안 되는 것
 
 - `HashRouter`(`src/main.tsx`)와 `base: './'`(`vite.config.ts`)는 Capacitor 앱과 배포에서 화면 이동·파일 경로를 맞추려고 쓴 것이라 바꾸지 않습니다.
 - 이미지는 `/`로 시작하는 절대 경로 대신 `import`(또는 `seed.ts`의 `photo`, `cpic`)로 불러옵니다.
 - 카메라는 https(또는 localhost)에서만 동작합니다. 폰에서 확인할 때는 `npm run dev:phone`을 씁니다.
-- API 연동 방식은 백엔드 팀과 정하는 중입니다. 지금은 로그인(`src/api/auth.ts`)과 옷 사진 분석 요청(`src/api/items.ts`), 날씨(`src/api/weather.ts`), 코디 추천·선택(`src/api/outfits.ts`), 캘린더·저장한 코디(`src/api/calendar.ts`, 둘 다 12/1 BE 명세 기준. 홈 추천 버튼과 캘린더 화면이 부름), 친구(`src/api/friends.ts`, 12/3 BE 친구 API 명세 #177. 친구 화면·친구 프로필·커뮤니티·MY가 부름), 가상 피팅(`src/api/fitting.ts`, BE PR #179 명세. 홈 아바타 보기가 부름), 그리고 BE가 아닌 카카오 지도로 내 지역을 불러오는 `src/api/region.ts`만 있습니다. 그 밖의 `fetch` 코드나 API 주소는 BE 명세를 받고 사용자가 연동을 요청한 API만 추가합니다. `fetch`는 화면에서 직접 부르지 않고 `src/api/`의 함수로만 부릅니다. (`docs/API_CONVENTION.md`)
+- `fetch`는 화면에서 직접 부르지 않고 `src/api/`의 함수로만 부릅니다. 새 API 함수나 주소는 BE 명세를 받고 사용자가 연동을 요청한 것만 추가합니다. 연결된 API와 계약은 `docs/knowledge/playbooks/API_CONTRACTS.md`, 붙이는 절차는 `API_INTEGRATION.md`, 통신 규칙 전문은 `docs/API_CONVENTION.md`에 있습니다.
 
 ## 확인 방법
 

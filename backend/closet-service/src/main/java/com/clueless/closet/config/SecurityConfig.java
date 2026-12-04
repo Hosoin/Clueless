@@ -70,6 +70,12 @@ class SecurityConfig {
         var profilePatch = paths.matcher(HttpMethod.PATCH, "/api/auth/me");
         var friendsApi = paths.matcher("/api/friends/**");
         var friendRequestsApi = paths.matcher("/api/friend-requests/**");
+        var createOutfitRequest = paths.matcher(HttpMethod.POST, "/api/community/outfit-requests");
+        var patchOutfitRequest = paths.matcher(HttpMethod.PATCH, "/api/community/outfit-requests/{requestId}");
+        var cancelOutfitRequest = paths.matcher(HttpMethod.DELETE, "/api/community/outfit-requests/{requestId}");
+        var putProposal = paths.matcher(HttpMethod.PUT, "/api/community/outfit-requests/{requestId}/proposals/{proposalId}");
+        var putSelection = paths.matcher(HttpMethod.PUT, "/api/community/outfit-requests/{requestId}/selection");
+        var postProposalComment = paths.matcher(HttpMethod.POST, "/api/community/proposals/{proposalId}/comments");
         var createPost = paths.matcher(HttpMethod.POST, "/api/community/posts");
         var patchPost = paths.matcher(HttpMethod.PATCH, "/api/community/posts/{postId}");
         var deletePost = paths.matcher(HttpMethod.DELETE, "/api/community/posts/{postId}");
@@ -97,6 +103,8 @@ class SecurityConfig {
                         .accessDeniedHandler((request, response, denied) -> {
                             // CSRF runs before authorization, so distinguish a missing login here.
                             if ((profilePatch.matches(request) || friendsApi.matches(request) || friendRequestsApi.matches(request)
+                                    || createOutfitRequest.matches(request) || patchOutfitRequest.matches(request) || cancelOutfitRequest.matches(request)
+                                    || putProposal.matches(request) || putSelection.matches(request) || postProposalComment.matches(request)
                                     || createPost.matches(request) || patchPost.matches(request) || deletePost.matches(request)
                                     || putLike.matches(request) || deleteLike.matches(request) || postComment.matches(request)
                                     || patchComment.matches(request) || deleteComment.matches(request))
