@@ -27,6 +27,9 @@
 | 삭제 뒤 목록이 맨 위로 튐 | 다시 불러오는 동안 목록을 '불러오는 중' 한 줄로 바꿔 화면이 짧아짐 | 같은 조건이면 전 목록을 두고 새 목록으로 바꿔 끼움 | 12-01 fix(closet) |
 | 홈 카드를 손으로 넘길 때 움찔 | 넘기는 도중 칸이 바뀌면 코드가 다시 부드럽게 스크롤을 걸어 손가락과 부딪침 | 손으로 바꾼 칸은 다시 스크롤하지 않음 | 12-03 fix(home) |
 | 앱을 켤 때마다 위치 권한 창 | 아이폰 Safari·홈 화면 앱이 허용을 기억하지 않음 | 물은 시각을 기억해 1시간에 한 번 | 12-01 fix |
+| 코디 부탁 쓰기 3단계 '공개한 옷 없음'에서 [보여 줄 옷 고르기]가 문구 옆에 붙음 | 버튼 앞에 `<br />`가 빠짐 (다른 빈 화면은 있음) | 버튼 앞에 `<br />` (`CommunityAskWrite.tsx`, 옷장이 빈 경우도 같이) | 12-04 fix |
+| 아이폰에서 '어느 날 입을까요?' 창이 옆으로 밀리고 가로 스크롤이 생김 | Safari가 `type=date` 칸에 `width:100%`를 무시하고 고유 최소 폭을 씀 | `.field2 input[type="date"]`에 `appearance:none`·`min-width:0` (`luxe.css`) | 12-04 fix |
+| 홈 추천 코디를 저장해도 저장 아이콘이 빈 채로 남음 | `SaveIc`는 svg에 `.fill`을 붙이는데 `luxe.css`의 `.lc-save .ic{fill:none}`이 `proto.css`의 `.ic.fill`을 덮어씀 | `.lc-save .ic.fill{fill:currentColor}` (`luxe.css`) | 12-04 fix |
 | 받침 있는 이름에 '와'가 붙음 ('소연와') | 조사를 고정으로 씀 | `rules.ts`의 `wagwa` 등 | 12-03 fix |
 | 지운 옷·버린 사진의 메모리가 남음 | 고른 사진을 `blob:` 주소로 들고 있음 | 다 쓰면 `URL.revokeObjectURL` (`WriteSheet.tsx` 등) | 11-27 fix(closet) |
 

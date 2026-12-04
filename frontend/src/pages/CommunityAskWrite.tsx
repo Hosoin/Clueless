@@ -144,10 +144,11 @@ export default function CommunityAskWrite() {
               ? <div className="empty">{errorText(closet.error)}<br /><button className="btn mt8" onClick={() => void closet.refetch()}>다시 불러오기</button></div>
               : <p className="note">불러오는 중이에요</p>)
             : groups.length < 1 && (owned ? (
-              <div className="empty">친구에게 공개한 옷이 아직 없어요<br />후보는 공개한 옷에서 골라요
+              // 버튼 앞 <br />: 다른 빈 화면처럼 안내 문구 아래 줄에 버튼을 놓는다. 빼면 버튼이 문구 옆에 붙는다
+              <div className="empty">친구에게 공개한 옷이 아직 없어요<br />후보는 공개한 옷에서 골라요<br />
                 <button className="btn cta solid" onClick={shareSheet}>보여 줄 옷 고르기</button></div>
             ) : (
-              <div className="empty">옷장에 옷이 아직 없어요
+              <div className="empty">옷장에 옷이 아직 없어요<br />
                 <button className="btn cta solid" onClick={() => nav('/upload')}>옷 등록하기</button></div>
             ))}
             <div className="cm-grid">{(groups.find(([c]) => c === cat)?.[1] ?? []).map((it) => {

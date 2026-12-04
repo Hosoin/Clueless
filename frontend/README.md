@@ -83,7 +83,7 @@ frontend/
 │  │  ├─ items.ts         옷 요청: 사진 분석(analyzeItemPhoto), 확정 저장(createItem), 옷장 목록·상세·삭제·수정(getItems, getItem, deleteItem, updateItem)
 │  │  ├─ outfits.ts       코디 추천(recommendOutfit)·추천 선택(selectOutfit). 홈이 부름
 │  │  ├─ fitting.ts       가상 피팅(BE #179): 맡기기(requestFitting), 상태 확인(getFittingStatus). 홈 아바타 보기가 부름
-│  │  ├─ calendar.ts      캘린더 월·하루 조회·등록·지우기, 저장한 코디 목록·저장·교체·지우기. 캘린더 화면이 부름 (교체는 쓰는 화면 없음)
+│  │  ├─ calendar.ts      캘린더 월·하루 조회·등록·지우기, 저장한 코디 목록·저장·교체·지우기. 캘린더 화면이 부름 (교체는 저장한 코디 [수정])
 │  │  ├─ friends.ts       친구 API(12/3 #177): 코드로 찾기, 신청, 요청함, 수락·거절, 목록, 끊기, 신청 취소
 │  │  ├─ ootd.ts          OOTD API(12/4, BE #201): 글 올리기(multipart)·목록·상세·고치기·삭제, 좋아요, 댓글 목록·쓰기·고치기·삭제
 │  │  ├─ outfitRequests.ts 코디 부탁 API(12/4, BE #219) 12개: 부탁 만들기·고치기·취소·목록·상세, 조합 보내기·채택, 조합 댓글
@@ -99,7 +99,7 @@ frontend/
 │  │  ├─ Home.tsx         홈: 오늘의 추천 코디 받기(초기화면 → 하루 5개, 받은 코디는 화살표로 넘겨 보기), 아바타 보기, 트렌드
 │  │  ├─ Closet.tsx       옷장: 내 옷 / 추천에서 뺀 옷
 │  │  ├─ Upload.tsx       옷 등록: AI가 고른 값을 한 벌씩 확인하고 고치기
-│  │  ├─ Calendar.tsx     캘린더: 입은 기록, 입을 계획, 저장한 코디
+│  │  ├─ Calendar.tsx     캘린더: 입은 기록, 입을 계획, 저장한 코디(입기·고치기·삭제)
 │  │  ├─ Community.tsx    커뮤니티: 친구 줄, 골라 달라는 부탁, 내 부탁, 오늘의 친구들(친구 글 격자), 올리기 버튼
 │  │  ├─ CommunityFriends.tsx  친구: 친구 코드(8자리)로 찾기, 받은·보낸 친구 요청, 친구 목록 (서버)
 │  │  ├─ CommunityFriend.tsx   친구 프로필: 이름·공개한 옷 수, 친구 끊기 (공개 옷·글 목록은 API 전까지 비워 둠)

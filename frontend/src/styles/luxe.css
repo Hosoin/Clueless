@@ -166,6 +166,9 @@ button.lc-slot{display:block;width:100%;height:100%;padding:0;border:none;border
 .lc-save{width:36px;height:36px;margin:-6px -8px -6px 0;padding:0;border:none;background:none;display:flex;align-items:center;justify-content:center;color:var(--ink);cursor:pointer}
 .lc-save .ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
 .lc-save.on .ic{fill:currentColor}
+/* 저장한 코디는 아이콘을 까맣게 채운다. SaveIc는 저장하면 svg에 .fill을 붙이는데, 바로 위 .lc-save .ic{fill:none}이
+   proto.css의 .ic.fill을 덮어써 저장해도 빈 아이콘으로 보였다 (12/4). 색은 글자색(--ink)이라 다크 모드에서는 밝게 채워진다 */
+.lc-save .ic.fill{fill:currentColor;stroke:currentColor}
 .lc-save:disabled{opacity:.35;cursor:default}
 .lc-names{margin:0;padding:0 4px 2px;font-size:13px;color:var(--muted);line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 다음 코디 자리(아직 안 받은 칸): 점선 카드. 받는 중에는 '맞추는 중' 문구만 */
@@ -1018,3 +1021,9 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 .tidy-dd.soft{color:var(--soft)}
 .lb .tidy-note{margin:2px 0 12px;font-size:12.5px;line-height:1.55}
 @media (prefers-reduced-motion:reduce){.tidy-ring{animation-duration:2.4s}}
+
+/* 입력 칸 안의 날짜 칸(코디 부탁 채택 뒤 '어느 날 입을까요?' 창 등): 아이폰 Safari는 type=date를 자체 모양으로 그리며 width:100%를 무시하고
+   고유 최소 폭을 써서, 칸이 창보다 넓어지고 창이 옆으로 밀려 가로 스크롤이 생겼다. 기본 모양을 끄고 최소 폭을 풀어 다른 입력 칸처럼 창 폭에 맞춘다.
+   값은 다른 칸처럼 왼쪽 정렬(Safari 기본은 가운데). 투명하게 덮어 쓰는 날짜 칸(.cm-datechip input)은 .field2 밖이라 영향 없음 */
+.field2 input[type="date"]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:46px;text-align:left}
+.field2 input[type="date"]::-webkit-date-and-time-value{text-align:left}

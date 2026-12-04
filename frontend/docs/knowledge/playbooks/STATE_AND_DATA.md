@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | 옷장 | `itemKeys`: `['items']`, `['items','list',filter]`, `['items','by-category']`, `['items','detail',id]` | 옷을 바꾸면 `invalidateItems()` (옷장 + 캘린더 + 저장한 코디까지) |
 | 캘린더 | `calendarKeys`: `['calendar','month',YYYY-MM]`, `['calendar','day',YYYY-MM-DD]` | 캘린더 쓰기 뒤 `['calendar']` 전체와 `['items','list']`(입은 횟수·정렬이 바뀜) |
-| 저장한 코디 | `savedOutfitKeys.all = ['saved-outfits']` | 저장·삭제 뒤 |
+| 저장한 코디 | `savedOutfitKeys.all = ['saved-outfits']` | 저장·고치기·삭제 뒤. 고치기(`useUpdateSavedOutfit`)는 404·409로 실패해도 다시 받고, 404면 옷장 목록·종류별 목록도 다시 받음(쓸 수 없는 옷 표시) |
 | 친구 | `friendKeys`: `['friends','list']`, 신청함 등 | 신청·수락·끊기 뒤 |
 | OOTD | `ootdKeys`: `['ootd','feed']`(무한 목록), `['ootd','post',id]`, `['ootd','comments',id]`(무한 목록). 내 회원 id `['me','id']` | 글 쓰기·고치기 뒤 그 글과 목록, 삭제 뒤 목록만(보던 글 보기에서 404가 잠깐 보이지 않게 글 캐시는 일부러 건드리지 않음), 댓글 뒤 댓글·글·목록(댓글 수). 좋아요는 누르자마자 상세·목록을 바꾸고(실패하면 되돌림) 끝나면 다시 받음 |
 | 코디 부탁 | `requestKeys`: `['outfit-requests','box','sent'\|'received']`, `['outfit-requests','detail',id]`, `['outfit-requests','comments',proposalId]`(무한 목록) | 쓰기(성공·실패 모두) 뒤 그 부탁 상세와 두 목록. 409(마감·그사이 바뀜)·404여도 다시 받아 읽기 전용 등 지금 상태로 바꿈. 취소는 상세 캐시를 건드리지 않고 목록만 |
