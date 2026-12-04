@@ -4,8 +4,9 @@
 // - 부탁할 친구는 서버 친구 목록(useFriends, 12/3 친구 API #177)에서 고른다
 // - 12/4 코디 부탁 API(#219) 연결: POST /api/community/outfit-requests { title, targetDate, occasion?, note?, recipientIds, closetItemIds }.
 //   보내면 그 부탁 보기(/community/ask/{id})로 간다
-// - 후보 옷은 서버 옷장(종류별 목록, useItemsByCategory)에서 1벌 이상 고른다. 서버는 그중 '친구에게 공개(share_yn)'인 옷만 받는데,
-//   공개로 바꾸는 API가 아직 없어(12/4) 공개하지 않은 옷을 고르면 404와 함께 '친구에게 공개한 옷만' 안내가 뜬다
+// - 후보 옷은 서버 옷장(종류별 목록, useItemsByCategory)에서 '친구에게 공개한 옷'(shareYn 'Y', BE #229)만 보여 주고 1벌 이상 고른다.
+//   공개한 옷이 없으면 [보여 줄 옷 고르기]로 공개 설정 창(sheets.tsx shareSheet)을 연다. 화면을 옮기지 않아 쓰던 내용이 남는다(#231 리뷰). 서버가 아직 공개 여부를 주지 않으면(미배포) 모든 옷을 보여 주고,
+//   공개하지 않은 옷을 고르면 서버가 404를 줘서 '친구 관계와 후보 옷의 친구 공개 여부' 안내가 뜬다
 // - 팀 정책(이슈 #181, 12/4 정정): 제목(100자)과 입을 날은 필수, 상황·메모는 선택(메모 200자). 입을 날은 오늘 이후만 (마감 = 입을 날 다음 날 0시).
 //   고른 상황 칩을 다시 누르면 고르기를 푼다
 // - 입을 날은 [오늘]·[내일]·[달력에서 고르기]. 지난 날짜는 고를 수 없다
@@ -24,6 +25,7 @@ import { NOTE_MAX, TITLE_MAX } from '../api/outfitRequests'
 import { charCount } from '../api/ootd'
 import { errorText } from '../api/error'
 import { toast } from '../ui'
+import { shareSheet } from '../sheets'
 
 /** 고를 수 있는 상황 */
 const SITUATIONS = ['출근', '데이트', '하객', '여행', '모임', '면접', '운동'] as const
@@ -40,9 +42,11 @@ export default function CommunityAskWrite() {
   // 부탁할 친구 목록: 서버 친구 목록 (12/3 친구 API #177). 불러오는 중이면 빈 목록
   const friendList = useFriends()
   const friends = friendList.data ?? []
-  // 후보로 고를 수 있는 옷: 서버 옷장의 종류별 목록 [종류, 옷[]] (옷이 있는 종류만)
+  // 후보로 고를 수 있는 옷: 서버 옷장의 종류별 목록 [종류, 옷[]] 중 친구에게 공개한 옷 (옷이 있는 종류만).
+  // 공개 여부를 모르면(null, 서버 미배포) 거르지 않는다
   const closet = useItemsByCategory()
-  const groups = (closet.data ?? []).filter(([, list]) => list.length > 0)
+  const owned = (closet.data ?? []).flatMap(([, list]) => list).length
+  const groups = (closet.data ?? []).map(([c, list]) => [c, list.filter((it) => it.isShared !== false)] as const).filter(([, list]) => list.length > 0)
   // 쓰는 동안의 값. 이 화면을 떠나면 버려도 되는 값이라 useState에 둔다
   const [step, setStep] = useState(1)
   // 고른 친구 id. ?to=로 온 친구는 친구 목록을 불러오기 전이라도 일단 넣어 두고, 화면·보내기에는 지금 친구인 사람만 쓴다(to)
@@ -130,7 +134,7 @@ export default function CommunityAskWrite() {
       )}
       {step === 3 && (
         <>
-          <div className="cm-step"><h2 className="cm-title">후보 옷을<br />골라 주세요</h2><p className="sub">친구에게 공개한 옷만 후보로 쓸 수 있어요</p></div>
+          <div className="cm-step"><h2 className="cm-title">후보 옷을<br />골라 주세요</h2><p className="sub">친구에게 공개한 옷 중에서 골라요</p></div>
           <div className="tabs cm-tabs left">{groups.map(([c, list]) => {
             const n = list.filter((it) => cands.includes(it.id)).length
             return <button key={c} className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>{c}{n > 0 && <em>{n}</em>}</button>
@@ -139,10 +143,13 @@ export default function CommunityAskWrite() {
             {!closet.data ? (closet.isError
               ? <div className="empty">{errorText(closet.error)}<br /><button className="btn mt8" onClick={() => void closet.refetch()}>다시 불러오기</button></div>
               : <p className="note">불러오는 중이에요</p>)
-            : groups.length < 1 && (
+            : groups.length < 1 && (owned ? (
+              <div className="empty">친구에게 공개한 옷이 아직 없어요<br />후보는 공개한 옷에서 골라요
+                <button className="btn cta solid" onClick={shareSheet}>보여 줄 옷 고르기</button></div>
+            ) : (
               <div className="empty">옷장에 옷이 아직 없어요
                 <button className="btn cta solid" onClick={() => nav('/upload')}>옷 등록하기</button></div>
-            )}
+            ))}
             <div className="cm-grid">{(groups.find(([c]) => c === cat)?.[1] ?? []).map((it) => {
               const on = cands.includes(it.id), name = it.name ?? '이름 없는 옷'
               return (

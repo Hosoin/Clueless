@@ -10,7 +10,7 @@ import type { ClosetDetail } from '../api/items'
 import type { Item } from '../data/types'
 import { COLORS } from '../data/seed'
 import { useSavedOutfits } from '../queries/calendar'
-import { EXCLUDE_TOAST, itemChangeFailed, useDeleteItem, usePendingExcludes, useSetExcluded, useUpdateItem } from '../queries/items'
+import { EXCLUDE_TOAST, invalidateItems, itemChangeFailed, useDeleteItem, usePendingExcludes, useSetExcluded, useSetShared, useUpdateItem } from '../queries/items'
 import { hexOf, iga, worn } from '../rules'
 import { useMockStore } from '../stores/mock'
 import { closeAll, toast } from '../ui'
@@ -59,11 +59,26 @@ const closetName = (d: ClosetDetail) => d.name ?? ''
 /** 서버 옷 상세 창의 내용. 앱 안 옷(SeedItemDetail)과 달리 AI 추천 횟수가 없어서 서버가 주는 값만 보여 준다.
  *  입은 횟수는 서버가 캘린더로 센 wearCount다 ('3번 입음', 0이면 '아직 안 입음').
  *  아래 버튼 줄은 앱 안 옷 창과 같다: [추천에서 빼기]·[다시 추천받기](서버에 저장) + [닫기].
+ *  '친구 공개' 줄 (12/4, BE #229 옷 상세 공개 설정): 상세의 shareYn을 보여 주고 [공개하기]·[비공개로]로 바꾼다(PATCH { shareYn }).
+ *  추천 제외(recommend_yn)와 따로다. 진행 중인 코디 부탁의 후보 옷이면 409 → '진행 중인 코디 부탁에 포함된 옷은…' 알림, 없는 옷(404)이면 창을 닫는다.
+ *  서버가 공개 여부를 주지 않으면(null) 줄만 '알 수 없음'으로 두고 버튼은 숨긴다.
  *  onEdit(field): 이름·메모 '변경', onDelete: '옷장에서 삭제' */
 export function ClosetDetailView({ d, onEdit, onDelete }: { d: ClosetDetail; onEdit: (field: 'name' | 'memo') => void; onDelete: () => void }) {
   const setExcluded = useSetExcluded()
+  const setShared = useSetShared()
   // 같은 옷의 추천 제외를 바꾸는 중이면(옷장의 '다시 추천받기'에서 보낸 것 포함) 버튼을 막는다
   const busy = usePendingExcludes().has(d.id)
+  /** 친구 공개 바꾸기. 성공하면 창을 닫고 알린다.
+   *  목록·상세 캐시의 그 옷 값은 훅(useSetShared)이 바로 고치고, 서버에서 다시 받는 것은 끝난 뒤 이 창이 한다(onSettled) */
+  const toggleShare = () => {
+    if (setShared.isPending || d.isShared === null) return
+    const shared = !d.isShared
+    setShared.mutate({ id: d.id, shared }, {
+      onSuccess: () => { closeAll(); toast(shared ? '친구에게 공개했어요. 코디 부탁의 후보로도 쓸 수 있어요' : '친구에게 보이지 않게 했어요') },
+      onError: itemChangeFailed,
+      onSettled: () => { void invalidateItems() }, // 한 벌이라 바로 다시 받는다 (여러 벌은 ShareGrid가 다 보낸 뒤 한 번)
+    })
+  }
   // 칩 색: 옷의 색 코드 → 없으면 색 이름의 대표 색 → 없으면 선 색
   const chip = d.hex || (d.color && COLORS[d.color]) || 'var(--line)'
   const toggle = () => {
@@ -92,6 +107,8 @@ export function ClosetDetailView({ d, onEdit, onDelete }: { d: ClosetDetail; onE
         {d.tags.length > 0 && <><dt>태그</dt><dd>{d.tags.join(', ')}</dd></>}
         <dt>입은 횟수</dt><dd>{d.wearCount > 0 ? `${d.wearCount}번 입음` : '아직 안 입음'}</dd>
         <dt>AI 추천</dt><dd>{d.isExcluded ? '추천에서 뺀 옷' : '추천에 포함'}</dd>
+        <dt>친구 공개</dt><dd>{d.isShared === null ? '알 수 없음' : d.isShared ? '친구에게 공개' : '비공개'}
+          {d.isShared !== null && <button className="link alias-edit" disabled={setShared.isPending} onClick={toggleShare}>{d.isShared ? '비공개로' : '공개하기'}</button>}</dd>
       </dl>
       <div className="row2">
         <button className="btn" disabled={busy} onClick={toggle}>{d.isExcluded ? '다시 추천받기' : '추천에서 빼기'}</button>

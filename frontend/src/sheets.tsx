@@ -2,6 +2,7 @@
 // 컴포넌트와 함수를 한 파일에서 같이 내보내면 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다 (코드 리뷰 29번)
 import { Write } from './components/WriteSheet'
 import { AskEdit } from './components/AskEditSheet'
+import { ShareSheet } from './components/ShareGrid'
 import type { RequestDetail } from './api/outfitRequests'
 import type { OotdPostView } from './queries/ootd'
 import { toLogin } from './nav'
@@ -18,4 +19,10 @@ export function writeSheet(edit: OotdPostView) {
 /** 내 코디 부탁 고치기 창을 연다 (코디 부탁 보기의 [부탁 고치기], 정책 #181). 12/4부터 서버 부탁 상세를 받는다. 후보 옷 격자가 들어가 높게(tall) 연다 */
 export function askEditSheet(ask: RequestDetail) {
   openSheet(() => <AskEdit ask={ask} />, true)
+}
+
+/** 친구에게 보여 줄 옷 고르기 창을 연다 (코디 부탁 쓰기 3단계에서 공개한 옷이 없을 때, #231 리뷰 1번).
+ *  화면을 옮기지 않아 쓰던 부탁 내용이 남는다. 옷 격자가 들어가 높게(tall) 연다 */
+export function shareSheet() {
+  openSheet(() => <ShareSheet />, true)
 }
