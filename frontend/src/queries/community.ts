@@ -1,0 +1,22 @@
+// 커뮤니티 데이터를 한꺼번에 다시 받기 (12/4).
+// 커뮤니티의 서버 데이터는 다른 사람이 바꾼다 (친구가 보낸 요청·수락, 앞으로 친구 글·댓글·코디 부탁의 제안).
+// 내가 아무것도 하지 않아도 달라지므로, 내가 값을 바꿀 때만 다시 받는 다른 탭과 달리 두 곳에서 따로 다시 받는다.
+//  - 당겨서 새로고침 (components/PullRefresh.tsx): 커뮤니티 첫 화면·친구 화면
+//  - 앱으로 돌아올 때 (queries/refetchOnReturn.ts): 다른 앱에 갔다 오거나 화면을 다시 켜면
+// 새 커뮤니티 API(OOTD 글, 코디 부탁 등)를 붙이면 그 쿼리 키를 COMMUNITY_KEYS에 더한다. 그러면 두 곳 모두 그 데이터도 다시 받는다.
+// 실시간 알림(SSE)이 생겨도 연결이 끊긴 동안 놓친 것을 채우려고 앱으로 돌아올 때 다시 받는 것은 그대로 둔다.
+import { queryClient } from './client'
+import { friendKeys } from './friends'
+
+/** 커뮤니티 데이터의 쿼리 키 (앞부분이 같은 키를 모두 포함한다).
+ *  친구 목록, 받은·보낸 친구 요청. 내 친구 코드(friendKeys.myTag)는 바뀌지 않아서 넣지 않는다 */
+export const COMMUNITY_KEYS = [friendKeys.list, ['friends', 'requests']] as const
+
+/**
+ * 커뮤니티 데이터를 다시 받는다. 지금 화면에 보이는 것(쓰는 컴포넌트가 있는 쿼리)은 바로 다시 받고,
+ * 나머지는 '오래됨'으로 표시만 해서 그 화면을 열 때 받는다. 다시 받는 동안 전에 받은 목록은 그대로 보인다.
+ * 보이는 것을 모두 다시 받으면 끝난다(실패해도 끝난다. 실패 안내는 각 화면이 한다). 로그인 전이면 친구 쿼리가 꺼져 있어 바로 끝난다
+ */
+export const refreshCommunity = async (): Promise<void> => {
+  await Promise.all(COMMUNITY_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+}

@@ -10,6 +10,8 @@
 // - 두 곳에서 연다: 커뮤니티 위쪽 친구 버튼(/community/friends)과 MY의 '친구' 숫자(/my/friends, 12/2). MY에서 열면 하단 탭은 MY 그대로이고
 //   뒤로 가기·친구 프로필도 MY 안(/my/friends/:user)에서 열린다. 어느 쪽인지는 주소 앞부분(base)으로 정한다
 // - 친구 줄을 누르면 친구 프로필(CommunityFriend.tsx). 친구에게 보여 줄 옷은 커뮤니티 첫 화면 위쪽의 옷걸이 버튼으로 간다
+// - 12/4: 맨 위에서 당겨 새로고침하면 친구 목록·받은/보낸 요청을 다시 받는다 (PullRefresh, queries/community.ts). 앱으로 돌아올 때도 다시 받는다.
+//   받은·보낸 요청을 불러오지 못하면 그 칸에 오류와 [다시 불러오기]를 보여 준다. 예전에는 칸이 통째로 사라져 '요청이 없음'처럼 보였다
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { Back, NextIc, SearchIc } from '../components/Icons'
@@ -18,6 +20,8 @@ import { isFriendTag } from '../api/friends'
 import type { FriendLookup } from '../api/friends'
 import { errorText } from '../api/error'
 import { useAnswerFriendRequest, useCancelFriendRequest, useFriendRequests, useFriends, useLookupFriend, useMyFriendTag, useSendFriendRequest } from '../queries/friends'
+import { refreshCommunity } from '../queries/community'
+import { PullRefresh } from '../components/PullRefresh'
 import { wagwa } from '../rules'
 import { toast } from '../ui'
 
@@ -63,8 +67,12 @@ export default function CommunityFriends() {
     send.mutate(found.tag, { onSuccess: () => { setFound({ ...found, who: { ...found.who, relationStatus: 'OUTGOING_PENDING' } }); toast(`${nick}에게 친구 요청을 보냈어요`) } })
   }
   const flist = friends.data ?? [], inList = incoming.data ?? [], outList = outgoing.data ?? []
+  // 요청함을 한 번도 받지 못하고 실패했는지. 전에 받은 목록이 있으면(다시 받기만 실패) 그 목록을 그대로 보여 준다
+  const inFailed = incoming.isError && !incoming.data, outFailed = outgoing.isError && !outgoing.data
   return (
     <section className="screen on" id="s-friends">
+      {/* 당겨서 새로고침: 친구 목록·받은/보낸 요청을 다시 받는다 */}
+      <PullRefresh onRefresh={refreshCommunity} />
       <button className="backrow" onClick={() => nav(base)}><Back />{fromMy ? 'MY' : '커뮤니티'}</button>
       <div className="head pt4"><h1>Fri<i>ends</i></h1></div>
       <div className="pad">
@@ -84,10 +92,11 @@ export default function CommunityFriends() {
           </div>
         )}
       </div>
-      {inList.length > 0 && (
+      {/* 받은 요청: 있을 때만 칸을 보여 준다. 불러오지 못했으면 칸을 두고 오류와 [다시 불러오기] (받은 요청이 있는데 안 보이는 일을 막으려고) */}
+      {(inList.length > 0 || inFailed) && (
         <div className="cm-block">
           <p className="cm-label">받은 요청</p>
-          {inList.map((r) => (
+          {inFailed ? <div className="pad"><LoadNote query={incoming} /></div> : inList.map((r) => (
             <div key={r.relationId} className="cm-row static">
               <Face name={r.nickName ?? '?'} className="cm-av" />
               <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>{agoText(r.requestedAt, now)}</small></span>
@@ -110,10 +119,11 @@ export default function CommunityFriends() {
             </button>
           )) : <p className="empty">아직 친구가 없어요. 위에서 친구 코드로 찾아 보세요</p>}
       </div>
-      {outList.length > 0 && (
+      {/* 보낸 요청: 받은 요청과 같은 방식 */}
+      {(outList.length > 0 || outFailed) && (
         <div className="cm-block">
           <p className="cm-label">보낸 요청</p>
-          {outList.map((r) => (
+          {outFailed ? <div className="pad"><LoadNote query={outgoing} /></div> : outList.map((r) => (
             <div key={r.relationId} className="cm-row static">
               <Face name={r.nickName ?? '?'} className="cm-av" />
               <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>수락을 기다리는 중 · {agoText(r.requestedAt, now)}</small></span>

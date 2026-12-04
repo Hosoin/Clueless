@@ -5,7 +5,9 @@
 //   시간 초과(TIMEOUT)는 이미 오래 기다렸으니 다시 시도하지 않는다
 // - 저장 요청(useMutation)은 자동으로 다시 보내지 않는다. 저장한 코디 POST처럼 보낼 때마다 새로 생기는 요청이 있어서다
 // - 로그인이 풀리면(401) 한곳(여기)에서 로그인 화면으로 보낸다. 로그인이 끝나면 보던 화면으로 돌아온다 (API_CONVENTION 3장)
-// - 앱 화면으로 돌아올 때(창 포커스) 저절로 다시 받지 않는다. 다시 받는 때는 하단 탭을 다시 누를 때와 값을 바꾼 뒤(무효화)다
+// - 창 포커스 때 저절로 다시 받지 않는다(refetchOnWindowFocus: false). 다시 받는 때는 하단 탭을 다시 누를 때와 값을 바꾼 뒤(무효화)다.
+//   예외 (12/4): 앱이 다시 보이게 되면 커뮤니티 데이터는 늘, 나머지는 5분 넘게 떠나 있었을 때만 다시 받는다 (queries/refetchOnReturn.ts).
+//   커뮤니티 첫 화면·친구 화면은 당겨서 새로고침도 된다 (components/PullRefresh.tsx, queries/community.ts)
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/error'
 import { toLogin } from '../nav'
