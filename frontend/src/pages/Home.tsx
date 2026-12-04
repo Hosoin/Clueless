@@ -33,7 +33,7 @@ import { COLORS, STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
 import { wearToday } from '../actions'
 import {
-  EXTRA, NAME, comboKey, findItem, fit, hexOf, iga, eun, euro, isExtra, isPast, isWornToday, layersFor, matchText, present, rowKey,
+  EXTRA, NAME, NO_SAVE_MOCK, comboKey, findItem, fit, hexOf, iga, eun, euro, isExtra, isPast, isWornToday, layersFor, matchText, present, rowKey,
   wearList, worn, wornKey, wornNote, type Combo, type ExtrasOn, type RowKey,
 } from '../rules'
 import { sidoEnglish } from '../api/region'
@@ -135,8 +135,6 @@ function askAddClothes() {
 const isMyItem = (id: string) => /^\d+$/.test(id)
 /** 이 추천에 내 옷장 옷이 한 벌이라도 있는지 */
 const hasMyItem = (rec: Recommendation) => rec.items.some((it) => isMyItem(it.id))
-/** 기본 옷만 있는 코디를 저장하려 할 때 알림 */
-const NO_SAVE_MOCK = '기본 옷으로만 된 코디는 저장할 수 없어요. 내 옷이 한 벌이라도 들어간 코디만 저장할 수 있어요'
 
 /** 받은 추천을 오늘 코디로 고를지 묻는 창을 연다. 기본 옷만 있는 코디면 창 대신 안내만 띄운다 */
 function askSelect(rec: Recommendation) {

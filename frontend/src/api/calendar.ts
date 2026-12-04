@@ -259,13 +259,15 @@ export async function getSavedOutfits(): Promise<SavedOutfit[]> {
 /**
  * 그날 캘린더의 옷 구성을 새 저장 코디로 만든다 (POST /api/saved-outfits, 201). 새 저장 코디 id를 돌려준다.
  * 같은 날을 다시 보내도 매번 새 코디가 생기므로, 화면은 저장하는 동안 버튼을 막고 자동으로 다시 보내지 않는다.
- * 그날 기록이 없으면 404, 빈 구성·쓸 수 없는 구성이면 409
+ * 그날 기록이 없으면 404, 빈 구성·쓸 수 없는 구성(내 옷 없이 기본 옷만 있는 날 포함)이면 409. 기본 옷만 있는 날은 화면(Calendar.tsx)이 보내기 전에 막는다
  */
 export async function saveCalendarAsOutfit(calendarDate: string): Promise<string> {
   if (!isDate(calendarDate)) throw invalid('날짜가 올바르지 않아요')
   if (MOCK.closet) {
     const ids = mockDays.get(calendarDate)
     if (!ids) throw calendarError(404)
+    // 서버처럼 내 옷이 한 벌도 없으면(기본 옷만 있으면) 409 (BE #186 SavedOutfitService)
+    if (!ids.some((x) => !isMockId(x))) throw calendarError(409)
     const id = String(++mockSeq)
     mockSaved = [{ id, savedAt: new Date().toISOString(), ids: [...ids] }, ...mockSaved]
     return mock(id)
