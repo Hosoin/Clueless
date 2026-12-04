@@ -6,6 +6,9 @@ spring:
     username: '${DB_USER:clueless_app}'
     password: '${DB_PASSWORD}'
     hikari:
+      # 팀 DB는 최대 100개: 로컬에서 띄운 서비스마다 기본 10개씩 잡아 12/3에 97개까지 찼다
+      maximum-pool-size: 5
+      minimum-idle: 1
       data-source-properties:
         sslmode: verify-full
         sslrootcert: '${DB_CA_CERT}'
@@ -30,6 +33,11 @@ closet:
       client-id: '${GOOGLE_CLIENT_ID:}'
       client-secret: '${GOOGLE_CLIENT_SECRET:}'
       success-url: '${FRONTEND_LOGIN_SUCCESS_URL:http://localhost:5173/home}'
+naver:
+  shopping-insight:
+    enabled: true
+    client-id: ${NAVER_CLIENT_ID:}
+    client-secret: ${NAVER_CLIENT_SECRET:}
 springdoc:
   # API 문서: Caddy 한 주소 뒤에서 두 서비스가 겹치지 않게 /swagger/closet/ 아래에 둔다. 기본 꺼짐 (운영에서 켜지 않음)
   api-docs:

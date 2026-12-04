@@ -158,6 +158,92 @@ class ClosetTidyTest {
     }
 
     @Test
+    void busyMlPausesTheWorkerBeforeClaimingAgain() {
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB), Optional.empty());
+        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false));
+        worker.tick(); // 429 → 30초 쉼
+        verify(items).retryTidy(ITEM, TOKEN, true);
+        // 첫 주기에 몇 번 가져갔는지는 429가 언제 오느냐에 따라 1~2번이라 세지 않는다
+        org.mockito.Mockito.clearInvocations(items);
+        worker.tick(); // 쉬는 중: 새로 가져가지 않음
+        verify(items, org.mockito.Mockito.never()).claimTidy(anyInt(), anyInt());
+    }
+
+    @Test
+    void oneTickTidiesUpToTheGenerationLimitAtTheSameTimeAndSurvivesOneFailure() throws Exception {
+        var next = new java.util.concurrent.atomic.AtomicLong(ITEM); // 대기가 한도보다 많음 (옷마다 다른 id)
+        when(items.claimTidy(anyInt(), anyInt())).thenAnswer(call -> Optional.of(
+                new TidyJob(next.getAndIncrement(), TOKEN, USER, KEPT, "상의", "니트", "블랙", "긴팔", "무지", "블랙")));
+        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+        var together = new java.util.concurrent.CyclicBarrier(ClosetTidyWorker.CONCURRENCY);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(ml.tidy(any(), any(), any())).thenAnswer(call -> {
+            together.await(5, java.util.concurrent.TimeUnit.SECONDS); // 한도만큼이 동시에 와야 지나간다
+            if (calls.incrementAndGet() == 1) {
+                throw new IllegalStateException("one broken item");
+            }
+            return new GarmentTidyClient.Result(HttpStatus.OK, WEBP, false);
+        });
+
+        worker.tick();
+
+        verify(items, times(ClosetTidyWorker.CONCURRENCY)).claimTidy(anyInt(), anyInt());
+        verify(items, times(ClosetTidyWorker.CONCURRENCY - 1)).finishTidy(org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.eq(TOKEN), org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.isNull());
+    }
+
+    @Test
+    void anItemAlreadyClaimedIsStillTidiedWhenTheNextClaimFails() {
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB))
+                .thenThrow(new org.springframework.dao.QueryTimeoutException("down"));
+        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, false));
+
+        worker.tick(); // 두 번째 가져오기 실패가 스케줄러로 새지 않고
+
+        verify(items).finishTidy(ITEM, TOKEN, false, null); // 첫 옷은 RUNNING으로 묶이지 않고 끝까지 처리됨
+    }
+
+    @Test
+    void anItemSentBackByA429IsNotSentToMlAgainInTheSameTick() {
+        var sentBack = new java.util.concurrent.CountDownLatch(1);
+        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+        var claimingAgain = new java.util.concurrent.CountDownLatch(1);
+        when(ml.tidy(any(), any(), any())).thenAnswer(call -> {
+            claimingAgain.await(5, java.util.concurrent.TimeUnit.SECONDS); // 429는 다음 가져오기가 시작된 뒤에 온다 (쉬는지 확인을 지난 뒤)
+            return new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false);
+        });
+        when(items.retryTidy(ITEM, TOKEN, true)).thenAnswer(call -> {
+            sentBack.countDown();
+            return true;
+        });
+        // 대기열에 이 옷뿐: 두 번째 가져오기는 429로 돌아온 같은 옷을 받는다
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB)).thenAnswer(call -> {
+            claimingAgain.countDown();
+            sentBack.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return Optional.of(JOB);
+        });
+
+        worker.tick();
+
+        verify(ml, times(1)).tidy(any(), any(), any()); // 한도에 걸린 옷을 같은 주기에 또 보내지 않음
+        verify(items, times(2)).claimTidy(anyInt(), anyInt()); // 그 뒤로는 더 가져가지 않음
+        verify(items, times(2)).retryTidy(ITEM, TOKEN, true); // 다시 가져온 것도 횟수를 세지 않고 돌려놓음
+        org.mockito.Mockito.clearInvocations(items);
+        worker.tick(); // 30초 쉬는 중
+        verify(items, org.mockito.Mockito.never()).claimTidy(anyInt(), anyInt());
+    }
+
+    @Test
+    void draftSweepDeletesOnlyOldDraftsAndSurvivesDatabaseErrors() {
+        worker.sweepDrafts();
+        verify(items).deleteStaleDrafts(ClosetTidyWorker.DRAFT_KEEP_DAYS);
+        when(items.deleteStaleDrafts(anyInt())).thenThrow(new org.springframework.dao.QueryTimeoutException("down"));
+        worker.sweepDrafts(); // 예외가 스케줄러로 새지 않음
+    }
+
+    @Test
     void tidyClientSendsKoreanFieldsWithTheServerKeyAndDecodesBothImages() throws Exception {
         var received = new AtomicReference<String>();
         var reply = new AtomicReference<>(new Object[] {200, """

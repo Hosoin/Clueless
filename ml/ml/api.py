@@ -370,11 +370,11 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
     size = crop.size
     with _lock:
         crop = tidy.recrop_screenshot(clf, crop)  # 예전 캡처 크롭이면 다시 자름 (보통 크롭은 그대로)
+        recolor = tidy.recolor_wanted(clf, crop, color, photo_color)[0]  # 사용자가 사진과 다른 색을 고름 → 그 색으로 (judge와 같은 기준)
     # 로그용 옷 정보 (사진·링크·키는 남기지 않음). 없는 값은 뺀다
     item = {k: v for k, v in {"item_id": item_id, "category": category, "subcategory": subcategory, "color": color, "photo_color": photo_color,
                               "sleeve": sleeve, "print": print_name}.items() if v is not None}
     item["recropped"] = crop.size != size
-    recolor = bool(photo_color and color and color != photo_color)  # 사용자가 사진과 다른 색을 고름 → 그 색으로
     prompt, desc = tidy.build_prompt(category, subcategory, color, sleeve, print_name, recolor=recolor)
     start = time.perf_counter()
     try:

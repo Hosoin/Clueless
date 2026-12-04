@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -36,7 +37,7 @@ public class ClosetItemServiceImpl implements ClosetItemService {
         var standardColor = ClosetColor.fromLabel(color);
         if ((category != null && !CATEGORIES.contains(category))
                 || (color != null && (standardColor == null || !color.equals(standardColor.label())))
-                || (recommendYn != null && !validRecommendYn(recommendYn))) {
+                || (recommendYn != null && !validYn(recommendYn))) {
             throw badRequest();
         }
         var order = switch (sort) {
@@ -49,7 +50,8 @@ public class ClosetItemServiceImpl implements ClosetItemService {
         };
         var summaries = items.findList(userId, category, standardColor == null ? List.of() : standardColor.storedLabels(),
                         recommendYn, order).stream()
-                .map(row -> new ItemSummary(Long.toString(row.id()), row.name(), previewUrl(row.id(), row.hasImage())))
+                .map(row -> new ItemSummary(Long.toString(row.id()), row.name(), previewUrl(row.id(), row.hasImage()), row.shareYn(),
+                        row.tidyStatus()))
                 .toList();
         return new ItemList(summaries.size(), summaries);
     }
@@ -58,7 +60,8 @@ public class ClosetItemServiceImpl implements ClosetItemService {
     public ItemDetail detail(long userId, long itemId) {
         var row = items.findDetail(userId, itemId).orElseThrow(ClosetItemServiceImpl::notFound);
         return new ItemDetail(Long.toString(row.id()), row.name(), row.category(), row.subcategory(), row.color(), row.colorHex(),
-                row.styles(), row.tags(), row.memo(), row.recommendYn(), previewUrl(row.id(), row.hasImage()), row.wearCount());
+                row.styles(), row.tags(), row.memo(), row.recommendYn(), row.shareYn(),
+                previewUrl(row.id(), row.hasImage()), row.wearCount(), row.tidyStatus());
     }
 
     private static String previewUrl(long id, boolean hasImage) {
@@ -100,8 +103,22 @@ public class ClosetItemServiceImpl implements ClosetItemService {
     }
 
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void update(long userId, long itemId, JsonNode input) {
-        write(userId, itemId, false, validatedEdits(input, false));
+        var edits = validatedEdits(input, false);
+        String shareYn = (String) edits.get(EditField.SHARE_YN);
+        if (shareYn != null) {
+            String current = items.lockShareYn(userId, itemId).orElseThrow(ClosetItemServiceImpl::notFound);
+            if (shareYn.equals(current)) {
+                edits.remove(EditField.SHARE_YN);
+                if (edits.isEmpty()) {
+                    return;
+                }
+            } else if (items.hasActiveOutfitRequest(itemId)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
+        }
+        write(userId, itemId, false, edits);
     }
 
     private void write(long userId, long itemId, boolean confirm, Map<EditField, Object> edits) {
@@ -144,12 +161,12 @@ public class ClosetItemServiceImpl implements ClosetItemService {
                     }
                     edits.put(EditField.COLOR_HEX, hex);
                 }
-                case "recommend_yn" -> {
+                case "recommend_yn", "shareYn" -> {
                     String value = text(node);
-                    if (confirm || !validRecommendYn(value)) {
+                    if (confirm || !validYn(value)) {
                         throw badRequest();
                     }
-                    edits.put(EditField.RECOMMEND_YN, value);
+                    edits.put(entry.getKey().equals("shareYn") ? EditField.SHARE_YN : EditField.RECOMMEND_YN, value);
                 }
                 default -> throw badRequest();
             }
@@ -165,7 +182,7 @@ public class ClosetItemServiceImpl implements ClosetItemService {
         return color.label();
     }
 
-    private static boolean validRecommendYn(String value) {
+    private static boolean validYn(String value) {
         return value.equals("Y") || value.equals("N");
     }
 
