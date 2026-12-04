@@ -9,6 +9,7 @@ import type { ExtrasOn } from './rules'
 import type { Item } from './data/types'
 import { todayDateKey } from './data/dates'
 import { useClockStore } from './stores/clock'
+import { useFittingStore } from './stores/fitting'
 import { homeComboNow, useHomeStore } from './stores/home'
 import { useMockStore } from './stores/mock'
 import { useSessionStore } from './stores/session'
@@ -22,7 +23,7 @@ import { resetUiState } from './ui'
  * 로그아웃한 뒤 앱에 남은 내 정보를 처음 상태로 비운다 (docs/API_CONVENTION.md 4장).
  * 비우지 않으면 다음 사람이 로그인 화면을 거쳐 들어와도 앞 사람의 닉네임·프로필 사진·첫 설정 결과·옷장이 그대로 보인다.
  * - 서버 데이터: TanStack Query 캐시를 통째로 비운다 (queryClient.clear). 다음 사람은 자기 옷장을 새로 받는다
- * - 화면 상태: Zustand 저장소마다 reset()으로 처음 값. 가짜 데이터(친구·좋아요·내가 쓴 댓글 표시 등)도 처음으로
+ * - 화면 상태: Zustand 저장소마다 reset()으로 처음 값. 가상 피팅 저장소는 이 기기에 남긴 작업·사진 주소까지 비운다. 가짜 데이터(친구·좋아요·내가 쓴 댓글 표시 등)도 처음으로
  * - 기기에 남긴 위치 기록, 열린 창과 방문 기록 칸도 지운다
  * 서버 세션과 CSRF 토큰은 api/auth.ts의 logout이 정리한다
  */
@@ -34,6 +35,7 @@ export function clearMe() {
   useHomeStore.getState().reset()
   useViewStore.getState().reset()
   useUploadStore.getState().reset()
+  useFittingStore.getState().reset() // 맡긴 피팅·완성 사진 주소 (이 기기에 남긴 값도 같이 비워짐)
   resetLocate()
   resetUiState()
 }

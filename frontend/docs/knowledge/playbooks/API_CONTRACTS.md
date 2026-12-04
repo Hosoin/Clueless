@@ -30,7 +30,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | `PATCH /api/closet/items/{id}` | 바꿀 칸만, 204. 추천 제외는 `recommend_yn: 'N'\|'Y'` (BE 문서상 "미배포 로컬", 개발 서버 반영 `[확인 필요]`) |
 | `PATCH /api/closet/items/{id}` `{ shareYn }` | 친구 공개 `"Y"`·`"N"`(**camelCase, 대문자만**. 소문자·null·공백 400). 다른 칸과 같이 보내도 됨, 빼면 그대로. confirm에는 못 넣음. **진행 중인 코디 부탁(입을 날이 KST 오늘 이후, 취소 안 됨)의 후보 옷은 실제 변경 시 409**(본문 없음, 같이 보낸 칸도 저장 안 됨, 같은 값 재전송은 괜찮음). 404 = 없음·남의 옷·미확정·숨김. BE #229. 배포: BE가 전달한 명세 'CLOSET_ITEM_SHARE_API_FE'(12/4, 저장소에 없음)에 '운영 배포 커밋 `df3fb16`, 배포 뒤 HTTPS `/test` 200 확인'으로 적힘. 저장소의 `backend/docs/FE_API_HANDOFF.md`는 아직 '로컬 구현·미배포' 문구라 `[확인 필요]`(BE 문서 갱신) |
 | `GET /api/closet/items`·`/{id}`의 `shareYn` | 목록 각 항목과 상세에 `"Y"`·`"N"`. 프론트는 `isShared`(true/false, 칸이 없으면 null) |
-| `GET /api/closet/items`·`/{id}`의 `tidyStatus` | 사진 AI 정리 상태 `NONE`·`PENDING`·`RUNNING`·`DONE`·`FAILED`(BE #235, **머지·배포 전**). `NONE`은 BE 문서의 '정리 대상 아님(사진 없음)'만이 아니라 **정리 기능 전에 확정한 옷 전부**(마이그레이션 009가 기존 옷을 `NONE`으로 채우고, 확정 때만 `PENDING`)라 프론트는 표시하지 않음. `DONE`이면 `preview_url`이 정리 사진을 줌(주소는 그대로라 프론트가 `&tidy=done`을 붙여 새로 받음, 서버는 `id` 외 쿼리를 보지 않음). `PENDING`·`RUNNING`인 옷이 있을 때만 5~10초마다 다시 조회. `FAILED`는 다시 시도하지 않음. 칸이 없으면 프론트는 표시 안 함. 정리 작업자가 꺼져 있거나(`TIDY_WORKER_ENABLED` 기본 false) 429면 `PENDING`이 끝나지 않을 수 있어 프론트는 3분 뒤 다시 받기를 멈춤 |
+| `GET /api/closet/items`·`/{id}`의 `tidyStatus` | 사진 AI 정리 상태 `NONE`·`PENDING`·`RUNNING`·`DONE`·`FAILED`(BE #235, 12/4 `main` 머지, 배포 `[확인 필요]`). `NONE`은 BE 문서의 '정리 대상 아님(사진 없음)'만이 아니라 **정리 기능 전에 확정한 옷 전부**(마이그레이션 009가 기존 옷을 `NONE`으로 채우고, 확정 때만 `PENDING`)라 프론트는 표시하지 않음. `DONE`이면 `preview_url`이 정리 사진을 줌(주소는 그대로라 프론트가 `&tidy=done`을 붙여 새로 받음, 서버는 `id` 외 쿼리를 보지 않음). `PENDING`·`RUNNING`인 옷이 있을 때만 5~10초마다 다시 조회. `FAILED`는 다시 시도하지 않음. 칸이 없으면 프론트는 표시 안 함. 정리 작업자가 꺼져 있거나(`TIDY_WORKER_ENABLED` 기본 false) 429면 `PENDING`이 끝나지 않을 수 있어 프론트는 3분 뒤 다시 받기를 멈춤 |
 | `GET /api/closet/items` | `category`·`color`·`recommend_yn`·`sort` 모두 선택. `sort`: `least_recently_worn`·`recently_worn`·`most_worn`·`most_recommended`, 없으면 최근 넣은 순. 순서는 서버가 정함 |
 | `GET /api/closet/items/{id}` / `DELETE` | 상세 / 삭제. 지운 옷도 캘린더·저장 코디에는 남음 (프론트가 '옷장에서 삭제된 옷입니다.'로 표시) |
 | `GET /api/closet/preview?id=` | 확정한 옷 사진 (이미지 자체, 세션 쿠키 필요) |
@@ -67,6 +67,19 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 
 - `GET /api/weather?nx&ny` (기상청 격자, 로그인 불필요). 응답은 기상청 예보 모양이라 프론트가 `{ now, low, high, sky }`로 바꿉니다.
 - 격자 범위 밖은 명세상 400이지만 실제로는 **401**이 옵니다 (2026-11-30 확인). 프론트가 범위 밖을 보내기 전에 막습니다.
+
+## 패션 트렌드 (`api/trends.ts`, BE #234)
+
+- `GET /api/fashion/trends` (closet-service, 공개 조회: 로그인·CSRF 없음, 쿼리·본문 없음). 원문은 BE가 전달한 `FASHION_TRENDS_API_FE.md`(2026-12-04)와 `backend/docs/FE_API_HANDOFF.md` §17. BE 전달 문서는 12/4 closet-service 운영 배포(14:05 KST 200·`READY` 확인)라고 하지만 저장소의 `FE_API_HANDOFF.md` §17은 아직 '운영 미배포'로 남아 있음 `[확인 필요: 문서 갱신]`. 12/4 운영 주소 GET이 200을 줌(FE 확인). **FE는 이 연결로 처음 붙임**.
+- 응답(모든 서버 상태가 HTTP 200, `Cache-Control: no-store`): `{ status, asOf: 'YYYY-MM-DD'|null, expiresAt: ISO UTC|null, men: { rising: [{ keyword, changePercent }] }, women: { rising: [...] } }`. 카테고리별 상승률 내림차순 최대 6개, 0개도 정상.
+- **Breaking change**: 예전 최상위 `rising`·`falling`은 없어짐. 그 모양이 오면 잘못된 응답(502)으로 봄.
+- `men`·`women`은 네이버 쇼핑 남성의류·여성의류 **카테고리**이고 클릭한 사람의 성별이 아님. 탭 이름은 '남성의류'·'여성의류'.
+- 상태: `DISABLED`(미제공), `PREPARING`(준비 중), `READY`(순위), `STALE`(이전 기준 순위. 자정~06:00 갱신 전에도 생김), `EXPIRED`(순위 숨김). `LOADING`·`ERROR`는 FE 화면 상태.
+- 순위는 네이버 쇼핑인사이트의 과거 클릭 지수로 계산한 **자체 상승 순위**(최근 완료 7일 vs 직전 7일). 예측·판매량·네이버 공식 순위가 아니라는 문구와 출처·`asOf`를 함께 보여 줌.
+- 만료: `expiresAt`까지 남은 시간을 HTTP `Date`(초 단위라 1초 더함)와 왕복 시간으로 계산하고, 기기 시계·`performance.now` 중 이른 쪽이 지나면 열린 화면에서도 순위를 숨김. 받은 때부터 24시간을 다시 주지 않고, 실패·같은 스냅샷으로 만료를 늘리지 않음. 웹 배포는 nginx `location /api`를 거치는 같은 출처라 `Date`(nginx가 붙인 값)를 늘 읽음. 출처가 다른 Capacitor 앱(`VITE_CLOSET_API_URL`)만 서버가 `Access-Control-Expose-Headers: Date`를 줘야 읽고, 못 읽으면 기기 시계를 씀 `[확인 필요: 앱에서 Date 노출]`. `expiresAt`은 소수 9자리라 3자리로 잘라 읽음(예전 Safari 대비).
+- 다시 받기: 홈이 보일 때, 보이는 동안 5분마다, 앱으로 돌아올 때. 시간 제한 5초. 서버 캐시 재조회일 뿐 강제 갱신이 아님.
+- 오류: 명세된 오류 코드가 없어 200이 아니면 `HTTP_<status>`로 둠. 화면은 '순위를 불러오지 못했어요'에 연결 실패·서버 오류 문구(`errorText`)를 덧붙임.
+- 남은 확인(BE 명세): Capacitor 앱의 `Date` 접근, 실제 06:00 갱신, 네이버 데이터 이용 조건.
 
 ## 친구 (`api/friends.ts`, BE #177)
 
@@ -125,14 +138,14 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 - **BE `main`에 머지됨, 프론트 미연결** (개발 서버 배포 여부 `[확인 필요]`)
   - 없음. OOTD·코디 부탁은 12/4 연결함 (위 표)
 - **BE API 없음**: 내 프로필 소개·사진, 친구의 공개 옷 목록, 비공개로 바꿀 때 캘린더·저장 코디 사용처 안내(#229 '후속 범위'). `[확인 필요]` BE 일정.
-- **화면 쪽 가짜 데이터**: 홈 코디 줄의 옷은 서버 옷장이 아니라 가짜 옷입니다. 홈 트렌드 코디의 [이 코디로 입을래요]·[저장하기]도 가짜 입은 기록·저장한 코디에 남아서 캘린더(서버)에는 보이지 않습니다 (`Home.tsx`의 `TrendActs`).
+- **화면 쪽 가짜 데이터**: 홈 코디 줄의 옷은 서버 옷장이 아니라 가짜 옷입니다. 홈 트렌드 순위는 서버(위 '패션 트렌드')지만, 그 아래 '내 옷장에 ○○' 옷과 트렌드 코디는 가짜 옷장의 태그로 맞춥니다. 트렌드 코디의 [이 코디로 입을래요]·[저장하기]도 가짜 입은 기록·저장한 코디에 남아서 캘린더(서버)에는 보이지 않습니다 (`Home.tsx`의 `TrendActs`).
 
 ## 열린 BE PR이 바꿀 것 (2026-12-04 기준)
 
 | PR | 바뀌는 계약 | 프론트 상태 |
 | --- | --- | --- |
-| #179 가상 피팅 (`recommendation-service`) | `POST /api/outfits/fitting` `{ items: [{ id, slot?, role? }], avatar?: 'female'\|'male' }` (`avatar`를 빼면 프로필 성별) → 202 `jobId` (같은 코디는 200 DONE). `GET /api/outfits/fitting/{jobId}`(상태), `.../image`(WebP, `<img src>`로 씀). GET은 세션만, POST만 CSRF. 하루 5장, 사용자당 동시 1개. 옷 1~5벌, 하의나 원피스 필수. 상의끼리는 같은 칸 허용, 덧입기·재킷·코트 칸이 겹치면 400, 상의 3벌 이상 400. ML 400은 다시 시도하지 않음 | FE PR #220 (머지 전). **BE #179가 머지·배포된 뒤 머지** |
+| #179 가상 피팅 (`recommendation-service`) | `POST /api/outfits/fitting` `{ items: [{ id, slot?, role? }], avatar?: 'female'\|'male' }` (`avatar`를 빼면 프로필 성별) → 202 `jobId` (같은 코디는 200 DONE). `GET /api/outfits/fitting/{jobId}`(상태), `.../image`(WebP, `<img src>`로 씀). GET은 세션만, POST만 CSRF. 하루 5장, 사용자당 동시 1개. 옷 1~5벌, 하의나 원피스 필수. 상의끼리는 같은 칸 허용, 덧입기·재킷·코트 칸이 겹치면 400, 상의 3벌 이상 400. ML 400은 다시 시도하지 않음. 응답 `createdAt`(작업 만든 시각) | **FE #220에서 연결함 (BE #179 머지·배포 뒤 머지)**. 구성은 BE보다 좁게 앱에서 먼저 막음(`fitProblem`): 하의나 원피스 필수(하의+원피스도 됨), 상의만 2벌까지, 나머지 종류는 1벌씩, 같은 옷 두 번 금지. 상의 2벌이면 두 옷의 `slot`을 빼고 보냄(지금 ML `main`은 같은 칸 두 번이면 400). 진행 중 작업을 돌려받았는데 `createdAt`이 보낸 시각보다 앞이면 주인 모르는 작업으로 보고 지금 추천에 사진을 붙이지 않음(확인 2분은 돌려받은 때부터 셈). 확인은 3초마다, 2분이 지나면 묻기만 멈추고 작업은 남김(명세 §3-1 133줄). 그 뒤에는 앱으로 돌아오거나 다시 열거나 아바타 보기에 들어올 때 한 번씩 물음. 옷 사진 정리가 끝나면 옷 사진 주소가 바뀜(BE 확인: `FittingRepository.items()`가 정리 사진 주소를 줌). 서버 400은 원인 중립 문구, 403은 '새로고침한 뒤 다시' |
 | #212 ML 겹쳐 입기 | 피팅 때 추천의 `roles`로 상의 안·밖을 정함 | #220이 `role`을 보냄 |
 | #186 캘린더 기본 옷 | `PUT /api/calendar/{date}`의 `closetItemIds`에 `mock:` id를 섞을 수 있고(기본 옷만도 가능), **보낸 목록으로 기본 옷도 통째로 교체**. 없는 기본 옷 404, 같은 id 두 번 400. 추천 선택·저장 코디 배정도 기본 옷을 같이 복사. 달 보기 사진은 내 옷 우선, 없으면 기본 옷 | **FE #221 머지됨, BE #186 배포 대기**: `checkItemIds`가 캘린더 PUT에 `mock:` id 허용, `EditDay`가 기본 옷도 [빼기]·함께 전송, 기본 옷만 남아도 저장, 가짜 `setCalendarDay`도 통째 교체. 기본 옷만 남은 날의 [이 코디 저장하기]는 보내기 전에 막음(`NO_SAVE_MOCK`, 서버 409). **배포 순서: FE #221이 BE #186 배포 전(또는 같은 때)**. FE 먼저는 안전함(#186 전 서버는 하루 응답에 기본 옷을 주지 않아 FE가 `mock:` id를 보낼 일이 없음). BE 먼저면 예전 FE가 내 옷 id만 보내 기본 옷이 지워지고, 기본 옷만 있는 날은 기록이 통째로 지워짐 |
-| #235 옷 사진 정리 상태 | `GET /api/closet/items`·`/{id}`에 `tidyStatus`(`NONE`·`PENDING`·`RUNNING`·`DONE`·`FAILED`) 한 칸 추가. 기존 칸은 그대로 | **FE #237**이 옷장 카드·옷 크게 보기에 연결. #235 머지·배포 뒤 머지(먼저 들어가도 칸이 없으면 표시 안 함) |
+| #235 옷 사진 정리 상태 | `GET /api/closet/items`·`/{id}`에 `tidyStatus`(`NONE`·`PENDING`·`RUNNING`·`DONE`·`FAILED`) 한 칸 추가. 기존 칸은 그대로 | **FE #237**이 옷장 카드·옷 크게 보기에 연결. #235는 12/4 `main` 머지, 배포 `[확인 필요]`(칸이 없는 서버에서는 표시 안 함) |
 | #194, #184 옷 사진 정리 | 없음 (BE 내부) | 할 일 없음 |

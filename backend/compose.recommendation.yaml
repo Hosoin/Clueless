@@ -18,6 +18,11 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       # API 문서(Swagger UI). 개발 VM에서만 backend/.env에 true (기본 꺼짐)
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      # 가상 피팅: 옷 사진 읽기 링크(SAS) 발급·결과 저장 (옷장 서비스와 같은 저장소 값), 작업자 켜기
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      BLOB_CONTAINER_NAME: ${BLOB_CONTAINER_NAME:-}
+      BLOB_DRAFTS_CONTAINER: ${BLOB_DRAFTS_CONTAINER:-}
+      FITTING_WORKER_ENABLED: ${FITTING_WORKER_ENABLED:-false}
     volumes:
       - ./certs/ca.crt:/run/certs/db-ca.crt:ro
 

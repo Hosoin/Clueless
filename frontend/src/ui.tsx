@@ -5,14 +5,21 @@
 // 개발 중 화면 자동 갱신이 잘 안 돼서 나눴다, 코드 리뷰 29번)
 import { scrollerOf, viewHeight } from './scrollMode'
 import { resetUiStore, useUiStore } from './stores/ui'
-import type { Render } from './stores/ui'
+import type { Render, ToastAction } from './stores/ui'
 
-/** 아래쪽에 알림 글을 2.4초 동안 띄운다. 띄우는 중에 또 부르면 새 글로 바꾸고 시간을 처음부터 다시 잰다 */
-export function toast(msg: string) {
+/** 아래쪽에 알림 글을 2.4초 동안 띄운다. 띄우는 중에 또 부르면 새 글로 바꾸고 시간을 처음부터 다시 잰다.
+ *  action을 주면 알림 안에 버튼을 하나 두고(예: 피팅 완성의 [보기]), 누를 시간을 주려고 5초 동안 띄운다 */
+export function toast(msg: string, action: ToastAction | null = null) {
   const { toastTimer } = useUiStore.getState()
   if (toastTimer) clearTimeout(toastTimer)
-  const timer = setTimeout(() => useUiStore.setState({ toastOn: false, toastTimer: 0 }), 2400)
-  useUiStore.setState({ toast: msg, toastOn: true, toastTimer: timer })
+  const timer = setTimeout(() => useUiStore.setState({ toastOn: false, toastTimer: 0 }), action ? 5000 : 2400)
+  useUiStore.setState({ toast: msg, toastAction: action, toastOn: true, toastTimer: timer })
+}
+/** 알림을 바로 닫는다 (알림 안의 버튼을 눌렀을 때) */
+export function hideToast() {
+  const { toastTimer } = useUiStore.getState()
+  if (toastTimer) clearTimeout(toastTimer)
+  useUiStore.setState({ toastOn: false, toastTimer: 0 })
 }
 /** 아래에서 올라오는 창을 연다. tall이면 더 높게. 뒤로가기로 닫을 수 있게 방문 기록에 한 칸을 쌓는다.
  *  r은 컴포넌트로 그려지므로 안에서 훅을 써도 된다 (stores/ui.ts의 Render) */

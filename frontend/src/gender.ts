@@ -7,7 +7,7 @@
 //    그래서 고른 값을 이 기기(localStorage 'clueless.gender')에도 남겨 화면이 읽고, 서버에 보낼 때도 이 값을 쓴다.
 //    다른 기기·브라우저(아이폰 Safari와 홈 화면 앱도 따로)에서는 서버 값을 못 읽으므로 다시 고른다
 //  - 저장소를 못 쓰는 환경(사생활 보호 모드 등)에서는 이번에 켠 동안만 기억한다
-//  - 남자 아바타는 아직 그림이 없어 아바타 보기에서 '준비 중'만 보여 준다 (Home.tsx의 Avatar)
+//  - 홈 아바타 보기의 가상 피팅(Home.tsx의 FittingStage, BE #179)이 이 값을 마네킹 성별로 보낸다. 아직 안 골랐으면 보내지 않아 서버가 프로필 성별을 쓴다
 // 다크 모드(theme.ts)처럼 계정이 아니라 기기 설정이라 S(store.ts)에 두지 않고 이 파일에 둔다
 import { updateProfile } from './api/auth'
 import type { ServerSex } from './api/auth'

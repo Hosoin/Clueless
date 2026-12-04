@@ -298,6 +298,7 @@ class ClosetDraftPostgresTest {
         assertThat(race(i -> items.claimTidy(3, 600).isPresent() ? 1 : 0)).containsExactlyInAnyOrder(1, 0);
         var first = db.queryForMap("SELECT tidy_status, tidy_attempts, tidy_token FROM public.closet_items WHERE id = ?", id);
         assertThat(first).containsEntry("tidy_status", "RUNNING").containsEntry("tidy_attempts", 1);
+        assertThat(listedTidyStatus(items, owner, id)).isEqualTo("RUNNING"); // 화면이 다시 조회하는 목록도 실제 상태를 읽는다
         var firstToken = (java.util.UUID) first.get("tidy_token");
         assertThat(items.retryTidy(id, java.util.UUID.randomUUID(), true)).isFalse(); // 다른 시도의 토큰은 못 바꿈
         assertThat(items.retryTidy(id, firstToken, true)).isTrue();
@@ -318,6 +319,8 @@ class ClosetDraftPostgresTest {
         String tidy = "items/" + owner + "/tidy/" + id + "-" + b.token() + ".webp";
         assertThat(items.finishTidy(id, b.token(), true, tidy)).isTrue();
         assertThat(items.findImageBlob(owner, id)).contains(tidy);
+        assertThat(items.findDetail(owner, id).orElseThrow().tidyStatus()).isEqualTo("DONE"); // 화면이 정리 상태를 볼 수 있게
+        assertThat(listedTidyStatus(items, owner, id)).isEqualTo("DONE");
         assertThat(db.queryForObject("SELECT tidy_token FROM public.closet_items WHERE id = ?", Object.class, id)).isNull();
 
         db.update("UPDATE public.closet_items SET tidy_status = 'PENDING', tidy_attempts = 3 WHERE id = ?", id);
@@ -325,6 +328,20 @@ class ClosetDraftPostgresTest {
         assertThat(items.claimTidy(3, 600)).isEmpty();
         assertThat(items.findImageBlob(owner, id)).contains(promoted(owner, id));
         db.update("UPDATE public.closet_items SET tidy_status = 'DONE', tidy_blob = ? WHERE id = ?", tidy, id);
+
+        // 오래된 임시 등록만 지운다: 새 임시 등록·확정한 옷은 오래돼도 남는다
+        long fresh = items.insertDraft(owner, "새 임시", "상의", null, "검정", "#000000", List.of(), "{}", BLOB);
+        long stale = items.insertDraft(owner, "오래된 임시", "상의", null, "검정", "#000000", List.of(), "{}", BLOB);
+        db.update("UPDATE public.closet_items SET created_at = clock_timestamp() - interval '3 days' WHERE id IN (?, ?)", stale, id);
+        int before = db.queryForObject("SELECT count(*) FROM public.closet_items WHERE status = 'DRAFT' AND created_at < clock_timestamp() - interval '2 days'", Integer.class);
+        assertThat(items.deleteStaleDrafts(2)).isEqualTo(before);
+        assertThat(db.queryForList("SELECT id FROM public.closet_items WHERE id IN (?, ?, ?)", Long.class, fresh, stale, id))
+                .containsExactlyInAnyOrder(fresh, id);
+    }
+
+    private static String listedTidyStatus(ClosetItemRepository items, long owner, long id) {
+        return items.findList(owner, null, List.of(), null, ClosetItemRepository.ListOrder.NEWEST).stream()
+                .filter(row -> row.id() == id).findFirst().orElseThrow().tidyStatus();
     }
 
     private static int status(Runnable action) {
@@ -378,6 +395,7 @@ class ClosetDraftPostgresTest {
         db.execute(Files.readString(SQL.resolve("migrations/010_outfit_recs_mockups.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/011_outfit_recs_history_details.sql")));
         assertSavedMockupMigration(db, owner, id);
+        db.execute(Files.readString(SQL.resolve("migrations/013_community_outfit_requests.sql")));
         assertStatusRequired(db, owner);
         assertThat(db.queryForMap("""
                 SELECT status, disp_yn, name, memo, meta_json->>'legacy' AS legacy, user_id, color_hex, recommend_yn

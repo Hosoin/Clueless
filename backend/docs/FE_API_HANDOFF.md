@@ -132,7 +132,15 @@ Content-Type: image/jpeg
 
 ### 응답
 `200`의 두 형태:
-- `retake: true`: 재촬영 안내. ID 발급·DB 저장 없음.
+- `retake: true`: 재촬영 안내. ID 발급·DB 저장 없음. `retake_reason`으로 안내 문구를 고른다:
+  | `retake_reason` | 상황 | 안내 (예) |
+  |---|---|---|
+  | `worn` | 사람이 입고 찍음 | 옷만 펴 놓거나 걸어서 찍어 주세요 |
+  | `cluttered` | 의자·가구에 걸치거나 다른 물건과 섞임 — 12/3 추가(#195) | 옷만 바닥에 펴 놓거나 옷걸이에 걸어, 다른 물건 없이 찍어 주세요 |
+  | `low_contrast` | 옷을 거의 못 찾음 (너무 가까이, 바닥과 같은 색) — 12/3 추가(#151) | 옷 전체가 보이게, 옷과 다른 색 바닥에서 찍어 주세요 |
+  | `small` | 옷이 너무 작음 | 옷이 화면을 채우게 가까이 찍어 주세요 |
+  | `bg_fail` | 배경과 옷 구분 실패 | 단색 바닥에서 다시 찍어 주세요 |
+  | `null` | 이유 모름 | 다시 찍어 주세요 |
 - `retake: false`: DRAFT 저장. `id`는 문자열. `previewImg`는 WebP 한 장의 HTTPS SAS URL(5분 유효)이며 영구 주소가 아니다.
 
 실제 검증 규칙: `category`는 **상의 / 덧입기 / 하의 / 아우터 / 원피스** 중 하나. `sub_category`, `color`, `hex`는 `null` 가능, `styles`는 `[]` 가능. 분석 스타일은 미니멀/클래식/스트리트/캐주얼/페미닌/스포티의 중복 없는 배열. `hex`는 선택된 색과 일치하는 RGB가 있을 때 `#RRGGBB`(대문자), 없으면 `null`. `name`은 생성 문자열(최대 50자). ML의 `retake`는 boolean이어야 하며 비재촬영에는 유효 category·crop Blob 키가 필요하다. 잘못된 ML 스키마는 `502`다.
@@ -144,7 +152,7 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 Cache-Control: no-store
 
-{"retake":true}
+{"retake":true,"retake_reason":"low_contrast"}
 ```
 비재촬영(예시):
 ```http
@@ -205,6 +213,12 @@ Content-Type: application/json
 
 **PATCH 전용 추가 필드(미배포 로컬 변경):** `recommend_yn`은 정확한 문자열 `"Y"` 또는 `"N"`만 허용한다. 예: `{"recommend_yn":"N"}`. 생략하면 기존 값을 유지하며, DB 기본값은 `"Y"`다. `null`, 소문자(`"y"`/`"n"`), 공백이 포함된 값(예: `" Y"`, `"N "`)은 `400`이다. 위 공통 필드 목록은 기존 계약이며 이 추가 필드는 PATCH에만 적용한다. confirm에는 전송하지 않는다.
 
+**`shareYn` 확장(로컬 구현·미배포):** PATCH에서만 정확한 문자열 `"Y"` 또는 `"N"`을 허용한다(예: `{"shareYn":"N"}`). 생략하면 기존 값을 유지한다. `null`, 소문자, 빈 문자열, 공백이 포함된 문자열, 숫자는 `400`이며 confirm에는 허용하지 않는다. 대상은 로그인한 소유자의 `CONFIRMED`, `disp_yn = 'Y'` 의류만이며, 없는 대상·타인 소유·미확정·숨김은 `404`다.
+
+취소되지 않은 `active` 부탁 중 `targetDate`가 **KST 오늘 이상**이고 해당 의류가 후보로 포함된 부탁이 있으면, 실제 `Y`↔`N` 변경은 `409`다. 다른 편집 필드를 함께 보내도 전체 변경을 원자적으로 롤백한다. 동일값 재전송은 허용하며, `expired`/`cancelled` 부탁은 이 변경을 막지 않는다.
+
+PATCH는 기존 로그인 세션 및 같은 세션의 `/api/auth/me`에서 받은 `X-CSRF-TOKEN` 보호를 유지하고 인증 처리를 다른 보호 API와 일관되게 적용한다. 유효한 로그인 세션이 없으면 `401`, CSRF 누락·불일치는 `403`이다. GET 목록·상세에는 CSRF 토큰이 필요하지 않다. 이 확장은 아직 운영 서버에 배포하지 않았다. 캘린더·저장 코디의 사용처 안내와 숨김 동작 확장은 후속 범위다.
+
 ### 응답 전문
 ```http
 HTTP/1.1 204 No Content
@@ -240,6 +254,9 @@ X-Content-Type-Options: nosniff
 <이미지 바이너리>
 ```
 
+### 기본 옷(목업) 이미지 — 12/3 추가(#174)
+`GET /api/closet/mockup?key=mockups/v1/bottom/denim_black.webp` — 세션 쿠키 필요, CSRF 불필요. 코디 추천 응답에 섞인 기본 옷(`mock: true`)의 `preview_url`에 그대로 들어 있으니 FE가 직접 만들 필요는 없다. 로그인한 누구나 같은 사진(사용자 데이터 아님), 투명 배경 WebP, `Cache-Control: private, max-age=86400`. 정해진 목업 경로가 아니면 `400`, 없으면 `404`.
+
 ## 9. 의류 상세 조회
 
 상세 조회(`wearCount` 포함)는 전날 배포·사용자 테스트가 완료됐다.
@@ -255,7 +272,7 @@ Cookie: JSESSIONID=<session>
 ```
 
 ### 응답
-`200` JSON. 반환 필드는 아래와 같고 `id`는 반드시 문자열이다. 색상 코드 키는 `color_hex`이며 분석 응답·편집 요청의 `hex`와 다르다.
+`200` JSON. **로컬 구현·미배포:** 목록과 상세 응답에 `shareYn`을 문자열 `"Y"` 또는 `"N"`으로 추가한다(키는 camelCase). 아래 상세 예시에 이 확장을 포함했다. 반환 필드는 아래와 같고 `id`는 반드시 문자열이다. 색상 코드 키는 `color_hex`이며 분석 응답·편집 요청의 `hex`와 다르다.
 
 ```json
 {
@@ -269,10 +286,24 @@ Cookie: JSESSIONID=<session>
   "tags": ["데일리"],
   "memo": "",
   "recommend_yn": "Y",
+  "shareYn": "Y",
   "preview_url": "/api/closet/preview?id=5000000001",
-  "wearCount": 2
+  "wearCount": 2,
+  "tidyStatus": "DONE"
 }
 ```
+
+**`tidyStatus`(로컬 구현·미배포):** 목록과 상세 응답에 AI 정리 사진 상태를 문자열로 추가한다(키는 camelCase). 확정 뒤 정리는 뒤에서 돌기 때문에 화면이 이 값으로 진행 상태를 보여 준다.
+
+| 값 | 뜻 | `preview_url`이 주는 사진 |
+|---|---|---|
+| `NONE` | 정리 대상 아님 (사진 없음) | 없음 또는 원래 사진 |
+| `PENDING` | 대기 중 | 원래 사진 |
+| `RUNNING` | 진행 중 (보통 20초 안팎) | 원래 사진 |
+| `DONE` | 완료 | 정리 사진 |
+| `FAILED` | 실패 (다시 시도하지 않음) | 원래 사진 |
+
+`PENDING`·`RUNNING`인 옷이 있을 때만 목록을 5~10초 간격으로 다시 조회하고, 모두 `NONE`·`DONE`·`FAILED`가 되면 멈춘다. `preview_url` 주소는 상태가 바뀌어도 같으므로, `DONE`으로 바뀐 옷은 사진을 다시 받아야 정리 사진이 보인다.
 
 `preview_url`은 이미지 참조가 없으면 JSON `null`, 있으면 `/api/closet/preview?id={id}` 형태의 상대 경로다. 직접 SAS URL이 아니다. FE는 같은 세션 쿠키가 전달되는 오리진/프록시에서 `<img src="...">`로 사용한다. 상세 JSON GET은 이미지 바이트를 포함하지 않으며 `img`가 별도의 GET을 발생시킨다. 이미지 참조가 있어도 실제 Blob이 없으면 이미지 GET은 `404`일 수 있다. 직접 cross-origin CORS 허용은 별도 확인 대상이다.
 
@@ -321,7 +352,7 @@ X-CSRF-TOKEN: <csrf-token>
 | `most_worn` | 자주 입은 순 | 상세 `wearCount`와 같은 본인의 활성 캘린더 최종 구성에서 KST 오늘까지의 서로 다른 착용일 수 내림차순, 미착용(0일)이 마지막 |
 | `most_recommended` | AI 추천 많은 순 | 본인의 서로 다른 추천 요청에 포함된 횟수 내림차순, 0회가 마지막 |
 
-마지막 착용일은 상세 `wearCount`와 같은 캘린더 조건으로 계산한다. 추천 선택 여부는 포함 횟수에 영향을 주지 않으며 같은 추천 재선택도 횟수를 늘리지 않는다. 모든 동률은 최근 넣은 순으로 처리한다. 정렬은 항목을 제외하지 않으며 30일 제한은 없다. FE의 메뉴 인덱스(`S.cSort`) 대신 위 문자열을 보내며, 자주 입은 순은 `GET /api/closet/items?sort=most_worn`으로 요청한다. 목록 응답 필드와 형식은 변경되지 않으며 `wearCount`를 목록에 추가하지 않는다.
+마지막 착용일은 상세 `wearCount`와 같은 캘린더 조건으로 계산한다. 추천 선택 여부는 포함 횟수에 영향을 주지 않으며 같은 추천 재선택도 횟수를 늘리지 않는다. 모든 동률은 최근 넣은 순으로 처리한다. 정렬은 항목을 제외하지 않으며 30일 제한은 없다. FE의 메뉴 인덱스(`S.cSort`) 대신 위 문자열을 보내며, 자주 입은 순은 `GET /api/closet/items?sort=most_worn`으로 요청한다. 정렬 자체로 인한 목록 응답 형식 변경은 없으며 `wearCount`를 목록에 추가하지 않는다. 별도의 공개 설정 확장(미배포)으로 각 목록 항목에 문자열 `shareYn`(`"Y"`/`"N"`)을 추가한다.
 
 ### 요청 전문
 
@@ -342,7 +373,7 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 Cache-Control: no-store
 
-{"total_count":1,"items":[{"id":"42","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=42"}]}
+{"total_count":1,"items":[{"id":"42","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=42","shareYn":"Y"}]}
 ```
 
 - 일치하는 옷이 없으면 `200`과 `{"total_count":0,"items":[]}`. 위 응답은 형식 예시다.
@@ -534,6 +565,19 @@ DB 준비: 기존 DB는 010 적용을 확인한 뒤 로컬 DB에 `backend/db/clo
 확정된 추천 조회 경로는 `GET /api/outfits/today`뿐이며 과거 이력 조회는 이 계약에 포함하지 않는다. 011 이전 기존 row는 원래 항목 순서·목업 상세를 완전 복원할 수 없다. 011 적용 후 신규 추천은 목업을 포함한 항목 순서와 상세를 보존한다.
 
 위 순서는 검증 절차이며 개발서버·FE에서 수행 완료했다는 기록이 아니다.
+
+## 17. 홈 패션 클릭 추이 (미배포 로컬 계약)
+
+`GET /api/fashion/trends` — `closet-service`(8081), 로그인·CSRF 불필요. `200` JSON, `Cache-Control: no-store`. 읽기 요청은 외부 API나 DB를 호출하지 않는다. 브라우저는 동일 오리진으로 요청하며 로컬 Vite는 이 경로만 8081로 프록시한다.
+
+- 응답 계약은 `status`, `asOf`, `expiresAt`, `men.rising`, `women.rising`이다. `men.rising`과 `women.rising`은 각각 상승률 내림차순 최대 6개이며, 항목은 `{"keyword":"니트","changePercent":49.52}` 형태다. 양수 상승률만 포함하므로 정상 자료가 있어도 빈 배열일 수 있다. 최상위 `rising`과 `falling`은 폐지되었다.
+- `men`은 남성의류 category `50000169`, `women`은 여성의류 category `50000167`의 쇼핑 클릭 추이다. 클릭 사용자의 성별(`gender`)로 나눈 결과가 아니며 상위 API 요청에 `gender` 필터를 보내지 않는다.
+- 집계는 기존과 동일하게 일별(`timeUnit: date`) 14일 자료에서 직전 7일 대비 최근 완료 7일의 클릭 지수 평균 증감률을 계산한다. 각 주 7일이 모두 있어야 하며 이전 주 합계가 0인 후보는 제외한다. `asOf`는 최근 완료 7일의 마지막 날짜(KST), `expiresAt`은 성공 갱신 시각부터 24시간 뒤의 절대 만료 시각(UTC)으로 기존 TTL을 유지한다.
+- `DISABLED`(설정에서 명시적으로 비활성), `PREPARING`(키가 없거나 정상 갱신 이력이 없음)은 두 날짜 필드가 `null`이며 `men.rising`과 `women.rising`이 모두 비어 있다. `STALE`은 만료 전 이전 순위, `EXPIRED`는 마지막 기준일·만료 시각과 두 빈 목록을 돌려준다. 홈은 HTTP `Date`와 `expiresAt`을 사용해 열린 화면에서도 만료 시 순위를 숨기고, 탭이 보이는 동안 5분마다 및 다시 보일 때 캐시만 조회한다. 조회 실패는 기존 만료 시각을 연장하지 않는다.
+- 로컬 HTTP 실응답(`live-response.json`) 대조 결과: `status=READY`, `asOf=2026-12-03`, `expiresAt=2026-12-05T04:50:42.787739Z`, 남성의류·여성의류 각 6개였다. 첫 항목은 각각 `체크 셔츠`(86.0%), `셔츠 원피스`(40.51%)이며 위 계약과 일치한다. 이는 최신 로컬 코드·로컬 응답 검증이며 운영 배포 또는 운영 FE 연동 검증 완료를 뜻하지 않는다.
+- 최신 리뷰 보완 계약: 상위 응답 형식이 정상이면 모든 후보의 이전 주 분모가 0이거나 일부 날짜가 누락되어 순위를 계산할 수 없어도 해당 카테고리의 `rising=[]`를 허용하고 상대 카테고리 결과는 유지한다. 최신 기준일이면 `READY`가 가능하다. 반면 malformed 응답·네트워크 실패는 양쪽을 함께 갱신하지 않고 기존 캐시를 유지하며, 만료 규칙은 그대로 적용한다. 이 보완은 로컬 코드에 반영했으며 남성만 빈 경우·여성만 빈 경우·양쪽 모두 빈 경우를 포함한 관련 백엔드 테스트 33개가 통과했다. 경계 사례는 모의 데이터로 검증했고, 위 실응답은 남녀 모두 순위가 있는 실제 조회 결과다.
+- 응답 구조 변경은 breaking change이므로 FE·BE를 동시 전환해야 한다. 현재 운영 미배포 상태다.
+- 운영 설정·활성화 조건은 [로컬 실행 가이드](LOCAL_SETUP.md#홈-패션-클릭-추이-226)를 참고한다.
 
 ## 남은 범위
 

@@ -82,6 +82,11 @@ public class OpenApiDocs {
                     클루리스 세션을 폐기한다 (Google 세션은 유지). GET은 로그아웃하지 않는다.""", true)
                     .responses(responses(plain("204", "로그아웃됨"), plain("403", "CSRF 없음·틀림 (로그아웃 안 됨)")));
 
+            doc(api, "/api/fashion/trends", PathItem.HttpMethod.GET, "홈 패션 클릭 추이", """
+                    로그인 없이 캐시만 조회한다. 기준일은 한국시간이며 최근 완료 7일과 직전 7일을 비교한 자체 순위다.
+                    `status`: `DISABLED`, `PREPARING`, `READY`, `STALE`, `EXPIRED`. 상품 카테고리별 `men.rising`·`women.rising`은 각 최대 6개다.
+                    `expiresAt`은 UTC 만료 시각(아직 스냅샷이 없으면 null)이며 만료 후 목록은 비어 있다.""", false);
+
             String friendTagExample = """
                     {"friendTag":"Ab12Cd34"}""";
             String friendTagInput = "`friendTag`는 `[A-Za-z0-9]{8}` 형식이며 대소문자를 구분한다. 기존 대문자·숫자 코드도 사용할 수 있다.";
@@ -128,7 +133,7 @@ public class OpenApiDocs {
             for (String path : new String[] {"/api/closet/analyze", "/api/closet/items/analyze"}) {
                 doc(api, path, PathItem.HttpMethod.POST, "옷 사진 분석 → 확인 카드 제안값 (DRAFT 저장)", """
                         `multipart/form-data`의 `image` 하나 (JPEG·PNG·WebP, 10 MiB 이하). 다시 찍기면 저장하지 않고 이유만 준다.
-                        `retake_reason`: `worn` 사람이 입고 찍음 / `small` 옷이 너무 작음 / `bg_fail` 배경과 옷 구분 실패 / `null` 이유 모름.
+                        `retake_reason`: `worn` 사람이 입고 찍음 / `cluttered` 의자·가구에 걸치거나 다른 물건과 섞임 / `low_contrast` 옷을 거의 못 찾음(너무 가까이·바닥과 같은 색) / `small` 옷이 너무 작음 / `bg_fail` 배경과 옷 구분 실패 / `null` 이유 모름.
                         `previewImg`는 5분짜리 읽기 전용 주소라 저장하지 않는다. 확정은 `POST /api/closet/items/{id}/confirm`.""", true)
                         .requestBody(new RequestBody().required(true).content(new Content().addMediaType("multipart/form-data",
                                 new MediaType().schema(new ObjectSchema().addProperty("image", new BinarySchema())

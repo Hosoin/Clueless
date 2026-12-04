@@ -229,7 +229,7 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
 
 /** 옷장 목록의 옷 한 벌. 카드에는 사진과 이름만 보여 준다. name·previewUrl은 null일 수 있다.
  *  isShared: 친구에게 공개한 옷인지 (서버 shareYn 'Y'/'N', 12/4 BE #229. 배포 여부는 API_CONTRACTS.md의 [확인 필요]). 응답에 칸이 없으면 null(모름) — 예전 서버에서도 깨지지 않게.
- *  tidy: 사진 AI 정리 상태(서버 tidyStatus, 아래 TidyStatus, 12/4 BE #235 배포 전). 응답에 칸이 없으면 null(표시 안 함).
+ *  tidy: 사진 AI 정리 상태(서버 tidyStatus, 아래 TidyStatus, 12/4 BE #235). 응답에 칸이 없으면 null(표시 안 함).
  *  목록이 아닌 곳(홈의 추천 옷 등)에서 이 모양을 만들 때는 빼도 된다(없음 = 모름) */
 export type ClosetListItem = { id: string; name: string | null; previewUrl: string | null; isShared?: boolean | null; tidy?: TidyStatus | null }
 

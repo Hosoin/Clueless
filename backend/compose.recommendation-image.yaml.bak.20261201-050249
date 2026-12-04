@@ -1,3 +1,0 @@
-services:
-  recommendation-service:
-    image: "clueless-recommendation:87ce401-dirty"
