@@ -71,7 +71,11 @@ export default function Post() {
     if (cm.isError || !cm.hasMore) { followNew.current = false; return }
     cm.loadMore()
   })
-  const back = () => nav(postFrom)
+  // 뒤로: 앱 안에서 들어왔으면(방문 기록이 앞에 있으면) 진짜 뒤로 간다. 예전에는 들어온 화면(postFrom)으로 새로 이동해서
+  // 기록이 '친구 프로필 → 글 → 친구 프로필'로 쌓였고, 친구 프로필의 뒤로(nav(-1))가 다시 글로 와 둘 사이를 끝없이 오갔다 (12/4).
+  // 링크로 바로 열었거나 새로고침해서 앞 기록이 없으면(라우터가 적는 순번 idx가 0) 들어온 화면으로 가되, 기록을 쌓지 않게 바꿔 끼운다.
+  // idx는 react-router가 history.state에 적는 값이고, 창을 열 때 쌓는 칸(ui.tsx pushOverlay)도 그대로 둔다
+  const back = () => ((window.history.state?.idx ?? 0) > 0 ? nav(-1) : nav(postFrom, { replace: true }))
   const bar = (title: string, right: ReactNode = <span className="rt" />) => (
     <div className="pc-bar-top">
       <button className="bk" aria-label="뒤로" onClick={back}><Back /></button>

@@ -30,6 +30,7 @@
 | 코디 부탁 쓰기 3단계 '공개한 옷 없음'에서 [보여 줄 옷 고르기]가 문구 옆에 붙음 | 버튼 앞에 `<br />`가 빠짐 (다른 빈 화면은 있음) | 버튼 앞에 `<br />` (`CommunityAskWrite.tsx`, 옷장이 빈 경우도 같이) | 12-04 fix |
 | 아이폰에서 '어느 날 입을까요?' 창이 옆으로 밀리고 가로 스크롤이 생김 | Safari가 `type=date` 칸에 `width:100%`를 무시하고 고유 최소 폭을 씀 | `.field2 input[type="date"]`에 `appearance:none`·`min-width:0` (`luxe.css`) | 12-04 fix |
 | 홈 추천 코디를 저장해도 저장 아이콘이 빈 채로 남음 | `SaveIc`는 svg에 `.fill`을 붙이는데 `luxe.css`의 `.lc-save .ic{fill:none}`이 `proto.css`의 `.ic.fill`을 덮어씀 | `.lc-save .ic.fill{fill:currentColor}` (`luxe.css`) | 12-04 fix |
+| MY → 친구 → 친구 프로필 → 친구 글에서 뒤로를 누르면 친구 프로필과 글 사이를 끝없이 오감 | 글 보기의 뒤로가 들어온 화면(`postFrom`)으로 **새로 이동**해 기록이 '프로필 → 글 → 프로필'로 쌓이고, 프로필의 뒤로(`nav(-1)`)가 다시 글로 감 | 앞 기록이 있으면(`history.state.idx > 0`) `nav(-1)`, 링크로 바로 열었으면 `postFrom`으로 `replace` (`Post.tsx`) | 12-04 fix |
 | 받침 있는 이름에 '와'가 붙음 ('소연와') | 조사를 고정으로 씀 | `rules.ts`의 `wagwa` 등 | 12-03 fix |
 | 지운 옷·버린 사진의 메모리가 남음 | 고른 사진을 `blob:` 주소로 들고 있음 | 다 쓰면 `URL.revokeObjectURL` (`WriteSheet.tsx` 등) | 11-27 fix(closet) |
 
