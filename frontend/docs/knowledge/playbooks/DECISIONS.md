@@ -38,3 +38,4 @@
 | 12-04 | `frontend-dev`가 실질 배포 브랜치(VM도 `frontend-dev` 기준으로 배포), `frontend-dev → frontend` PR은 당분간 무시 | 사용자 결정 | 이 세션 |
 | 12-04 | 기기에 남기는 값(성별 등)은 한 기기 = 한 계정으로 보고 로그아웃 때 지우지 않음 | 한 기기에서 다른 계정으로 들어갈 일이 없음 | 이 세션 |
 | 12-04 | `frontend/CLAUDE.md`에서 `README.md`·`GIT_CONVENTION.md`를 `@`로 불러오지 않고 이름만 적음. 브랜치·스타일링 절은 요약하고 플레이북으로 보냄 | `@`는 파일 전체를 매 작업에 붙여 넣어 약 3.4만 자(그중 README의 배포·Docker·VM 안내 약 1.3만 자)가 늘 읽혔음. 필요한 문서는 INDEX에서 찾음 | 사용자 결정 |
+| 12-04 | `frontend-dev`에 CI(`check`) 통과 필수 Ruleset 추가, 우회 없음. PR·승인 규칙은 아직 넣지 않음 | #223이 마지막 커밋의 CI가 시작되기 전(GitHub Actions 13분 지연)에 머지됨 | 사용자 결정 |
