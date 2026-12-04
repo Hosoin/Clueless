@@ -52,7 +52,7 @@ frontend/
 │  ├─ nav.ts              컴포넌트 밖에서 화면 이동 (go, toLogin, openPost)
 │  ├─ theme.ts            색 모드(라이트·다크) 적용과 기기 저장 (설정 화면의 '다크 모드')
 │  ├─ locate.tsx          위치 권한 묻기와 내 지역·날씨 맞추기 (홈에 들어올 때, 날씨 칸 '위치 켜기', 첫 설정)
-│  ├─ todayRecs.ts        오늘 받은 추천 코디(하루 5개)를 이 기기에 계정·날짜별로 저장 (홈의 돌려 보기·새로고침 뒤 다시 보기)
+│  ├─ todayRecs.ts        오늘 받은 추천 코디(하루 5개)를 이 기기에 계정·날짜별로 저장, 서버 오늘 목록으로 맞춤 (홈의 넘겨 보기)
 │  ├─ sheets.tsx          여러 화면에서 여는 창을 여는 함수 (writeSheet, fittingPhotoModal)
 │  ├─ queries/            서버 데이터 (TanStack Query). api/의 요청 함수를 useQuery·useMutation 훅으로 감싼다
 │  │  ├─ client.ts        캐시 하나(queryClient)와 기본 규칙: 다시 시도, 401이면 로그인 화면으로

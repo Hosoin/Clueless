@@ -59,6 +59,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | 요청 | 프론트가 알아야 할 것 |
 | --- | --- |
 | `POST /api/outfits/recommend` | `{ location: { nx, ny }, style? }`. **다른 칸을 넣으면 400**. `style`을 빼면 서버가 저장된 좋아하는 스타일을 씀. 한국 시간 하루 5회(성공만 셈), 넘으면 429 `DAILY_LIMIT_REACHED`. 응답: `requestId`, `items`(기본 옷 섞임), `roles`(옷 id → `'이너'`·`'겉'`, 일부 없음), `template`, `modelVersion`, `remaining`. 멱등 키가 없어 **자동 재시도 금지** |
+| `GET /api/outfits/today` | 오늘(KST) 받은 추천 전부(다른 기기 것 포함) + `limit`·`remaining`. 세션만, CSRF 없음. 추천은 `recommendedAt` 오름차순, 칸: `requestId`, `recommendedAt`, `style`(없으면 null), `selected`(하루 하나), `reasons`, `items`(추천 응답과 같은 snake_case, `mock` 포함, 지금 옷장 값). **`roles`·`template`·`modelVersion`은 없음** → 이 기기에 같은 추천이 있으면 그 `roles`를 씀. 숨김·삭제 옷은 빠져 `items`가 빈 추천도 옴(카드에서 빼되 횟수는 셈). 옷 `color`가 null일 수 있음. 홈에 들어올 때마다, 추천·선택 뒤에 다시 받음 (12/4) |
 | `PUT /api/outfits/{requestId}/selection` | 오늘 받은 추천을 오늘 캘린더에 반영 (저장 코디에는 넣지 않음). 404 = 오늘 것이 아니거나 없음, 409 `CLOSET_CHANGED` = 그사이 옷장이 바뀜. 내 옷이 하나도 없으면 실패 (프론트가 보내기 전에 막음) |
 
 - 옷장이 0벌이면 프론트가 추천을 부르지 않고 옷 등록을 안내합니다 (#216).

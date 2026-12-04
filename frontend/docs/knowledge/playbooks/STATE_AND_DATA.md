@@ -66,7 +66,7 @@
 ## 로그아웃·계정 바뀜
 
 - `actions.ts`의 `clearMe`가 `queryClient.clear()`와 모든 저장소 `reset()`, 위치 상태·창 상태 초기화를 합니다. **새 저장소를 만들면 `reset()`을 만들고 여기에 더합니다.**
-- 오늘 받은 추천(`todayRecs.ts`)은 기기에 계정·날짜별로 남기고, 다른 계정이 들어오면 지웁니다 (`clueless.recOwner`).
+- 오늘 받은 추천(`todayRecs.ts`)은 기기에 계정·날짜별로 남기고, 다른 계정이 들어오면 지웁니다 (`clueless.recOwner`). 홈에 들어올 때마다 서버 `GET /api/outfits/today`(`useTodayOutfits`)로 받아 이 묶음을 서버 목록에 맞춥니다(`syncTodayRecs`, 12/4). 홈은 받은 시각(`dataUpdatedAt`)이 바뀌면 묶음을 다시 읽습니다.
 
 ## 기기에 남기는 값 (`localStorage`)
 
@@ -76,7 +76,7 @@
 | `clueless.gender` | `gender.ts` (서버 `/me`가 성별을 돌려주지 않아 기기에 둠. `PATCH /api/auth/me`에 보낼 `sex`도 이 값) | 남김 (`clearMe`가 지우지 않음. 한 기기에서 다른 계정으로 들어가는 경우는 없다고 보고 그대로 둠, 2026-12-04) |
 | `clueless.grid`, `clueless.lastRegion`, `clueless.locAllowed`, `clueless.locAnswered` | `locate.tsx` (위치 창에 답했는지, 허용했는지, 마지막 지역·날씨와 시각, 격자) | `resetLocate`가 모두 지움 |
 | `clueless.avatarGender`, `clueless.place`, `clueless.locAsked` | 옛 이름. 앱이 켜질 때 옮기거나 지움 (`gender.ts`, `locate.tsx`) | - |
-| `clueless.todayRecs`, `clueless.recOwner` | `todayRecs.ts` | 다른 계정이 오면 지움 |
+| `clueless.todayRecs`, `clueless.recOwner` | `todayRecs.ts` | 다른 계정이 오면 지움. 서버 오늘 목록으로 덮어 맞춤 |
 | `clueless.mockRecs` | 가짜 추천 (`VITE_MOCK_RECOMMENDATION`) | - |
 | `clueless.fitting` | `stores/fitting.ts` (맡긴 피팅 작업, 완성 사진 주소 최근 10개, 오늘 5장 다 쓴 날) | `clearMe`가 `reset`으로 비움 |
 

@@ -1,12 +1,14 @@
 // 오늘 받은 서버 추천 코디를 이 기기(localStorage)에 남겨 두는 모듈 (12/2 홈 개편).
-// - 서버는 지난 추천을 다시 주지 않아서(GET 없음) 새로고침하면 받은 추천이 사라진다. 그래서 오늘 받은 추천(최대 5개)을
-//   이 기기에 두고, 홈의 코디 카드 줄(옆으로 넘겨 보기)과 새로고침 뒤 다시 보여 줄 때 쓴다
+// - 홈의 코디 카드 줄(옆으로 넘겨 보기)은 이 묶음을 읽어 그린다. 추천을 받으면 바로 여기에 붙여(addTodayRec) 서버 조회를 기다리지 않고 보여 준다
+// - 서버 목록이 기준이다 (12/4): 홈에 들어오면 GET /api/outfits/today로 오늘 받은 추천을 읽어 이 묶음을 맞춘다(syncTodayRecs).
+//   12/2에는 서버에 조회 API가 없어 이 기기에만 남겼는데, 그래서 다른 기기에서 받은 추천이 새 기기 홈에 안 보였다
+//   (다른 기기에서 4개, 새 기기에서 1개 받으면 새 기기에는 1개만). 조회가 실패하면 이 기기에 남은 묶음을 그대로 쓴다
 // - 계정·날짜별로 나눈다: 저장할 때 계정 id(owner)와 날짜(day, 한국 시간 YYYY-MM-DD)를 같이 적고,
 //   읽을 때 지금 계정·오늘 날짜와 다르면 없는 것으로 본다(다음 날이면 저절로 처음 안내로 돌아감)
 // - 계정 id는 앱을 켤 때 Layout.tsx가 /api/auth/me를 받은 뒤 setTodayRecsOwner로 알려 준다.
 //   다른 계정으로 로그인하면 앞 계정의 추천을 지운다
 // - 사생활 보호 모드·저장 막힘 등으로 localStorage가 안 되면 저장 없이 동작한다(모든 접근을 try/catch로 감쌈)
-import type { Recommendation } from './api/outfits'
+import type { Recommendation, TodayOutfits } from './api/outfits'
 import { todayDateKey } from './data/dates'
 
 /** 오늘 받은 추천 묶음 */
@@ -60,6 +62,33 @@ export function addTodayRec(rec: Recommendation, style: string | null = null) {
   const day = todayDateKey(), cur = loadTodayRecs(day)
   const recs = [...cur.recs.filter((r) => r.requestId !== rec.requestId), rec]
   writeStored({ recs, idx: recs.length - 1, picked: cur.picked, styles: { ...cur.styles, [rec.requestId]: style }, owner: owner(), day })
+}
+
+/**
+ * 서버의 오늘 추천 목록(GET /api/outfits/today)에 이 기기의 묶음을 맞춘다 (queries/outfits.ts의 useTodayOutfits가 받을 때마다 부름).
+ * - 목록과 순서는 서버를 따른다. 다른 기기에서 받은 추천도 여기서 들어온다
+ * - 서버 목록에 없는 이 기기의 추천은 뒤에 남긴다: 조회를 보낸 뒤 추천을 받으면 조회 응답에 그 추천이 아직 없을 수 있어서
+ *   (지우면 방금 받은 카드가 사라진다). 받은 뒤 조회를 다시 하므로(useRecommend) 곧 서버 목록에 들어온다
+ * - 조회 응답에 없는 값(roles: 겹쳐 입기 안·밖)은 이 기기에 같은 추천이 있으면 그 값을 쓴다. 가상 피팅이 roles를 쓴다(api/fitting.ts)
+ * - 고른 추천(picked)은 서버 값이 있으면 그것, 없으면 이 기기 값 (고르기 직후 조회가 먼저 끝난 경우)
+ * - 보던 추천은 이 기기 값을 쓴다 (다른 기기와 맞출 필요 없음). 앞에 다른 기기 추천이 끼어 순서가 밀리므로 번호가 아니라
+ *   같은 추천(requestId)을 찾아 번호를 다시 잡는다
+ */
+export function syncTodayRecs(server: TodayOutfits, day: string = todayDateKey()) {
+  const cur = loadTodayRecs(day)
+  const mine = new Map(cur.recs.map((r) => [r.requestId, r]))
+  const fromServer = server.recs.map((r) => {
+    const local = mine.get(r.requestId)
+    return local ? { ...r, roles: local.roles, template: local.template, modelVersion: local.modelVersion } : r
+  })
+  const onServer = new Set(server.recs.map((r) => r.requestId))
+  const recs = [...fromServer, ...cur.recs.filter((r) => !onServer.has(r.requestId))]
+  if (!recs.length) return
+  const ids = new Set(recs.map((r) => r.requestId))
+  const picked = server.picked ?? (cur.picked && ids.has(cur.picked) ? cur.picked : null)
+  const seen = cur.recs[cur.idx]?.requestId
+  const idx = seen ? Math.max(0, recs.findIndex((r) => r.requestId === seen)) : 0
+  writeStored({ recs, idx, picked, styles: { ...cur.styles, ...server.styles }, owner: owner(), day })
 }
 
 /** 마지막으로 본 추천 번호를 적어 둔다 (홈에서 카드를 옆으로 넘길 때) */
