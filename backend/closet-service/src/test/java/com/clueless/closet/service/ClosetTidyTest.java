@@ -159,13 +159,41 @@ class ClosetTidyTest {
 
     @Test
     void busyMlPausesTheWorkerBeforeClaimingAgain() {
-        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB));
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB), Optional.empty());
         when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
         when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false));
         worker.tick(); // 429 → 30초 쉼
         worker.tick(); // 쉬는 중: 새로 가져가지 않음
-        verify(items, times(1)).claimTidy(anyInt(), anyInt());
+        verify(items, times(2)).claimTidy(anyInt(), anyInt()); // 첫 주기: 한 벌 + 더 없음
         verify(items).retryTidy(ITEM, TOKEN, true);
+    }
+
+    @Test
+    void oneTickTidiesUpToTheGenerationLimitAtTheSameTimeAndSurvivesOneFailure() throws Exception {
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB)); // 대기가 한도보다 많음
+        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+        var together = new java.util.concurrent.CyclicBarrier(ClosetTidyWorker.CONCURRENCY);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(ml.tidy(any(), any(), any())).thenAnswer(call -> {
+            together.await(5, java.util.concurrent.TimeUnit.SECONDS); // 한도만큼이 동시에 와야 지나간다
+            if (calls.incrementAndGet() == 1) {
+                throw new IllegalStateException("one broken item");
+            }
+            return new GarmentTidyClient.Result(HttpStatus.OK, WEBP, false);
+        });
+
+        worker.tick();
+
+        verify(items, times(ClosetTidyWorker.CONCURRENCY)).claimTidy(anyInt(), anyInt());
+        verify(items, times(ClosetTidyWorker.CONCURRENCY - 1)).finishTidy(ITEM, TOKEN, false, null);
+    }
+
+    @Test
+    void draftSweepDeletesOnlyOldDraftsAndSurvivesDatabaseErrors() {
+        worker.sweepDrafts();
+        verify(items).deleteStaleDrafts(ClosetTidyWorker.DRAFT_KEEP_DAYS);
+        when(items.deleteStaleDrafts(anyInt())).thenThrow(new org.springframework.dao.QueryTimeoutException("down"));
+        worker.sweepDrafts(); // 예외가 스케줄러로 새지 않음
     }
 
     @Test
