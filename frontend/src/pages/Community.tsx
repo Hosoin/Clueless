@@ -73,7 +73,7 @@ export default function Community() {
   const needLogin = () => { if (loggedIn) return false; toLogin('/community'); return true }
   return (
     <section className="screen on" id="s-com">
-      {/* 당겨서 새로고침: 친구 목록·받은 친구 요청(친구 버튼의 점)을 다시 받는다 (queries/community.ts). 글·부탁은 아직 가짜 데이터라 그대로 */}
+      {/* 당겨서 새로고침: 친구 목록·받은 친구 요청(친구 버튼의 점), 받은·보낸 코디 부탁, OOTD 피드를 다시 받는다 (queries/community.ts) */}
       <PullRefresh onRefresh={refreshCommunity} />
       <div className="head cm-head">
         <h1>Commu<i>nity</i></h1>

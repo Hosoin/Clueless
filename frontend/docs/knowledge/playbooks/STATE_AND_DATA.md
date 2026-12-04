@@ -38,7 +38,7 @@
 
 ### 다른 사람이 바꾸는 데이터 다시 받기 (2026-12-04)
 
-- 커뮤니티 데이터(친구 목록·받은/보낸 요청, 앞으로 글·댓글·코디 부탁)는 다른 사람이 바꿔서, 내가 바꿀 때 무효화하는 규칙만으로는 새것이 안 보인다.
+- 커뮤니티 데이터(친구 목록·받은/보낸 요청, OOTD 글·댓글, 코디 부탁·조합 댓글. `COMMUNITY_KEYS` = 친구 키 + `ootdKeys.all` + `requestKeys.all`)는 다른 사람이 바꿔서, 내가 바꿀 때 무효화하는 규칙만으로는 새것이 안 보인다.
 - 그래서 `queries/community.ts`의 `COMMUNITY_KEYS`에 커뮤니티 쿼리 키를 모으고, `refreshCommunity()`로 한꺼번에 다시 받는다. **새 커뮤니티 API를 붙이면 그 키를 `COMMUNITY_KEYS`에 더한다.**
 - 앱으로 돌아오면 다시 받기 (`queries/refetchOnReturn.ts`, `Layout`에서 한 번 켬): 문서가 다시 보이면(`visibilitychange`) 커뮤니티는 받은 지 `STALE_MS`(30초)가 지난 것만 `refreshStaleCommunity()`, 나머지는 **5분 넘게** 떠나 있었을 때만 `invalidateQueries()`. 지금 보이는 쿼리만 바로 받고 나머지는 열 때 받는다.
 - 30초가 지났는지는 `query.isStaleByTime(STALE_MS)`로 시계로 잽니다. `refetchQueries({ stale: true })`는 화면이 저장해 둔 값(타이머가 돌아야 바뀜)을 읽어서, 폰이 잠겼다 돌아오면 다시 받지 않을 수 있습니다 (#224 재리뷰).
