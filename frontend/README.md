@@ -59,6 +59,8 @@ frontend/
 │  │  ├─ items.ts         옷장 목록·상세(useItems), 수정·추천 제외·삭제(useUpdateItem 등)
 │  │  ├─ calendar.ts      달·하루·저장한 코디, 캘린더 쓰기 요청
 │  │  ├─ friends.ts       친구 목록·받은/보낸 요청·내 친구 코드, 찾기·신청·수락/거절·취소·끊기
+│  │  ├─ community.ts     커뮤니티 데이터 키 모음(COMMUNITY_KEYS)과 한꺼번에 다시 받기(당겨서 refreshCommunity, 앱 복귀 refreshStaleCommunity)
+│  │  ├─ refetchOnReturn.ts 앱으로 돌아오면 다시 받기 (커뮤니티는 받은 지 30초 지났으면, 나머지는 5분 넘게 떠났을 때)
 │  │  ├─ outfits.ts       코디 추천 받기·고르기 (useRecommend, useSelectOutfit)
 │  │  └─ weather.ts       내 지역 날씨 (useWeather)
 │  ├─ stores/             화면 상태 (Zustand 저장소)
@@ -111,6 +113,7 @@ frontend/
 │  │  ├─ Face.tsx         프로필 동그라미
 │  │  ├─ PostCard.tsx     커뮤니티 글 카드 (커뮤니티 격자, 친구 프로필이 같이 씀)
 │  │  ├─ StyleGrid.tsx    좋아하는 스타일 고르기 격자 (첫 설정·설정에서 같이 씀)
+│  │  ├─ PullRefresh.tsx  당겨서 새로고침 (커뮤니티 첫 화면·친구 화면)
 │  │  ├─ Icons.tsx        선 아이콘
 │  │  └─ WriteSheet.tsx   내 글 수정 창의 내용(`Write`). 여는 함수는 sheets.tsx의 `writeSheet`
 │  ├─ styles/             proto.css(기본) 위에 luxe.css(확정 디자인)를 덮어씀. dark.css는 다크 모드일 때만 색 변수를 바꿈
