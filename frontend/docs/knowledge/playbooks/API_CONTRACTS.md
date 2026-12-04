@@ -71,7 +71,10 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 - 친구 코드는 영문·숫자 8자리 (`/api/auth/me`의 `friendTag`). 형식이 틀리면 프론트가 보내기 전에 막습니다.
 - 친구가 볼 수 있는 옷은 서버 `share_yn`. 친구의 공개 옷 목록과 친구별 OOTD 목록(작성자로 거르기)은 아직 없습니다. OOTD 글 목록(`GET /api/community/posts`)은 `cursor`만 받습니다.
 
-## OOTD 글·좋아요·댓글 (`api/ootd.ts`, BE #201, 명세 'OOTD API 명세' 12/3)
+## OOTD 글·좋아요·댓글 (`api/ootd.ts`, BE #201)
+
+출처: BE가 따로 전달한 'OOTD API 명세'(12/3, 저장소에 없음)와 `main`의 `OotdPostController`·`OotdCommentController`. 응답 `imageUrl`은 글마다 늘 같아서 프론트가 `?v=updatedAt`을 붙여 사진을 바꾸면 새로 받게 한다(서버는 쿼리를 보지 않음, #227).
+
 
 | 요청 | 프론트가 알아야 할 것 |
 | --- | --- |
@@ -84,13 +87,16 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | `PUT`·`DELETE /api/community/posts/{id}/like` | 여러 번 보내도 204. 바뀐 수를 주지 않아 상세를 다시 받음. 친구를 끊으면 404 |
 | `GET /api/community/posts/{id}/comments?cursor=` | **오래된 순** 20개. 댓글마다 `canEdit`·`canDelete`(지금 보는 사람 기준) |
 | `POST /api/community/posts/{id}/comments` | `{ body }` 한 칸만 (다른 칸 400) → 201 `{ commentId }`. 100자, 공백만 400. **자동 재시도 금지** |
-| `PATCH`·`DELETE /api/community/comments/{id}` | 고치기는 댓글 쓴 사람만, 지우기는 댓글 쓴 사람 **또는 글쓴이**. 코디 부탁 제안 댓글도 같은 주소(다음 PR) |
+| `PATCH`·`DELETE /api/community/comments/{id}` | 고치기는 댓글 쓴 사람만, 지우기는 댓글 쓴 사람 **또는 글쓴이**. 코디 부탁 조합 댓글도 같은 주소(마감 뒤 409는 코디 부탁에만) |
 
 - 글자 수는 **코드 포인트** 기준(본문 500, 댓글 100). 서버는 앞뒤 공백을 지우지 않는다. 프론트는 `charCount`로 세고 공백만이면 보내기 전에 막는다.
 - 응답 시각은 UTC(소수 초 가능), `authorNickName`은 null일 수 있다. 실패는 본문 없이 상태 코드만(400·401·403·404·413·415·502·503).
 - 내 글인지 판단: 응답에 표시가 없어 `/api/auth/me`의 `id`와 `authorId`를 비교한다(`useMyId`).
 
-## 코디 부탁 (`api/outfitRequests.ts`, BE #219, 명세 'OUTFIT_REQUEST_API_FE.md' 12/4)
+## 코디 부탁 (`api/outfitRequests.ts`, BE #219)
+
+출처: BE가 따로 전달한 '코디 부탁 API 명세서 — 프론트 연동'(12/4, 저장소에 없음)과 `main`의 `OutfitRequestController`, BE #219 본문, 정책 이슈 #181.
+
 
 | 요청 | 프론트가 알아야 할 것 |
 | --- | --- |
