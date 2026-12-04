@@ -62,8 +62,15 @@ export default function Post() {
   useEffect(() => { if (focusIn) { showIn(input.current); input.current?.focus({ preventScroll: true }) } }, [focusIn])
   // 댓글을 쓴 뒤 받을 페이지가 더 있으면 끝까지 이어 받는다. 댓글은 오래된 순이라, 20개가 넘으면 방금 쓴 댓글이
   // [댓글 더 보기] 뒤에 숨었다 (#227 리뷰 10번). 다시 받는 중에는 기다린다(다음 페이지 받기가 다시 받기를 끊지 않게)
-  const [followNew, setFollowNew] = useState(false)
-  useEffect(() => { if (followNew && cm.hasMore && !cm.fetching) cm.loadMore() }, [followNew, cm])
+  // 이어 받는 중인지는 ref에 둔다: 그리기마다 도는 effect가 끝나거나 실패하면 끄는데, effect 안에서 state를 바꾸면 다시 그려지기 때문.
+  // 다시 받는 중이면 기다리고, 끝까지 받았거나(더 없음) 실패하면 끈다. 실패해도 '더 있음'이 그대로라
+  // 예전에는 실패 → 다시 그림 → 다시 요청이 끝없이 이어졌다 (#227 재리뷰 1번)
+  const followNew = useRef(false)
+  useEffect(() => {
+    if (!followNew.current || cm.fetching) return
+    if (cm.isError || !cm.hasMore) { followNew.current = false; return }
+    cm.loadMore()
+  })
   const back = () => nav(postFrom)
   const bar = (title: string, right: ReactNode = <span className="rt" />) => (
     <div className="pc-bar-top">
@@ -102,7 +109,7 @@ export default function Post() {
   const send = () => {
     const t = text
     if (!t.trim()) return toast('댓글 내용을 적어 주세요')
-    add.mutate({ postId: p.postId, body: t }, { onSuccess: () => { setText(''); setFollowNew(true); toast('댓글을 달았어요') } })
+    add.mutate({ postId: p.postId, body: t }, { onSuccess: () => { setText(''); followNew.current = true; toast('댓글을 달았어요') } })
   }
   /** 댓글 한 줄 (목업 모양, 12/2): 왼쪽 프로필 동그라미, 이름과 내용, 아래 줄에 시간과 [수정]·[삭제] */
   const row = (c: OotdComment) => {

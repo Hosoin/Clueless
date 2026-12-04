@@ -15,7 +15,7 @@
 //   화면에서는 열려 있어도 서버가 409를 줄 수 있어, 그때는 상세를 다시 받아 읽기 전용으로 바뀐다 (queries/outfitRequests.ts)
 // - 조합 댓글(PropThread): GET/POST /proposals/{id}/comments, PATCH/DELETE /comments/{id}. 버튼은 서버의 canEdit·canDelete대로
 //   (정책: 내 댓글만 수정·삭제. 부탁한 사람도 남의 댓글은 지우지 못한다. 마감 뒤에는 서버가 둘 다 false)
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Back, CheckIc } from '../components/Icons'
@@ -308,8 +308,15 @@ function PropThread({ requestId, proposalId, closed, now, compact = false }: { r
   const [writing, setWriting] = useState(false), [text, setText] = useState('')
   const [editing, setEditing] = useState<string | null>(null), [editText, setEditText] = useState('')
   // 댓글을 쓴 뒤 받을 페이지가 더 있으면 끝까지 이어 받아 방금 쓴 댓글이 보이게 한다 (글 보기와 같은 이유, #227 리뷰 10번)
-  const [followNew, setFollowNew] = useState(false)
-  useEffect(() => { if (followNew && cm.hasMore && !cm.fetching) cm.loadMore() }, [followNew, cm])
+  // 이어 받는 중인지는 ref에 둔다: 그리기마다 도는 effect가 끝나거나 실패하면 끄는데, effect 안에서 state를 바꾸면 다시 그려지기 때문.
+  // 다시 받는 중이면 기다리고, 끝까지 받았거나(더 없음) 실패하면 끈다. 실패해도 '더 있음'이 그대로라
+  // 예전에는 실패 → 다시 그림 → 다시 요청이 끝없이 이어졌다 (#227 재리뷰 1번, 글 보기와 같음)
+  const followNew = useRef(false)
+  useEffect(() => {
+    if (!followNew.current || cm.fetching) return
+    if (cm.isError || !cm.hasMore) { followNew.current = false; return }
+    cm.loadMore()
+  })
   const list = cm.comments ?? []
   return (
     <div className={`cm-thread ${compact ? 'sm' : ''}`}>
@@ -338,7 +345,7 @@ function PropThread({ requestId, proposalId, closed, now, compact = false }: { r
         <div className="th-edit">
           <input autoFocus maxLength={REQUEST_COMMENT_MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="이 조합에 댓글 달기" aria-label="이 조합에 댓글 달기" />
           <button className="link xs ink" disabled={!text.trim() || add.isPending} onClick={() => add.mutate(
-            { proposalId, body: text, requestId }, { onSuccess: () => { setText(''); setWriting(false); setFollowNew(true); toast('댓글을 달았어요') } },
+            { proposalId, body: text, requestId }, { onSuccess: () => { followNew.current = true; setText(''); setWriting(false); toast('댓글을 달았어요') } },
           )}>등록</button>
           <button className="link xs" onClick={() => { setWriting(false); setText('') }}>취소</button>
         </div>

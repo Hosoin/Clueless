@@ -86,8 +86,13 @@ export async function resizeImage(file: Blob, maxSide = MAX_SIDE, quality = JPEG
 }
 
 /** OOTD 사진을 올리기 전에 줄인다: 비율 그대로 긴 변 POST_SIDE의 JPEG 파일로 (오늘 코디 올리기·글 수정이 같이 쓴다, 12/4).
- *  줄이지 못하면(디코딩 실패 등) 원본 파일을 그대로 돌려준다. 그때 5MB가 넘으면 api/ootd.ts가 보내기 전에 막는다 */
+ *  줄이지 못하면(디코딩 실패, 그리는 중 예외 등) 원본 파일을 그대로 돌려준다. 그때 5MB가 넘으면 api/ootd.ts가 보내기 전에 막는다 */
 export async function shrinkPostPhoto(file: File): Promise<File> {
-  const small = await resizeImage(file, POST_SIDE, JPEG_QUALITY, 'keep')
-  return small === file ? file : new File([small], 'ootd.jpg', { type: 'image/jpeg' })
+  // 그리는 중 예외(drawImage 등)가 나도 올리기가 조용히 멈추지 않게 원본으로 보낸다 (#227 재리뷰 5번)
+  try {
+    const small = await resizeImage(file, POST_SIDE, JPEG_QUALITY, 'keep')
+    return small === file ? file : new File([small], 'ootd.jpg', { type: 'image/jpeg' })
+  } catch {
+    return file
+  }
 }
