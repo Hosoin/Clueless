@@ -205,6 +205,12 @@ Content-Type: application/json
 
 **PATCH 전용 추가 필드(미배포 로컬 변경):** `recommend_yn`은 정확한 문자열 `"Y"` 또는 `"N"`만 허용한다. 예: `{"recommend_yn":"N"}`. 생략하면 기존 값을 유지하며, DB 기본값은 `"Y"`다. `null`, 소문자(`"y"`/`"n"`), 공백이 포함된 값(예: `" Y"`, `"N "`)은 `400`이다. 위 공통 필드 목록은 기존 계약이며 이 추가 필드는 PATCH에만 적용한다. confirm에는 전송하지 않는다.
 
+**`shareYn` 확장(로컬 구현·미배포):** PATCH에서만 정확한 문자열 `"Y"` 또는 `"N"`을 허용한다(예: `{"shareYn":"N"}`). 생략하면 기존 값을 유지한다. `null`, 소문자, 빈 문자열, 공백이 포함된 문자열, 숫자는 `400`이며 confirm에는 허용하지 않는다. 대상은 로그인한 소유자의 `CONFIRMED`, `disp_yn = 'Y'` 의류만이며, 없는 대상·타인 소유·미확정·숨김은 `404`다.
+
+취소되지 않은 `active` 부탁 중 `targetDate`가 **KST 오늘 이상**이고 해당 의류가 후보로 포함된 부탁이 있으면, 실제 `Y`↔`N` 변경은 `409`다. 다른 편집 필드를 함께 보내도 전체 변경을 원자적으로 롤백한다. 동일값 재전송은 허용하며, `expired`/`cancelled` 부탁은 이 변경을 막지 않는다.
+
+PATCH는 기존 로그인 세션 및 같은 세션의 `/api/auth/me`에서 받은 `X-CSRF-TOKEN` 보호를 유지하고 인증 처리를 다른 보호 API와 일관되게 적용한다. 유효한 로그인 세션이 없으면 `401`, CSRF 누락·불일치는 `403`이다. GET 목록·상세에는 CSRF 토큰이 필요하지 않다. 이 확장은 아직 운영 서버에 배포하지 않았다. 캘린더·저장 코디의 사용처 안내와 숨김 동작 확장은 후속 범위다.
+
 ### 응답 전문
 ```http
 HTTP/1.1 204 No Content
@@ -255,7 +261,7 @@ Cookie: JSESSIONID=<session>
 ```
 
 ### 응답
-`200` JSON. 반환 필드는 아래와 같고 `id`는 반드시 문자열이다. 색상 코드 키는 `color_hex`이며 분석 응답·편집 요청의 `hex`와 다르다.
+`200` JSON. **로컬 구현·미배포:** 목록과 상세 응답에 `shareYn`을 문자열 `"Y"` 또는 `"N"`으로 추가한다(키는 camelCase). 아래 상세 예시에 이 확장을 포함했다. 반환 필드는 아래와 같고 `id`는 반드시 문자열이다. 색상 코드 키는 `color_hex`이며 분석 응답·편집 요청의 `hex`와 다르다.
 
 ```json
 {
@@ -269,6 +275,7 @@ Cookie: JSESSIONID=<session>
   "tags": ["데일리"],
   "memo": "",
   "recommend_yn": "Y",
+  "shareYn": "Y",
   "preview_url": "/api/closet/preview?id=5000000001",
   "wearCount": 2
 }
@@ -321,7 +328,7 @@ X-CSRF-TOKEN: <csrf-token>
 | `most_worn` | 자주 입은 순 | 상세 `wearCount`와 같은 본인의 활성 캘린더 최종 구성에서 KST 오늘까지의 서로 다른 착용일 수 내림차순, 미착용(0일)이 마지막 |
 | `most_recommended` | AI 추천 많은 순 | 본인의 서로 다른 추천 요청에 포함된 횟수 내림차순, 0회가 마지막 |
 
-마지막 착용일은 상세 `wearCount`와 같은 캘린더 조건으로 계산한다. 추천 선택 여부는 포함 횟수에 영향을 주지 않으며 같은 추천 재선택도 횟수를 늘리지 않는다. 모든 동률은 최근 넣은 순으로 처리한다. 정렬은 항목을 제외하지 않으며 30일 제한은 없다. FE의 메뉴 인덱스(`S.cSort`) 대신 위 문자열을 보내며, 자주 입은 순은 `GET /api/closet/items?sort=most_worn`으로 요청한다. 목록 응답 필드와 형식은 변경되지 않으며 `wearCount`를 목록에 추가하지 않는다.
+마지막 착용일은 상세 `wearCount`와 같은 캘린더 조건으로 계산한다. 추천 선택 여부는 포함 횟수에 영향을 주지 않으며 같은 추천 재선택도 횟수를 늘리지 않는다. 모든 동률은 최근 넣은 순으로 처리한다. 정렬은 항목을 제외하지 않으며 30일 제한은 없다. FE의 메뉴 인덱스(`S.cSort`) 대신 위 문자열을 보내며, 자주 입은 순은 `GET /api/closet/items?sort=most_worn`으로 요청한다. 정렬 자체로 인한 목록 응답 형식 변경은 없으며 `wearCount`를 목록에 추가하지 않는다. 별도의 공개 설정 확장(미배포)으로 각 목록 항목에 문자열 `shareYn`(`"Y"`/`"N"`)을 추가한다.
 
 ### 요청 전문
 
@@ -342,7 +349,7 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 Cache-Control: no-store
 
-{"total_count":1,"items":[{"id":"42","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=42"}]}
+{"total_count":1,"items":[{"id":"42","name":"블랙 티셔츠","preview_url":"/api/closet/preview?id=42","shareYn":"Y"}]}
 ```
 
 - 일치하는 옷이 없으면 `200`과 `{"total_count":0,"items":[]}`. 위 응답은 형식 예시다.
