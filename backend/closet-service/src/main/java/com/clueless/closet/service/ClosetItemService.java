@@ -24,11 +24,11 @@ public interface ClosetItemService {
     record ItemList(@JsonProperty("total_count") int totalCount, List<ItemSummary> items) { }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    record ItemSummary(String id, String name, @JsonProperty("preview_url") String previewUrl) { }
+    record ItemSummary(String id, String name, @JsonProperty("preview_url") String previewUrl, String shareYn) { }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record ItemDetail(String id, String name, String category, @JsonProperty("sub_category") String subcategory,
             String color, @JsonProperty("color_hex") String colorHex, String[] styles, String[] tags, String memo,
-            @JsonProperty("recommend_yn") String recommendYn, @JsonProperty("preview_url") String previewUrl,
+            @JsonProperty("recommend_yn") String recommendYn, String shareYn, @JsonProperty("preview_url") String previewUrl,
             long wearCount) { }
 }

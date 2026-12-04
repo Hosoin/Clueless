@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
@@ -16,6 +17,8 @@ import com.clueless.closet.repository.OutfitRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -98,6 +101,172 @@ class OutfitRequestPostgresIntegrationTest {
         member = memberSession(owner);
         csrf = mvc.perform(get("/api/auth/me").session(member)).andExpect(status().isOk())
                 .andExpect(header().exists(CSRF)).andReturn().getResponse().getHeader(CSRF);
+    }
+
+    @Test
+    void shareFlagCanBeUpdatedAndReadSeparatelyFromRecommendationFlag() throws Exception {
+        long item = item(owner, "CONFIRMED", "Y", "N", null);
+        mvc.perform(asOwner(sharePatch(item, """
+                {"shareYn":"Y"}
+                """))).andExpect(status().isNoContent());
+        mvc.perform(get(closetItem(item)).session(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.shareYn").value("Y")).andExpect(jsonPath("$.recommend_yn").value("Y"));
+        mvc.perform(asOwner(sharePatch(item, """
+                {"recommend_yn":"N","name":"renamed"}
+                """))).andExpect(status().isNoContent());
+        mvc.perform(get("/api/closet/items").param("recommend_yn", "N").session(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].shareYn").value("Y")).andExpect(jsonPath("$.items[0].name").value("renamed"));
+        mvc.perform(asOwner(sharePatch(item, """
+                {"shareYn":"N","memo":"private"}
+                """))).andExpect(status().isNoContent());
+        mvc.perform(get(closetItem(item)).session(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.shareYn").value("N")).andExpect(jsonPath("$.recommend_yn").value("N"))
+                .andExpect(jsonPath("$.memo").value("private"));
+    }
+
+    @Test
+    void rejectsInvalidShareValuesAndOnlyEditsOwnedVisibleConfirmedItems() throws Exception {
+        long item = item(owner, "CONFIRMED", "Y", "Y", null);
+        var initial = closetFields(item);
+        for (String value : List.of("null", "1", "\"y\"", "\"n\"")) {
+            mvc.perform(asOwner(sharePatch(item, """
+                    {"shareYn":%s,"name":"not saved"}
+                    """.formatted(value)))).andExpect(status().isBadRequest());
+        }
+        assertThat(closetFields(item)).isEqualTo(initial);
+
+        for (long inaccessible : List.of(item(user(), "CONFIRMED", "Y", "Y", null),
+                item(owner, "DRAFT", "Y", "Y", null), item(owner, "CONFIRMED", "N", "Y", null))) {
+            var before = closetFields(inaccessible);
+            mvc.perform(asOwner(sharePatch(inaccessible, """
+                    {"shareYn":"N"}
+                    """))).andExpect(status().isNotFound());
+            assertThat(closetFields(inaccessible)).isEqualTo(before);
+        }
+        mvc.perform(asOwner(sharePatch(Long.MAX_VALUE, """
+                {"shareYn":"Y"}
+                """))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void activeCandidateBlocksBothDirectionsAndMixedWritesUntilAllLinksExpireOrCancel() throws Exception {
+        long item = item(owner, "CONFIRMED", "Y", "Y", null);
+        long expiring = seedRequest(user(), item);
+        long cancelled = seedRequest(user(), item);
+        db.update("""
+                UPDATE public.outfit_requests SET target_date = (clock_timestamp() AT TIME ZONE 'Asia/Seoul')::date
+                WHERE request_id = ?
+                """, expiring);
+        mvc.perform(asOwner(delete(detail(cancelled)))).andExpect(status().isNoContent());
+        var initial = closetFields(item);
+        mvc.perform(asOwner(sharePatch(item, """
+                {"shareYn":"N","name":"not saved","recommend_yn":"N"}
+                """))).andExpect(status().isConflict());
+        mvc.perform(asOwner(sharePatch(item, """
+                {"shareYn":"Y"}
+                """))).andExpect(status().isNoContent());
+        assertThat(closetFields(item)).isEqualTo(initial);
+        mvc.perform(asOwner(sharePatch(item, """
+                {"shareYn":"Y","name":"same-value allowed"}
+                """))).andExpect(status().isNoContent());
+        assertThat(closetFields(item)).containsEntry("share_yn", "Y").containsEntry("name", "same-value allowed");
+
+        // A legacy link can still exist for an N item; it must prevent the reverse change too.
+        db.update("UPDATE public.closet_items SET share_yn = 'N' WHERE id = ?", item);
+        mvc.perform(asOwner(sharePatch(item, """
+                {"shareYn":"Y"}
+                """))).andExpect(status().isConflict());
+        assertThat(closetFields(item)).containsEntry("share_yn", "N");
+        closeStoredDate(expiring);
+        mvc.perform(asOwner(sharePatch(item, """
+                {"shareYn":"Y"}
+                """))).andExpect(status().isNoContent());
+        mvc.perform(asOwner(sharePatch(item, """
+                {"shareYn":"N"}
+                """))).andExpect(status().isNoContent());
+        assertThat(closetFields(item)).containsEntry("share_yn", "N");
+        assertThat(candidateIds(expiring)).containsExactly(item);
+        assertThat(candidateIds(cancelled)).containsExactly(item);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void serializesShareChangeWithRequestCreateOrCandidatePatch(boolean replace, boolean shareFirst,
+            @Autowired PlatformTransactionManager manager) throws Exception {
+        long friend = user();
+        long item = item(owner, "CONFIRMED", "Y", "Y", null);
+        long existing = item(owner, "CONFIRMED", "Y", "Y", null);
+        long id = replace ? seedRequest(friend, existing) : 0;
+        if (!replace) {
+            relate(owner, friend, "MADE");
+        }
+        var requestWrite = replace ? asOwner(patchRequest(id, patchCandidates(item)))
+                : write(body(LocalDate.now(KST).plusDays(10), List.of(friend), List.of(item)));
+        var makePrivate = asOwner(sharePatch(item, """
+                {"shareYn":"N"}
+                """));
+
+        if (shareFirst) {
+            assertThat(afterFirstCommit(manager, makePrivate, 204, requestWrite)).isEqualTo(404);
+            assertThat(closetFields(item)).containsEntry("share_yn", "N");
+            if (replace) {
+                assertThat(candidateIds(id)).containsExactly(existing);
+            } else {
+                assertThat(listIds(member, "sent")).isEmpty();
+            }
+        } else {
+            assertThat(afterFirstCommit(manager, requestWrite, replace ? 204 : 201, makePrivate)).isEqualTo(409);
+            assertThat(closetFields(item)).containsEntry("share_yn", "Y");
+        }
+    }
+
+    @Test
+    void dateOnlyExtensionAlsoHoldsCandidateLockThroughCommit(@Autowired PlatformTransactionManager manager) throws Exception {
+        long item = item(owner, "CONFIRMED", "Y", "Y", null);
+        long id = seedRequest(user(), item);
+        var extend = asOwner(patchRequest(id, json.createObjectNode().put("targetDate", LocalDate.now(KST).plusDays(11).toString())));
+        var makePrivate = asOwner(sharePatch(item, """
+                {"shareYn":"N"}
+                """));
+        assertThat(afterFirstCommit(manager, extend, 204, makePrivate)).isEqualTo(409);
+        assertThat(closetFields(item)).containsEntry("share_yn", "Y");
+    }
+
+    private int afterFirstCommit(PlatformTransactionManager manager, MockHttpServletRequestBuilder first, int firstStatus,
+            MockHttpServletRequestBuilder second) throws Exception {
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var result = new TransactionTemplate(manager).execute(tx -> {
+                int blocker = db.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                assertThat(httpStatus(() -> mvc.perform(first))).isEqualTo(firstStatus);
+                var waiting = worker.submit(() -> httpStatus(() -> mvc.perform(second)));
+                await().atMost(Duration.ofSeconds(5)).until(() -> db.queryForObject("""
+                        SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+                            AND ? = ANY (pg_blocking_pids(pid)))
+                        """, Boolean.class, blocker));
+                return waiting;
+            });
+            return result.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private static int httpStatus(Callable<ResultActions> request) {
+        try {
+            return request.call().andReturn().getResponse().getStatus();
+        } catch (Exception ex) {
+            throw new AssertionError(ex);
+        }
+    }
+
+    private Map<String, Object> closetFields(long id) {
+        return db.queryForMap("SELECT name, recommend_yn, share_yn, updated_at FROM public.closet_items WHERE id = ?", id);
+    }
+
+    private static String closetItem(long item) {
+        return "/api/closet/items/" + item;
+    }
+
+    private static MockHttpServletRequestBuilder sharePatch(long item, String body) {
+        return patch(closetItem(item)).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     @Test
