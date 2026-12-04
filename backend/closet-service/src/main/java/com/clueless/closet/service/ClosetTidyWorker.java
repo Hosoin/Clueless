@@ -1,6 +1,7 @@
 package com.clueless.closet.service;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.concurrent.Executors;
 
 import com.clueless.closet.repository.ClosetItemRepository;
@@ -54,9 +55,15 @@ public class ClosetTidyWorker {
             // 닫을 때 모두 끝나길 기다린다 → 다음 주기는 이 묶음이 끝난 뒤 (동시에 CONCURRENCY벌을 넘지 않음).
             // 가져온 옷은 바로 시작한다: 다음 옷을 가져오다 DB 오류가 나도 이미 RUNNING이 된 옷은 끝까지 처리된다
             try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-                for (int i = 0; i < CONCURRENCY; i++) {
+                var claimed = new HashSet<Long>();
+                for (int i = 0; i < CONCURRENCY && System.nanoTime() - busyUntil >= 0; i++) { // 이 주기에 429를 받았으면 더 가져가지 않음
                     var job = items.claimTidy(MAX_ATTEMPTS, STALE_SECONDS);
                     if (job.isEmpty()) {
+                        break;
+                    }
+                    if (!claimed.add(job.get().id())) {
+                        // 방금 429로 대기열에 돌아간 옷을 같은 주기에 다시 가져옴 → ML에 또 보내지 않고 돌려놓는다
+                        items.retryTidy(job.get().id(), job.get().token(), true);
                         break;
                     }
                     pool.submit(() -> processSafely(job.get()));

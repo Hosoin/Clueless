@@ -170,7 +170,9 @@ class ClosetTidyTest {
 
     @Test
     void oneTickTidiesUpToTheGenerationLimitAtTheSameTimeAndSurvivesOneFailure() throws Exception {
-        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB)); // 대기가 한도보다 많음
+        var next = new java.util.concurrent.atomic.AtomicLong(ITEM); // 대기가 한도보다 많음 (옷마다 다른 id)
+        when(items.claimTidy(anyInt(), anyInt())).thenAnswer(call -> Optional.of(
+                new TidyJob(next.getAndIncrement(), TOKEN, USER, KEPT, "상의", "니트", "블랙", "긴팔", "무지", "블랙")));
         when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
         var together = new java.util.concurrent.CyclicBarrier(ClosetTidyWorker.CONCURRENCY);
         var calls = new java.util.concurrent.atomic.AtomicInteger();
@@ -185,7 +187,8 @@ class ClosetTidyTest {
         worker.tick();
 
         verify(items, times(ClosetTidyWorker.CONCURRENCY)).claimTidy(anyInt(), anyInt());
-        verify(items, times(ClosetTidyWorker.CONCURRENCY - 1)).finishTidy(ITEM, TOKEN, false, null);
+        verify(items, times(ClosetTidyWorker.CONCURRENCY - 1)).finishTidy(org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.eq(TOKEN), org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.isNull());
     }
 
     @Test
@@ -198,6 +201,30 @@ class ClosetTidyTest {
         worker.tick(); // 두 번째 가져오기 실패가 스케줄러로 새지 않고
 
         verify(items).finishTidy(ITEM, TOKEN, false, null); // 첫 옷은 RUNNING으로 묶이지 않고 끝까지 처리됨
+    }
+
+    @Test
+    void anItemSentBackByA429IsNotSentToMlAgainInTheSameTick() {
+        var sentBack = new java.util.concurrent.CountDownLatch(1);
+        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false));
+        when(items.retryTidy(ITEM, TOKEN, true)).thenAnswer(call -> {
+            sentBack.countDown();
+            return true;
+        });
+        // 대기열에 이 옷뿐: 두 번째 가져오기는 429로 돌아온 같은 옷을 받는다
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB)).thenAnswer(call -> {
+            sentBack.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return Optional.of(JOB);
+        });
+
+        worker.tick();
+
+        verify(ml, times(1)).tidy(any(), any(), any()); // 한도에 걸린 옷을 같은 주기에 또 보내지 않음
+        verify(items, times(2)).claimTidy(anyInt(), anyInt()); // 그 뒤로는 더 가져가지 않음
+        verify(items, times(2)).retryTidy(ITEM, TOKEN, true); // 다시 가져온 것도 횟수를 세지 않고 돌려놓음
+        worker.tick(); // 30초 쉬는 중
+        verify(items, times(2)).claimTidy(anyInt(), anyInt());
     }
 
     @Test
