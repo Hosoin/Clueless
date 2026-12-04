@@ -5,7 +5,8 @@
 // - 확인(useFittingStatus): GET이라 query. 끝날 때까지 pollAfterMs(3초)마다 다시 받는다 (refetchInterval)
 //   - 맡긴 지 2분(GIVE_UP_MS)이 지나면 확인을 멈춘다 (명세 'FE는 2분 넘으면 멈춤'에 맞춤, 12/4 팀 결정).
 //     작업자가 꺼진 배포에서 PENDING에 머물러도 끝없이 확인하지 않고 아바타 칸도 막히지 않는다 (리뷰 #220-3).
-//     옷 사진 정리를 오래 기다려 2분 뒤에 끝나는 작업은 알림을 못 주지만, 사진은 서버에 남아 같은 코디를 다시 맡기면 횟수 없이 바로 받는다.
+//     옷 사진 정리를 오래 기다려 2분 뒤에 끝나는 작업은 알림을 못 준다. 사진은 서버에 남아 같은 코디를 다시 맡기면 대개 횟수 없이 받지만,
+//     정리로 옷 사진 주소가 바뀌면 새 작업이 되어 횟수를 쓸 수 있다 [확인 필요: BE #179 캐시 키].
 //     멈추기 전 마지막 확인·작업 지우기·알림은 FittingWatcher가 한다
 //   - 앱이 화면에서 안 보이면(다른 앱으로 감·화면 꺼짐) 확인을 쉬고, 다시 보이면 바로 한 번 확인한다
 //     (refetchIntervalInBackground 기본값 false + 이 쿼리만 refetchOnWindowFocus 켬)
@@ -58,9 +59,11 @@ export const useRequestFitting = () => useMutation({
     if (s.status === 'FAILED') return toast('아바타에 입히지 못했어요. 다시 해 주세요')
     if (!isNewJob(s, sentAt)) {
       // 전에 만들던 작업: 주인을 모르는 작업으로 맡겨 두면 FittingWatcher가 상태를 확인해, 끝나면 '[보기]' 알림만 띄운다(추천 사진에는 안 넣음).
-      // 맡긴 시각도 모르니 서버가 만든 시각을 쓴다 (확인을 멈출 때 GIVE_UP_MS를 셈)
+      // 확인 시간(GIVE_UP_MS)은 돌려받은 지금부터 새로 센다. 서버가 만든 시각(createdAt)부터 세면, 앱이 2분에 확인을 멈춘 뒤
+      // 아직 살아 있는 서버 작업(최대 10분)을 돌려받았을 때 곧바로 다시 멈춰 진행 표시도 완성 알림도 못 준다 (리뷰 #220 재리뷰 2-1).
+      // 서버가 10분 넘은 작업을 끝내므로 끝없이 확인하지는 않는다
       toast('전에 맡긴 코디를 입히는 중이에요. 끝나면 이 코디를 입혀 볼 수 있어요')
-      return store.startJob({ jobId: s.jobId, requestId: null, avatar, startedAt: s.createdAt ?? Date.now() })
+      return store.startJob({ jobId: s.jobId, requestId: null, avatar, startedAt: Date.now() })
     }
     store.startJob({ jobId: s.jobId, requestId: rec.requestId, avatar, startedAt: Date.now() })
   },
@@ -75,7 +78,7 @@ export const useFittingRequesting = () => useIsMutating({ mutationKey: ['fitting
 
 /**
  * 작업 상태. jobId가 없으면 부르지 않는다. 끝날 때까지 저절로 다시 받는다 (위 설명).
- * startedAt: 맡긴 시각(밀리초). 확인 간격을 정하는 데만 쓴다
+ * startedAt: 확인을 시작한 시각(밀리초). 언제 확인을 멈출지(GIVE_UP_MS) 정하는 데만 쓴다
  */
 export const useFittingStatus = (jobId: string | null, startedAt: number) => useQuery({
   queryKey: fittingKeys.status(jobId ?? ''),

@@ -60,8 +60,9 @@ export function FittingWatcher() {
       const store = useFittingStore.getState()
       if (cancelled || store.job?.jobId !== job.jobId) return
       store.clearJob()
-      // 사진이 늦게 완성돼도 서버에 남아서, 같은 코디를 다시 맡기면 횟수를 쓰지 않고 바로 받는다
-      if (!lost) toast('아바타 피팅이 오래 걸려 확인을 멈췄어요. 잠시 뒤 다시 입혀 보면 완성된 사진을 받을 수 있어요')
+      // 사진이 늦게 완성돼도 서버에 남아서, 같은 코디를 다시 맡기면 대개 횟수를 쓰지 않고 받는다.
+      // 옷 사진 정리로 사진 주소가 바뀌면 새 작업이 될 수 있어 '반드시'라고 쓰지 않는다 [확인 필요: BE #179 캐시 키]
+      if (!lost) toast('아바타 피팅이 오래 걸려 확인을 멈췄어요. 잠시 뒤 다시 입혀 봐 주세요')
     }, Math.max(0, left))
     return () => { cancelled = true; clearTimeout(timer) }
   }, [job])

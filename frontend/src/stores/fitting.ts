@@ -10,7 +10,7 @@ import { create } from 'zustand'
 import { devtools, persist } from 'zustand/middleware'
 import type { FittingAvatar } from '../api/fitting'
 
-/** 만드는 중인 작업. requestId·avatar는 어느 추천을 어떤 마네킹에 입히는지, startedAt은 맡긴 시각(밀리초, 확인 간격·멈출 때를 정할 때 씀).
+/** 만드는 중인 작업. requestId·avatar는 어느 추천을 어떤 마네킹에 입히는지, startedAt은 확인을 시작한 시각(밀리초, 언제 확인을 멈출지 정할 때 씀. 돌려받은 작업은 돌려받은 시각).
  *  requestId가 null이면 주인을 모르는 작업이다: 맡겼더니 서버가 전에 만들던 작업을 돌려준 경우(queries/fitting.ts의 isNewJob).
  *  끝나면 알림·사진 보기만 하고 추천 사진(done)에는 넣지 않는다. avatar가 null이면 성별을 보내지 않고 서버 프로필 성별로 맡긴 작업 */
 export type FittingJob = { jobId: string; requestId: string | null; avatar: FittingAvatar | null; startedAt: number }

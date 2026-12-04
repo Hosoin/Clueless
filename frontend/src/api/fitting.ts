@@ -6,7 +6,7 @@
 // 규칙 (명세)
 //  - 로그인 세션 쿠키가 필요하고, POST에만 CSRF 토큰을 붙인다(closetFetch가 붙임). GET은 세션만 본다
 //  - 하루 5장(한국 시간 자정 기준). 같은 코디 재사용과 실패는 세지 않는다. 사용자당 동시에 1개: 만드는 중이면 새로 만들지 않고 그 작업을 돌려준다
-//  - 옷은 1~5벌. 하의나 원피스 중 하나가 꼭 있어야 하고(둘을 같이는 못 보냄), 상의만 2벌까지, 나머지 종류는 1벌씩 (fitProblem이 앱에서 먼저 막음).
+//  - 옷은 1~5벌. 하의나 원피스가 꼭 있어야 하고(원피스 아래 바지 같은 하의+원피스도 됨), 상의만 2벌까지, 나머지 종류는 1벌씩 (fitProblem이 앱에서 먼저 막음).
 //    추천의 기본 옷(id 'mock:…')도 그대로 보낼 수 있다
 //  - /api/outfits/** 는 추천 서비스(recommendation-service)로 간다. 개발 서버(vite.config.ts)·nginx·Caddy가 이미 그렇게 나눠 보낸다
 // VITE_MOCK_RECOMMENDATION=true면 서버를 부르지 않고 몇 초 뒤 끝나는 가짜 작업을 준다 (추천과 같은 스위치)
@@ -134,7 +134,8 @@ const maxOf = (cat: string) => (cat === '상의' ? 2 : 1)
 /**
  * 이 추천을 아바타에 입혀 볼 수 없는 이유. 입혀 볼 수 있으면 null.
  * 앱에서 먼저 막아 서버 400(이유를 모르는 문구)·요청을 아낀다. 홈 아바타 칸은 이 문구를 버튼 대신 보여 준다.
- * 검사 순서: 벌 수(1~5) → 같은 옷 두 번 → 하의·원피스 없음 → 하의·원피스 같이 → 종류별 벌 수(상의 2, 나머지 1)
+ * 검사 순서: 벌 수(1~5) → 같은 옷 두 번 → 하의·원피스 없음 → 종류별 벌 수(상의 2, 나머지 1)
+ * 하의+원피스는 막지 않는다: ML 추천에 원피스 아래 바지를 입는 조합이 있고 BE·ML도 받는다 (리뷰 #220 재리뷰 2-2)
  */
 export function fitProblem(rec: Recommendation): string | null {
   const items = rec.items
@@ -144,8 +145,6 @@ export function fitProblem(rec: Recommendation): string | null {
   for (const it of items) count.set(it.category, (count.get(it.category) ?? 0) + 1)
   const bottoms = count.get('하의') ?? 0, dresses = count.get('원피스') ?? 0
   if (!bottoms && !dresses) return '하의나 원피스가 있는 코디만 입혀 볼 수 있어요'
-  // 하의와 원피스는 둘 중 하나만 (마네킹에 아래옷을 두 번 입힐 수 없음)
-  if (bottoms && dresses) return '하의와 원피스는 함께 입혀 볼 수 없어요'
   for (const [cat, n] of count) {
     const max = maxOf(cat)
     if (n > max) return `${cat}${eun(cat)} ${max}벌까지 입혀 볼 수 있어요`
