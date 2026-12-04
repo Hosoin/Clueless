@@ -123,7 +123,7 @@ frontend/
 │  │  ├─ Icons.tsx        선 아이콘
 │  │  └─ WriteSheet.tsx   내 글 수정 창의 내용(`Write`). 여는 함수는 sheets.tsx의 `writeSheet`
 │  ├─ styles/             proto.css(기본) 위에 luxe.css(확정 디자인)를 덮어씀. dark.css는 다크 모드일 때만 색 변수를 바꿈
-│  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 사진 찍는 방법 예시(guide, 600×800 WebP), 탭 무늬 이미지
+│  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 사진 찍는 방법 예시(guide, 360×480 WebP), 탭 무늬 이미지
 ├─ public/                빌드에 그대로 복사되는 파일 (avatar.js, 아이콘, 아바타 원본 이미지, 홈 화면 설치용 manifest.webmanifest·icons/)
 ├─ docs/                  LIBRARIES.md(사용 라이브러리), API_CONVENTION.md(백엔드 통신 규칙 초안), STATE_MANAGEMENT.md(상태관리 구조와 단계)
 │  └─ knowledge/          작업 전에 읽는 지식 베이스: INDEX.md(목차·읽을 때) + playbooks/(규칙·API 계약·결정·문제 해결)
