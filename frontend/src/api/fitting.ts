@@ -9,12 +9,12 @@
 //  - 옷은 1~5벌. 하의나 원피스가 꼭 있어야 하고(원피스 아래 바지 같은 하의+원피스도 됨), 상의만 2벌까지, 나머지 종류는 1벌씩 (fitProblem이 앱에서 먼저 막음).
 //    추천의 기본 옷(id 'mock:…')도 그대로 보낼 수 있다
 //  - /api/outfits/** 는 추천 서비스(recommendation-service)로 간다. 개발 서버(vite.config.ts)·nginx·Caddy가 이미 그렇게 나눠 보낸다
-// VITE_MOCK_RECOMMENDATION=true면 서버를 부르지 않고 몇 초 뒤 끝나는 가짜 작업을 준다 (추천과 같은 스위치)
+// 가짜 데이터 분기는 두지 않는다: 늘 서버를 부른다 (12/4 결정 '새로 연결하는 API에는 MOCK 분기를 만들지 않음', 리뷰 #220 재리뷰 2-4).
+//  VITE_MOCK_RECOMMENDATION=true(가짜 추천)에서 입혀 보기를 누르면 서버로 가서 실패한다(가짜 옷 id는 서버에 없음)
 import { ApiError } from './error'
-import { MOCK, closetFetch, mock } from './client'
+import { closetFetch } from './client'
 import { previewSrc, sendWithCsrf } from './outfits'
 import type { Recommendation } from './outfits'
-import { todayDateKey } from '../data/dates'
 import { eun } from '../rules'
 
 /** 마네킹 성별. 사용자 성별(gender.ts)과 같은 값 */
@@ -152,27 +152,6 @@ export function fitProblem(rec: Recommendation): string | null {
   return null
 }
 
-// ---- 가짜 데이터 (VITE_MOCK_RECOMMENDATION=true) ----
-// 서버 규칙 중 흉내 내는 것: 동시에 1개(만드는 중이면 그 작업을 돌려줌), 하루 5장(이 기기 날짜별 — 홈이 429를 기억하는 limitDay와 같은 기준, 넘으면 429),
-// 같은 옷 목록·성별을 다시 맡기면 횟수를 쓰지 않고 전에 만든 사진을 바로 DONE으로 줌.
-// 사진 없는 옷의 422 NO_IMAGE는 흉내 내지 않는다: 가짜 추천 옷(outfits.ts의 MOCK_ITEMS)은 모두 사진이 없어서, 흉내 내면 가짜 피팅이 늘 실패한다
-/** 가짜 작업: 만든 시각. 2초 동안 옷 사진 정리 대기, 6초까지 만드는 중, 그 뒤 완성. 메모리에만 두어 새로고침하면 없는 작업(404)이 된다 */
-const mockJobs = new Map<string, number>()
-/** 가짜 하루 횟수: 센 날짜(이 기기 날짜)와 그날 새로 맡긴 수 */
-let mockDay = '', mockUsed = 0
-/** 같은 코디 재사용: 옷 id 목록(정렬)+성별 → 그 코디로 만든 가짜 작업 id */
-const mockByCombo = new Map<string, string>()
-/** 가짜 완성 사진: 회색 마네킹 그림 + '가짜 피팅' 글자 (SVG를 data: 주소로) */
-const MOCK_IMAGE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><rect width="200" height="300" fill="#efece6"/><circle cx="100" cy="52" r="22" fill="#cfc8bc"/><path d="M62 92h76l-10 90h-56z" fill="#1e2235"/><path d="M72 182h56l-6 96h-16l-6-70-6 70h-16z" fill="#8a8172"/><text x="100" y="292" font-size="12" text-anchor="middle" fill="#6b6457">가짜 피팅</text></svg>')}`
-function mockStatus(jobId: string): FittingStatus {
-  const at = mockJobs.get(jobId)
-  if (at === undefined) throw new ApiError(404, 'FITTING_NOT_FOUND', FITTING_ERRORS.FITTING_NOT_FOUND)
-  const ms = Date.now() - at
-  if (ms < 2000) return { jobId, status: 'PENDING', imageSrc: null, errorCode: null, waitingFor: 'TIDY', pollAfterMs: 1000, createdAt: at }
-  if (ms < 6000) return { jobId, status: 'RUNNING', imageSrc: null, errorCode: null, waitingFor: null, pollAfterMs: 1000, createdAt: at }
-  return { jobId, status: 'DONE', imageSrc: MOCK_IMAGE, errorCode: null, waitingFor: null, pollAfterMs: null, createdAt: at }
-}
-
 /**
  * 추천 코디를 아바타에 입혀 달라고 맡긴다 (POST /api/outfits/fitting).
  * - 결과: 새로 맡겼으면 PENDING(jobId로 상태를 확인), 같은 코디를 전에 만들었으면 바로 DONE(사진 주소)
@@ -183,18 +162,6 @@ function mockStatus(jobId: string): FittingStatus {
 export async function requestFitting(rec: Recommendation, avatar: FittingAvatar | null): Promise<FittingStatus> {
   const problem = fitProblem(rec)
   if (problem) throw new ApiError(400, 'INVALID_REQUEST', problem)
-  if (MOCK.recommendation) {
-    const running = [...mockJobs].find(([id]) => !isFinished(mockStatus(id)))
-    if (running) return mock(mockStatus(running[0]))
-    const combo = `${rec.items.map((it) => it.id).sort().join(',')}:${avatar ?? ''}`, prev = mockByCombo.get(combo)
-    if (prev && mockJobs.has(prev)) return mock(mockStatus(prev), 150)
-    const today = todayDateKey()
-    if (mockDay !== today) { mockDay = today; mockUsed = 0 }
-    if (mockUsed >= 5) throw new ApiError(429, 'DAILY_LIMIT_REACHED', FITTING_ERRORS.DAILY_LIMIT_REACHED)
-    mockUsed++
-    const jobId = crypto.randomUUID(); mockJobs.set(jobId, Date.now()); mockByCombo.set(combo, jobId)
-    return mock(mockStatus(jobId), 300)
-  }
   const body = JSON.stringify({ items: piecesOf(rec), ...(avatar ? { avatar } : {}) })
   const res = await sendWithCsrf(() => closetFetch('/api/outfits/fitting', { method: 'POST', body, timeoutMs: 15_000 }))
   if (!res.ok) throw await fittingError(res)
@@ -205,7 +172,6 @@ export async function requestFitting(rec: Recommendation, avatar: FittingAvatar 
 
 /** 작업 상태를 확인한다 (GET /api/outfits/fitting/{jobId}). 없거나 남의 작업이면 ApiError(404 FITTING_NOT_FOUND) */
 export async function getFittingStatus(jobId: string): Promise<FittingStatus> {
-  if (MOCK.recommendation) return mock(mockStatus(jobId), 150)
   const res = await closetFetch(`/api/outfits/fitting/${encodeURIComponent(jobId)}`, { timeoutMs: 10_000 })
   if (!res.ok) throw await fittingError(res)
   let raw: unknown
