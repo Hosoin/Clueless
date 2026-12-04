@@ -378,6 +378,7 @@ class ClosetDraftPostgresTest {
         db.execute(Files.readString(SQL.resolve("migrations/010_outfit_recs_mockups.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/011_outfit_recs_history_details.sql")));
         assertSavedMockupMigration(db, owner, id);
+        db.execute(Files.readString(SQL.resolve("migrations/013_community_outfit_requests.sql")));
         assertStatusRequired(db, owner);
         assertThat(db.queryForMap("""
                 SELECT status, disp_yn, name, memo, meta_json->>'legacy' AS legacy, user_id, color_hex, recommend_yn

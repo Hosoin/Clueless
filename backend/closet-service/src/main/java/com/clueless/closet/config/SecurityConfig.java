@@ -68,6 +68,7 @@ class SecurityConfig {
             @Value("${closet.security.google.success-url}") String successUrl) {
         var paths = PathPatternRequestMatcher.withDefaults();
         var profilePatch = paths.matcher(HttpMethod.PATCH, "/api/auth/me");
+        var closetItemPatch = paths.matcher(HttpMethod.PATCH, "/api/closet/items/{id}");
         var friendsApi = paths.matcher("/api/friends/**");
         var friendRequestsApi = paths.matcher("/api/friend-requests/**");
         var createOutfitRequest = paths.matcher(HttpMethod.POST, "/api/community/outfit-requests");
@@ -102,7 +103,8 @@ class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler((request, response, denied) -> {
                             // CSRF runs before authorization, so distinguish a missing login here.
-                            if ((profilePatch.matches(request) || friendsApi.matches(request) || friendRequestsApi.matches(request)
+                            if ((profilePatch.matches(request) || closetItemPatch.matches(request)
+                                    || friendsApi.matches(request) || friendRequestsApi.matches(request)
                                     || createOutfitRequest.matches(request) || patchOutfitRequest.matches(request) || cancelOutfitRequest.matches(request)
                                     || putProposal.matches(request) || putSelection.matches(request) || postProposalComment.matches(request)
                                     || createPost.matches(request) || patchPost.matches(request) || deletePost.matches(request)
