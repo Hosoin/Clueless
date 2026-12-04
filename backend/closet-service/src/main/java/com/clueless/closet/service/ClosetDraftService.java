@@ -28,6 +28,8 @@ public class ClosetDraftService {
             "imageurl", "cropurl", "image", "cropimage", "imagebytes", "cropbytes", "signature", "sig", "apikey", "accountkey",
             "connectionstring", "authorization");
     private static final int MAX_NAME_CHARS = 50;
+    // ML 다시 찍기 이유: worn 사람이 입고 찍음, cluttered 의자·가구에 걸치거나 다른 물건과 섞임, low_contrast 옷을 거의 못 찾음(너무 가까이·배경과 같은 색), small 옷이 너무 작음, bg_fail 배경 제거 실패
+    private static final Set<String> RETAKE_REASONS = Set.of("worn", "cluttered", "low_contrast", "small", "bg_fail");
     private final GarmentAnalysisClient ml;
     private final ClosetPreviewBlobClient blobs;
     private final ClosetItemRepository items;
@@ -45,7 +47,9 @@ public class ClosetDraftService {
         }
         var analysis = result.analysis();
         if (analysis.path("retake").booleanValue()) {
-            return new Retake(true);
+            // 이유가 알려진 값일 때만 넘긴다 (모르는 값·없는 값은 null → FE는 기본 안내)
+            String reason = analysis.path("retake_reason").isString() ? analysis.path("retake_reason").stringValue() : null;
+            return new Retake(true, reason != null && RETAKE_REASONS.contains(reason) ? reason : null); // Set.of는 null을 물으면 예외
         }
 
         String crop = text(analysis.path("crop_blob"));
@@ -54,8 +58,14 @@ public class ClosetDraftService {
             throw badAnalysis();
         }
         String subcategory = prediction(analysis.path("subcategory"));
-        String color = prediction(analysis.path("color_name"));
-        String hex = swatch(analysis.path("colors"), color);
+        String rawColor = prediction(analysis.path("color_name"));
+        // ML이 color_name.hex를 주면 그 값(실제 옷 색, 없으면 팔레트 색). 예전 ML은 이름이 같은 colors[] 항목에서 찾는다 (60%가 null)
+        String hex = colorNameHex(analysis.path("color_name"));
+        if (hex == null) {
+            hex = swatch(analysis.path("colors"), rawColor);
+        }
+        var standardColor = ClosetColor.fromLabel(rawColor);
+        String color = standardColor == null ? null : standardColor.label();
         List<String> styles = styles(analysis.path("style"));
         String print = prediction(analysis.path("print"));
         String sleeve = prediction(analysis.path("sleeve"));
@@ -110,6 +120,11 @@ public class ClosetDraftService {
             styles.add(value);
         }
         return styles;
+    }
+
+    private static String colorNameHex(JsonNode colorName) {
+        String hex = text(colorName.path("hex"));
+        return hex != null && hex.matches("#[0-9A-Fa-f]{6}") ? hex.toUpperCase(Locale.ROOT) : null;
     }
 
     private static String swatch(JsonNode colors, String color) {
@@ -178,7 +193,8 @@ public class ClosetDraftService {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY);
     }
 
-    public record Retake(boolean retake) { }
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record Retake(boolean retake, @JsonProperty("retake_reason") String retakeReason) { }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Draft(String id, String previewImg, String category, @JsonProperty("sub_category") String subcategory,

@@ -1,0 +1,32 @@
+services:
+  recommendation-service:
+    image: clueless-recommendation:REPLACE_WITH_IMAGE_TAG
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      DB_HOST: ${DB_HOST:?DB_HOST is required}
+      DB_PORT: ${DB_PORT:?DB_PORT is required}
+      DB_NAME: ${DB_NAME:?DB_NAME is required}
+      DB_USER: ${DB_USER:?DB_USER is required}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      DB_CA_CERT: /run/certs/db-ca.crt
+      CLOSET_API_BASE_URL: ${CLOSET_API_BASE_URL:-http://closet-service:8081}
+      # 추천 코드(#103 OutfitMlClient)가 ML /v1/outfits/recommend를 부른다. 옷장 서비스와 같은 ML·같은 키 (backend/.env)
+      # ML은 VM 내부 HTTP(172.16.0.4:8000)라 dev 프로필 + 이 주소 그대로일 때만 허용된다 (아니면 503 ML_UNAVAILABLE)
+      ML_API_URL: ${ML_API_URL:?ML_API_URL is required}
+      ML_API_KEY: ${ML_API_KEY:?ML_API_KEY is required}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      # API 문서(Swagger UI). 개발 VM에서만 backend/.env에 true (기본 꺼짐)
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      # 가상 피팅: 옷 사진 읽기 링크(SAS) 발급·결과 저장 (옷장 서비스와 같은 저장소 값), 작업자 켜기
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      BLOB_CONTAINER_NAME: ${BLOB_CONTAINER_NAME:-}
+      BLOB_DRAFTS_CONTAINER: ${BLOB_DRAFTS_CONTAINER:-}
+      FITTING_WORKER_ENABLED: ${FITTING_WORKER_ENABLED:-false}
+    volumes:
+      - ./certs/ca.crt:/run/certs/db-ca.crt:ro
+
+networks:
+  default:
+    external: true
+    name: clueless-closet-dev_default

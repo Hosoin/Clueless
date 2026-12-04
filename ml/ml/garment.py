@@ -19,6 +19,8 @@ from ml.background import (
     BackgroundRemover,
     crop_with_fallback,
     mask_fill,
+    strip_white_padding,
+    trim_screen_bars,
 )
 from ml.background import MODEL as BG_MODEL
 from ml.colors import suggest_colors
@@ -49,7 +51,24 @@ STYLE_MAP = {"모던": "미니멀", "젠더리스": "미니멀", "클래식": "�
              "페미닌": "페미닌", "로맨틱": "페미닌", "섹시": "페미닌", "스포티": "스포티"}  # 나머지(리조트·컨트리 등)는 어느 스타일도 아님
 # shortcut: 기준값 초안. 팀원 프리셋 사진 평가에서 "확인 필요"가 실제 오답을 잘 잡는지 보고 다시 정한다.
 REVIEW_PROB = 0.6  # 1위 확률이 이보다 낮으면 사용자 확인 요청
-MIN_MASK_RATIO = 0.05  # 옷이 사진의 5% 미만이면 다시 찍기 안내
+# 사람이 입고 찍은 사진(얼굴·몸이 크롭에 같이 남음) 감지: FashionCLIP 제로샷, 크롭 벡터로 (추가 계산 없음)
+# 점수 = 착용 문장 최고 유사도 - 상품 문장 최고 유사도. fruits 643장(손으로 확인한 착용 44장): AUC 0.99,
+# 기준 0에서 얼굴 나온 사진 21/25·착용 33/44를 잡고, 확실한 비착용 485장 중 실제로 잘못 잡은 것은 1장(옷걸이 사진). 실사용 25장은 착용 1장만
+WORN_PROMPTS = ["a photo of a person wearing clothes", "a fashion model posing in an outfit", "a mirror selfie of a person wearing clothes"]
+ITEM_PROMPTS = ["a photo of a garment laid flat on the floor", "a photo of clothing on a hanger",
+                "a product photo of a garment on a plain background", "a photo of folded clothes"]
+WORN_MARGIN = 0.0
+# 옷이 의자·가구에 걸쳐 있거나 다른 물건과 섞인 사진 (12/3 실사용: 의자에 걸친 패딩 + 가방·의자 다리가 크롭에 같이 남아 정리 실패).
+# 점수 = 이 문장 최고 유사도 - 상품 문장 최고 유사도 (크롭 기준). fruits 1,065장: 상위 1%가 -0.007, 0.03 넘는 것은 의자에 앉은 착용 사진 1장 + 착용(worn) 2장뿐,
+# 실사용 의자 패딩 0.055. 그래서 기준 0.03 (정상 옷 사진 잘못 막음 0장). shortcut: 실사용 예시 1장으로 정함, 다시 찍기 안내가 잦으면 올린다
+CLUTTER_PROMPTS = ["a garment draped over a chair", "a jacket thrown over the back of a chair with a bag",
+                   "clothes piled on furniture with other objects", "a messy room with clothes on a chair"]
+CLUTTER_MARGIN = 0.03
+# 옷을 거의 못 찾음(사진의 2% 미만): 너무 가까이 찍어 옷이 화면을 꽉 채우고 가장자리에 걸렸거나, 흰 벽에 흰 니트처럼 배경과 옷 색이 같음.
+# fruits 643장 중 7장, 모두 이 경우 (실제로 작게 찍힌 옷은 2% 이상으로 잡힘). 예전에는 "너무 작게 찍힘"으로 안내해 맞지 않았다.
+# 합성 시험(기본 옷 15벌 × 흰·회색·베이지·검정·남색 바닥)에서는 같은 색 바닥도 IoU 0.90 이상으로 잘려, 색만 같다고 막지는 않는다
+MIN_FOUND_RATIO = 0.02
+MIN_MASK_RATIO = 0.15  # 옷이 사진의 15% 미만이면 다시 찍기. fruits 실사진: 15% 미만은 대부분 프린트·일부만 남은 실패, 15~20%는 정상
 COLOR_REVIEW_PROB = 0.5  # 색 모델 1위 확률이 이보다 낮으면 색을 사용자에게 고르게 한다
 
 
@@ -101,6 +120,19 @@ def style_scores(head: tuple[torch.nn.Module, list[float]], emb: np.ndarray) -> 
     return out
 
 
+def retake_reason(worn: float, mask_ratio: float, fill: float, clutter: float = -1.0) -> str | None:
+    """다시 찍기 이유 (없으면 None): 사람이 입은 사진 > 의자·물건과 섞임 > 옷을 거의 못 찾음 > 옷이 너무 작게 찍힘 > 배경 제거 실패(프린트 조각만 남음)."""
+    if worn > WORN_MARGIN:
+        return "worn"
+    if clutter > CLUTTER_MARGIN:
+        return "cluttered"
+    if mask_ratio < MIN_FOUND_RATIO:
+        return "low_contrast"
+    if mask_ratio < MIN_MASK_RATIO:
+        return "small"
+    return "bg_fail" if fill < MIN_MASK_FILL else None
+
+
 class GarmentClassifier:
     def __init__(self, probe_path: Path = PROBE, device: str | None = None) -> None:
         self.device = device or pick_device()
@@ -115,6 +147,13 @@ class GarmentClassifier:
         self.clip = CLIPModel.from_pretrained(clip, revision=CLIP_REVISION).to(self.device).eval()
         self.proc = CLIPProcessor.from_pretrained(clip, revision=CLIP_REVISION)
         self.remover = BackgroundRemover(self.device)
+        with torch.no_grad():
+            t = self.clip.get_text_features(**self.proc(text=WORN_PROMPTS + ITEM_PROMPTS, return_tensors="pt", padding=True).to(self.device))
+            t = getattr(t, "pooler_output", t)
+            c = self.clip.get_text_features(**self.proc(text=CLUTTER_PROMPTS + ITEM_PROMPTS, return_tensors="pt", padding=True).to(self.device))
+            c = getattr(c, "pooler_output", c)
+        self.worn_text = (t / t.norm(dim=-1, keepdim=True)).cpu().numpy()
+        self.clutter_text = (c / c.norm(dim=-1, keepdim=True)).cpu().numpy()
         # 응답에 넣는 버전. embedding이 바뀌면 옷장 DB의 벡터를 모두 다시 계산해야 한다
         self.versions = {
             "embedding": f"{clip}@{CLIP_REVISION[:7]}",
@@ -132,9 +171,20 @@ class GarmentClassifier:
         e = self.clip.get_image_features(**self.proc(images=image, return_tensors="pt").to(self.device)).pooler_output
         return (e / e.norm(dim=-1, keepdim=True)).cpu().numpy()[0]
 
+    def worn_score(self, emb: np.ndarray) -> float:
+        """크롭 벡터가 '사람이 입은 사진' 쪽인 정도 (WORN_MARGIN보다 크면 착용 사진)."""
+        s = self.worn_text @ emb
+        return float(s[: len(WORN_PROMPTS)].max() - s[len(WORN_PROMPTS):].max())
+
+    def clutter_score(self, emb: np.ndarray) -> float:
+        """양수면 의자·가구에 걸치거나 다른 물건과 섞인 사진에 가깝다 (CLUTTER_PROMPTS vs ITEM_PROMPTS)."""
+        s = self.clutter_text @ emb
+        return float(s[: len(CLUTTER_PROMPTS)].max() - s[len(CLUTTER_PROMPTS):].max())
+
     def analyze(self, image: Image.Image) -> tuple[dict, Image.Image, np.ndarray]:
         """반환: (확인 카드용 결과, 흰 배경 정사각 크롭, 512차원 임베딩). CLI와 API가 같이 쓴다."""
-        image = image.convert("RGB")
+        # FE가 붙인 흰 정사각 여백을 떼어 원래 비율로 → 휴대폰 화면 캡처면 검은 띠를 자른다 (여백이 있으면 캡처를 알아보지 못함)
+        image = trim_screen_bars(strip_white_padding(image.convert("RGB")))
         rgb = np.array(image)
         mask = self.remover.mask(image)
         used, crop = crop_with_fallback(rgb, mask)  # 배경 제거 실패면 원본 전체 (조각 대신)
@@ -144,7 +194,11 @@ class GarmentClassifier:
         result = self._card(emb, colors)
         fill = mask_fill(mask)
         # 옷이 너무 작게 찍힘, 또는 배경 제거 실패(옷은 지워지고 프린트 조각만 남음)
-        result.update(mask_ratio=round(mask_ratio, 3), mask_fill=round(fill, 3), retake=mask_ratio < MIN_MASK_RATIO or fill < MIN_MASK_FILL)
+        worn = self.worn_score(emb)
+        clutter = self.clutter_score(emb)
+        reason = retake_reason(worn, mask_ratio, fill, clutter)
+        result.update(mask_ratio=round(mask_ratio, 3), mask_fill=round(fill, 3), worn_score=round(worn, 3), clutter_score=round(clutter, 3),
+                      retake=reason is not None, retake_reason=reason)
         return result, crop, emb
 
     def _card(self, emb: np.ndarray, colors: list[dict]) -> dict:

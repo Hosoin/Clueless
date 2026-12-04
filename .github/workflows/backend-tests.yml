@@ -1,0 +1,47 @@
+# backend/ 변경이 있는 PR·푸시에서 백엔드 테스트를 실행한다 (임시 PostgreSQL, 실제 DB·ML·저장소는 쓰지 않음)
+# 아직 안 도는 것: 커뮤니티(OOTD·코디 부탁) DB 테스트는 127.0.0.1에서 직접 띄운 DB만 받아 건너뛴다. Azurite 테스트도 건너뛴다
+name: backend-tests
+
+on:
+  pull_request:
+    paths: ["backend/**", ".github/workflows/backend-tests.yml"]
+  push:
+    branches: [main]
+    paths: ["backend/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: closet_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U closet_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CLOSET_DRAFT_TEMP_POSTGRES_PORT: 5432
+      CLOSET_TEMP_POSTGRES_PORT: 5432
+      CLOSET_FRIEND_TEMP_POSTGRES_PORT: 5432
+      OUTFIT_TEMP_POSTGRES_PORT: 5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: test databases
+        run: |
+          for db in closet_draft_fresh_test closet_draft_migration_test closet_user_repo_test closet_friends_test be78_fresh; do
+            createdb -h 127.0.0.1 -U closet_test "$db"
+          done
+          psql -q -h 127.0.0.1 -U closet_test -d be78_fresh -v ON_ERROR_STOP=1 -f db/closet/schema.sql
+      - run: ./gradlew --no-daemon test

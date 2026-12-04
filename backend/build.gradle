@@ -23,6 +23,8 @@ subprojects {
         implementation 'org.springframework.boot:spring-boot-starter-webmvc'
         implementation 'org.springframework.boot:spring-boot-starter-jdbc'
         runtimeOnly 'org.postgresql:postgresql'
+        // API 문서(Swagger UI). SWAGGER_ENABLED=true일 때만 열린다 (기본 꺼짐)
+        implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
         testImplementation 'org.springframework.boot:spring-boot-starter-test'
         testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }
@@ -56,9 +58,15 @@ subprojects {
 }
 
 project(':closet-service') {
+    tasks.withType(Test).configureEach {
+        // Opt in only in tests that supply blank credentials or mock the upstream.
+        systemProperty 'naver.shopping-insight.enabled', 'false'
+    }
+
     dependencies {
         implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
         implementation 'com.azure:azure-storage-blob:12.37.2'
+        implementation 'org.apache.tika:tika-core:4.2.0'
     }
 
     tasks.register('runLocalGarmentAnalysis', JavaExec) {
@@ -69,5 +77,12 @@ project(':closet-service') {
         mainClass = 'com.clueless.closet.service.LocalGarmentAnalysisRunner'
         javaLauncher = javaToolchains.launcherFor(java.toolchain)
         workingDir = rootProject.projectDir
+    }
+}
+
+project(':recommendation-service') {
+    dependencies {
+        // 가상 피팅: 옷 사진 읽기 링크(SAS) 발급, 결과 사진 저장·읽기
+        implementation 'com.azure:azure-storage-blob:12.37.2'
     }
 }

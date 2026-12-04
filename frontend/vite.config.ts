@@ -11,11 +11,17 @@ export default defineConfig(({ mode }) => {
     base: './', // Capacitor 앱 안에서도 파일 경로가 맞게
     plugins: [react(), ...(mode === 'phone' ? [basicSsl()] : [])],
     server: {
+      // 포트를 5173으로 고정한다. 백엔드가 Google 로그인 뒤 localhost:5173으로 돌려보내서, 5174처럼 다른 포트로 열리면
+      // 로그인하고 돌아올 화면이 없거나 쿠키가 이어지지 않는다. 5173을 이미 쓰고 있으면 다른 포트로 넘어가지 않고 오류를 낸다
+      port: 5173, strictPort: true,
       // Cloudflare 임시 터널(https://*.trycloudflare.com)로 폰에서 경고 없이 열 수 있게 허용
       allowedHosts: ['.trycloudflare.com'],
       // 개발 서버가 /api 요청을 백엔드로 대신 전달한다. 브라우저에게는 같은 출처(localhost:5173)로 보여서
       // 백엔드에 CORS 설정이 없어도 로그인 쿠키가 같이 가고, https로 연 폰 화면에서 http 백엔드를 불러도 막히지 않는다.
-      proxy: { '/api': env.API_PROXY_TARGET || 'http://localhost:8081' },
+      proxy: { 
+        '/api/outfits': env.RECOMMENDATION_PROXY_TARGET || 'http://localhost:8082',
+        '/api': env.API_PROXY_TARGET || 'http://localhost:8081', 
+      },
     },
   }
 })

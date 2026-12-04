@@ -20,6 +20,7 @@ import java.util.concurrent.TimeoutException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ import static java.net.http.HttpResponse.BodySubscribers.*;
 public class GarmentAnalysisClient implements AutoCloseable {
 
     private static final int MAX_JSON_BYTES = 5 * 1024 * 1024;
+    private static final String DEV_HTTP_BASE = "http://172.16.0.4:8000";
     private static final Set<String> LOOPBACK = Set.of("localhost", "127.0.0.1", "[::1]");
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
             .proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER).build();
@@ -45,12 +47,20 @@ public class GarmentAnalysisClient implements AutoCloseable {
 
     @Autowired
     public GarmentAnalysisClient(@Value("${ML_API_URL:}") String base, @Value("${ML_API_KEY:}") String key,
-            ObjectMapper mapper) {
+            ObjectMapper mapper, Environment environment) {
+        this(base, key, mapper, Duration.ofSeconds(10), List.of(environment.getActiveProfiles()).equals(List.of("dev")));
+    }
+
+    public GarmentAnalysisClient(String base, String key, ObjectMapper mapper) {
         this(base, key, mapper, Duration.ofSeconds(10));
     }
 
     GarmentAnalysisClient(String base, String key, ObjectMapper mapper, Duration timeout) {
-        this.endpoint = endpoint(base);
+        this(base, key, mapper, timeout, false);
+    }
+
+    private GarmentAnalysisClient(String base, String key, ObjectMapper mapper, Duration timeout, boolean devOnly) {
+        this.endpoint = endpoint(base, devOnly, "/v1/garments/analyze");
         this.key = key;
         this.timeout = timeout;
         this.json = mapper.reader(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
@@ -72,7 +82,7 @@ public class GarmentAnalysisClient implements AutoCloseable {
         var pending = client.sendAsync(request, info -> {
             var type = info.headers().firstValue("Content-Type").orElse("");
             return info.statusCode() == 200 && MediaType.APPLICATION_JSON.equalsTypeAndSubtype(MediaType.parseMediaType(type))
-                    ? boundedBody() : replacing((byte[]) null);
+                    ? boundedBody(MAX_JSON_BYTES) : replacing((byte[]) null);
         });
         try {
             var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -107,7 +117,8 @@ public class GarmentAnalysisClient implements AutoCloseable {
         return failure(HttpStatus.BAD_GATEWAY);
     }
 
-    private static URI endpoint(String base) {
+    /** ML 기본 주소 + 경로. HTTPS와 루프백 HTTP(그리고 dev 프로필의 개발 서버)만 허용, 아니면 null. 정리 클라이언트도 같이 쓴다. */
+    static URI endpoint(String base, boolean devOnly, String path) {
         try {
             var uri = URI.create(base.strip());
             String host = uri.getHost();
@@ -117,7 +128,8 @@ public class GarmentAnalysisClient implements AutoCloseable {
             }
             host = host.toLowerCase(Locale.ROOT);
             boolean https = "https".equalsIgnoreCase(uri.getScheme());
-            if (!https && !("http".equalsIgnoreCase(uri.getScheme()) && LOOPBACK.contains(host))) {
+            boolean loopbackHttp = "http".equalsIgnoreCase(uri.getScheme()) && LOOPBACK.contains(host);
+            if (!https && !loopbackHttp && !(devOnly && DEV_HTTP_BASE.equals(base))) {
                 return null;
             }
             String safeBase = uri.toASCIIString();
@@ -125,16 +137,17 @@ public class GarmentAnalysisClient implements AutoCloseable {
                 // Do not resolve a plaintext destination through DNS.
                 safeBase = "http://127.0.0.1" + (uri.getPort() == -1 ? "" : ":" + uri.getPort()) + uri.getRawPath();
             }
-            return URI.create(safeBase.replaceFirst("/+$", "") + "/v1/garments/analyze");
+            return URI.create(safeBase.replaceFirst("/+$", "") + path);
         } catch (IllegalArgumentException ex) {
             return null;
         }
     }
 
-    private static BodySubscriber<byte[]> boundedBody() {
+    /** 크기 제한 본문 (넘으면 받기를 멈추고 오류). 정리 클라이언트도 같이 쓴다. */
+    static BodySubscriber<byte[]> boundedBody(int maxBytes) {
         var delegate = ofByteArray();
         return new BodySubscriber<>() {
-            private int remaining = MAX_JSON_BYTES;
+            private int remaining = maxBytes;
             private Subscription subscription;
 
             @Override
