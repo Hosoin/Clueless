@@ -931,3 +931,6 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 @media (prefers-reduced-motion:reduce){.ptr{transition:none}.ptr-in.busy .ptr-ic{animation:none}}
 /* 탭이 하나뿐일 때 누를 수 없는 표시 (친구 프로필의 OOTD, 12/4 #231). 모양은 고른 탭(.tabs button.on)과 같다 */
 .tabs .tab-only{display:inline-flex;align-items:center;padding:0 0 10px;min-height:36px;font-size:14px;font-weight:500;color:var(--ink);border-bottom:2px solid var(--ink);margin-bottom:-1px}
+/* 아래 창 안의 공개 설정 칸(ShareGrid, 부탁 쓰기에서 엶): 창 자체에 좌우 여백(24px)이 있어 탭·격자의 여백(22px)을 뺀다.
+   빼지 않으면 제목·버튼과 탭·격자의 왼쪽 줄이 어긋나고 격자가 좁아졌다 (#231 재리뷰 3번). 다른 아래 창에는 영향 없음 */
+.sheet .share-grid .cm-tabs.left,.sheet .share-grid .pad{padding-left:0;padding-right:0}

@@ -18,7 +18,8 @@ import { isUnauthorized } from '../queries/client'
 import { go } from '../nav'
 import { closeAll, toast } from '../ui'
 
-/** 공개 설정 칸: 종류 탭, '공개 N벌 · 전체 M벌'과 [모두 선택·해제], 옷 격자 */
+/** 공개 설정 칸: 종류 탭, '공개 N벌 / M벌'(둘 다 지금 고른 종류 탭 기준)과 [모두 선택·해제], 옷 격자.
+ *  바깥을 .share-grid로 감싼다: 아래 창 안에서는 창 자체의 여백이 있어 탭·격자의 여백을 빼려고(luxe.css) */
 export function ShareGrid() {
   const closet = useItemsByCategory()
   const setShared = useSetShared()
@@ -30,7 +31,8 @@ export function ShareGrid() {
   const all = groups.flatMap(([, list]) => list)
   const cats = ['전체', ...groups.map(([c]) => c)]
   const list = cat === '전체' ? all : (groups.find(([c]) => c === cat)?.[1] ?? [])
-  const count = all.filter((it) => it.isShared === true).length
+  // 지금 탭에서 공개한 옷 수 (뒤의 '/ M벌'도 지금 탭의 옷 수라 같은 범위로 센다, #231 재리뷰 2번)
+  const count = list.filter((it) => it.isShared === true).length
   // 서버가 공개 여부를 주는지 (주지 않으면 null이라 모름)
   const known = all.every((it) => it.isShared === true || it.isShared === false)
   // 지금 보이는 옷이 모두 공개면 '모두 해제', 아니면 '모두 선택'
@@ -63,10 +65,10 @@ export function ShareGrid() {
   }
   if (!known) return <div className="pad"><p className="empty">아직 공개 설정을 쓸 수 없어요<br />잠시 후 다시 시도해 주세요</p></div>
   return (
-    <>
+    <div className="share-grid">
       <div className="tabs cm-tabs left">{cats.map((c) => <button key={c} className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>{c}</button>)}</div>
       <div className="pad">
-        <div className="cm-count"><span>공개 {count}벌 · {list.length}벌</span>
+        <div className="cm-count"><span>공개 {count}벌 / {list.length}벌</span>
           <button className="link" disabled={pending.size > 0} onClick={() => { void change(list.filter((it) => it.isShared !== !allOn).map((it) => it.id), !allOn) }}>{allOn ? '모두 해제' : '모두 선택'}</button></div>
         <div className="cm-grid">
           {list.map((it) => {
@@ -81,7 +83,7 @@ export function ShareGrid() {
           })}
         </div>
       </div>
-    </>
+    </div>
   )
 }
 

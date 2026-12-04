@@ -68,7 +68,8 @@ export function ClosetDetailView({ d, onEdit, onDelete }: { d: ClosetDetail; onE
   const setShared = useSetShared()
   // 같은 옷의 추천 제외를 바꾸는 중이면(옷장의 '다시 추천받기'에서 보낸 것 포함) 버튼을 막는다
   const busy = usePendingExcludes().has(d.id)
-  /** 친구 공개 바꾸기. 성공하면 창을 닫고 알린다(목록·상세는 훅이 다시 받는다) */
+  /** 친구 공개 바꾸기. 성공하면 창을 닫고 알린다.
+   *  목록·상세 캐시의 그 옷 값은 훅(useSetShared)이 바로 고치고, 서버에서 다시 받는 것은 끝난 뒤 이 창이 한다(onSettled) */
   const toggleShare = () => {
     if (setShared.isPending || d.isShared === null) return
     const shared = !d.isShared

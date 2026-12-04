@@ -1,7 +1,9 @@
 // 옷장(서버 옷) 데이터를 TanStack Query로 읽고 바꾸는 훅. 요청 함수는 api/items.ts 것을 그대로 쓴다.
 // 쿼리 키(캐시 이름)는 itemKeys로만 만든다. 이름이 같으면 같은 데이터라서, 여러 화면이 같은 키로 부르면 요청은 한 번만 간다.
 // 옷을 바꾼 뒤(삭제·이름·메모·추천 제외·새로 넣기)에는 invalidateItems로 관련 캐시를 '오래됨'으로 표시해 다시 받게 한다.
-// 무효화는 기다리지 않는다(void): 기다리면 다시 받기가 끝날 때까지 '저장했어요' 알림과 창 닫기가 늦어진다
+// 무효화는 기다리지 않는다(void): 기다리면 다시 받기가 끝날 때까지 '저장했어요' 알림과 창 닫기가 늦어진다.
+// 예외: 친구 공개(useSetShared)는 훅이 캐시 값만 바로 고치고 무효화는 부르는 쪽이 한다. 여러 벌을 바꾸는 공개 설정 칸(ShareGrid)은
+//   다 보낸 뒤 무효화를 한 번 기다리고 나서 칸을 푼다(그 전에 풀면 예전 값이 잠깐 보인다)
 // 다시 받는 동안에는 전에 받은 목록을 그대로 보여 주다가 새 목록이 오면 바꿔 끼운다 (목록이 '불러오는 중'으로 줄어들어 스크롤이 튀지 않음)
 import { useMutation, useMutationState, useQuery } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/error'
@@ -38,7 +40,8 @@ export const EXCLUDE_TOAST = {
   included: '다시 추천에 넣을게요',
 }
 
-/** 서버 옷을 바꾸는 요청(수정·추천 제외·삭제)이 실패했을 때. 이미 없는 옷(404)이면 창을 닫는다 (캐시는 요청 훅이 무효화해 목록에서 빠진다).
+/** 서버 옷을 바꾸는 요청(수정·추천 제외·삭제·친구 공개)이 실패했을 때. 이미 없는 옷(404)이면 창을 닫는다 (캐시는 요청 훅이 무효화해 목록에서 빠진다.
+ *  친구 공개 useSetShared만 예외로, 훅이 무효화하지 않고 부르는 쪽이 끝난 뒤 다시 받는다).
  *  로그인이 풀린 401은 queries/client.ts가 맡으므로 알리지 않는다. 그 밖의 실패는 창을 그대로 두고 알림만 띄워 다시 누를 수 있게 한다 */
 export function itemChangeFailed(e: unknown) {
   if (isUnauthorized(e)) return
@@ -129,6 +132,9 @@ function patchShared(id: string, shared: boolean) {
 export const useSetShared = () => useMutation({
   mutationKey: ['items', 'share'],
   mutationFn: ({ id, shared }: { id: string; shared: boolean }) => itemsApi.updateItem(id, { shared }),
+  // 보내기 전에 진행 중인 옷장 다시 받기를 멈춘다: 창을 열며 시작된 다시 받기가 [모두 선택] 도중에 도착하면
+  // 이미 바꾼 칸이 잠깐 예전 값으로 돌아갈 수 있어서 (#231 재리뷰 4번). 멈춘 다시 받기는 끝난 뒤 부르는 쪽의 무효화가 다시 한다
+  onMutate: async () => { await queryClient.cancelQueries({ queryKey: itemKeys.all }) },
   onSuccess: (_d, v) => patchShared(v.id, v.shared),
 })
 

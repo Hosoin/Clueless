@@ -226,7 +226,7 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
  * 가짜 데이터 상태(VITE_MOCK_CLOSET=true)면 서버 대신 아래 mockCloset을 쓴다. */
 
 /** 옷장 목록의 옷 한 벌. 카드에는 사진과 이름만 보여 준다. name·previewUrl은 null일 수 있다.
- *  isShared: 친구에게 공개한 옷인지 (서버 shareYn 'Y'/'N', 12/4 BE #229, 운영 배포 df3fb16). 응답에 칸이 없으면 null(모름) — 예전 서버(배포 전 VM 등)에서도 깨지지 않게.
+ *  isShared: 친구에게 공개한 옷인지 (서버 shareYn 'Y'/'N', 12/4 BE #229. 배포 여부는 API_CONTRACTS.md의 [확인 필요]). 응답에 칸이 없으면 null(모름) — 예전 서버에서도 깨지지 않게.
  *  목록이 아닌 곳(홈의 추천 옷 등)에서 이 모양을 만들 때는 빼도 된다(없음 = 모름) */
 export type ClosetListItem = { id: string; name: string | null; previewUrl: string | null; isShared?: boolean | null }
 
