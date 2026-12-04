@@ -66,6 +66,8 @@ class RecommendationSelectionPostgresTest {
         sql.sql("UPDATE closet_items SET disp_yn='N' WHERE id=?").param(top).update();
         sql.sql("UPDATE closet_items SET recommend_yn='N' WHERE id=?").param(bottom).update();
 
+        // 추천 b에는 기본 옷(목업)이 섞여 있었음 → 고르면 캘린더에도, a로 바꾸면 빠짐
+        sql.sql("UPDATE outfit_recs SET mockups = '[\"mock:outer/coat_black\"]'::jsonb WHERE request_id=?").param(b).update();
         service.select(owner, a);
         long active = activeCalendar(owner);
         assertThat(selectedToday(owner)).containsExactly(a);
@@ -78,6 +80,8 @@ class RecommendationSelectionPostgresTest {
             assertThat(activeCalendar(owner)).isEqualTo(active);
             assertThat(calendarItems(active)).containsExactlyInAnyOrderElementsOf(
                     selection.equals(a) ? List.of(top, bottom) : List.of(bottom, coat));
+            assertThat(sql.sql("SELECT mockups::text FROM outfit_calendar WHERE id=?").param(active).query(String.class).single())
+                    .isEqualTo(selection.equals(a) ? "[]" : "[\"mock:outer/coat_black\"]");
             assertThat(savedOutfits(owner)).isEqualTo(existing);
         }
         assertThat(savedOutfits(other)).isEqualTo(otherExisting);

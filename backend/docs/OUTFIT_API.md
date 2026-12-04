@@ -107,7 +107,7 @@
 
 인증 검증을 먼저 하므로 잘못된 본문도 미인증이면 400 대신 401/403 등이 먼저 반환될 수 있다. Content-Type 불일치(예: 415), 메서드 오류 및 프록시 오류는 위 전용 handler 밖에서 발생할 수 있어 동일 `code` JSON을 전제하지 않는다.
 
-> 목업 저장 최신 로컬 계약: `requestId` POST는 `history_details`가 있는 신규 추천의 목업 스냅샷도 복사한다. legacy(`history_details IS NULL`)도 `outfit_recs.mockups`의 ID를 today 조회와 같은 v1 규칙으로 복원해 목업 상세 객체(ID·이름·카테고리·검증된 Blob 키)를 `saved_outfits.mockups`에 저장하고 GET 목록에 표시한다. 스냅샷과 목업 ID 집합이 불일치하거나 목업 데이터 검증에 실패하면 일부만 저장하지 않고 `503`으로 전체 요청을 실패시킨다. 실제 의류 1벌 이상 제약은 유지한다. `calendarDate` POST는 실제 의류만 복사한다. 중복은 실제 의류 ID 집합과 목업 ID 집합이 **모두** 같은 경우이며 순서는 무관하다. PUT은 실제 의류 구성만 전체 교체하고 기존 목업을 보존하며, 보존된 목업까지 포함해 중복을 판정한다. 캘린더 배정·조회는 실제 의류만 다룬다. 기존 저장 코디의 목업은 복원/backfill하지 않는다.
+> 목업 저장 최신 로컬 계약: `requestId` POST는 `history_details`가 있는 신규 추천의 목업 스냅샷도 복사한다. legacy(`history_details IS NULL`)도 `outfit_recs.mockups`의 ID를 today 조회와 같은 v1 규칙으로 복원해 목업 상세 객체(ID·이름·카테고리·검증된 Blob 키)를 `saved_outfits.mockups`에 저장하고 GET 목록에 표시한다. 스냅샷과 목업 ID 집합이 불일치하거나 목업 데이터 검증에 실패하면 일부만 저장하지 않고 `503`으로 전체 요청을 실패시킨다. 실제 의류 1벌 이상 제약은 유지한다. `calendarDate` POST는 실제 의류와 그 날짜의 기본 옷(#186, 저장 코디 스냅샷으로)을 복사한다. **내 옷이 한 벌도 없는 날짜(기본 옷만)는 저장 코디로 옮길 수 없어 `409`** — 의도된 동작이며, 저장 버튼을 막는 화면 처리는 프론트 담당이다(12/3 결정). 중복은 실제 의류 ID 집합과 목업 ID 집합이 **모두** 같은 경우이며 순서는 무관하다. PUT은 실제 의류 구성만 전체 교체하고 기존 목업을 보존하며, 보존된 목업까지 포함해 중복을 판정한다. 캘린더 배정·조회는 기본 옷도 함께 다룬다(#186, `outfit_calendar.mockups`, 015). 기존 저장 코디의 목업은 복원/backfill하지 않는다.
 >
 > `GET /api/saved-outfits`의 `items`는 실제 의류(`mock: false`) 다음에 저장한 목업(`mock: true`, `id: "mock:…"`)을 반환한다. 이미지 키는 camelCase `previewUrl`이며 today 응답의 snake_case `preview_url`과 구분한다. 목업 URL은 `/api/closet/mockup?key=…`이고 실제 의류 URL은 `/api/closet/preview?id=…`(또는 null)이다.
 >

@@ -92,7 +92,8 @@ CREATE TABLE public.outfit_calendar (
     user_id bigint NOT NULL REFERENCES public.user_info(id),
     outfit_date date NOT NULL,
     disp_yn char(1) NOT NULL DEFAULT 'Y',
-    CONSTRAINT outfit_calendar_disp_yn_chk CHECK (disp_yn IN ('Y', 'N'))
+    CONSTRAINT outfit_calendar_disp_yn_chk CHECK (disp_yn IN ('Y', 'N')),
+    mockups jsonb NOT NULL DEFAULT '[]'::jsonb  -- 기본 옷(목업) id 목록 (015)
 );
 
 CREATE UNIQUE INDEX outfit_calendar_user_date_visible_uidx

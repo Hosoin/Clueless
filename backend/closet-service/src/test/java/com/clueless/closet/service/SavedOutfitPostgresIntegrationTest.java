@@ -32,6 +32,7 @@ import org.springframework.security.web.FilterChainProxy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
@@ -86,6 +87,12 @@ class SavedOutfitPostgresIntegrationTest {
     @MockitoSpyBean
     private SavedOutfitRepository outfits;
 
+    @MockitoBean
+    private MockupCatalog mockups;
+
+    @Autowired
+    private com.clueless.closet.repository.CalendarRepository calendarRows;
+
     private MockMvc mvc;
     private long owner;
     private MockHttpSession member;
@@ -99,6 +106,9 @@ class SavedOutfitPostgresIntegrationTest {
     @BeforeEach
     void setUp(@Autowired WebApplicationContext context, @Autowired FilterChainProxy security) {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
+        // 목업 목록은 가짜: 따로 정하지 않은 기본 옷은 실제와 같은 기본값(id로 만든 종류·사진 경로)으로
+        org.mockito.Mockito.when(mockups.describe(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(i -> new MockupCatalog(null, json).describe(i.getArgument(0)));
         owner = user();
         member = memberSession(owner);
     }
@@ -163,6 +173,68 @@ class SavedOutfitPostgresIntegrationTest {
         doThrow(new DataAccessResourceFailureException("synthetic")).when(outfits).findAll(owner);
         mvc.perform(get(SAVED).session(member)).andExpect(status().isServiceUnavailable())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")).andExpect(content().string(""));
+    }
+
+    @Test
+    void calendarDateWithOnlyDefaultClothesCannotBecomeASavedOutfit() throws Exception {
+        // 의도된 동작 (12/3 결정): 캘린더에는 기본 옷만 둘 수 있지만, 내 옷이 한 벌도 없는 날짜는 저장 코디로 못 옮김 → 409
+        org.mockito.Mockito.when(mockups.exists(DENIM)).thenReturn(true);
+        String token = csrf(member);
+        String date = CALENDAR + "/" + LEAP_DAY;
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%s\"]}".formatted(DENIM)), token).andExpect(status().isNoContent());
+        write(jsonRequest(post(SAVED), "{\"calendarDate\":\"%s\"}".formatted(LEAP_DAY)), token).andExpect(status().isConflict());
+        assertThat(db.queryForObject("SELECT count(*) FROM public.saved_outfits WHERE user_id = ?", Integer.class, owner)).isZero();
+    }
+
+    @Test
+    void defaultClothesTravelThroughCalendarAndSavedOutfitsLikeOwnClothes() throws Exception {
+        String mock = "mock:bottom/denim_black";
+        org.mockito.Mockito.when(mockups.exists(mock)).thenReturn(true);
+        org.mockito.Mockito.when(mockups.describe(mock)).thenReturn(
+                new MockupCatalog.Mockup(mock, "mockups/v1/bottom/denim_black.webp", "블랙 데님", "하의"));
+        long shirt = item(owner, 1, "흰 셔츠", "상의", "CONFIRMED", "Y", null);
+        String token = csrf(member);
+        String date = CALENDAR + "/" + LEAP_DAY;
+        String mockJson = "{\"id\":\"%s\",\"name\":\"블랙 데님\",\"category\":\"하의\",\"previewUrl\":\"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp\",\"mock\":true}".formatted(mock);
+
+        // 캘린더에 내 옷 + 기본 옷
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%d\",\"%s\"]}".formatted(shirt, mock)), token).andExpect(status().isNoContent());
+        mvc.perform(get(date).session(member)).andExpect(status().isOk()).andExpect(content().json("""
+                {"date":"2024-02-29","status":"WORN","items":[
+                  {"id":"%d","name":"흰 셔츠","category":"상의","previewUrl":null}, %s ]}
+                """.formatted(shirt, mockJson), JsonCompareMode.STRICT));
+        // 한 달 보기: 내 옷 사진이 없으면 기본 옷 사진
+        mvc.perform(get(CALENDAR).param("month", "2024-02").session(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[0].previewUrl").value("/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp"));
+
+        // 캘린더 → 저장 코디로 복사
+        String created = write(jsonRequest(post(SAVED), "{\"calendarDate\":\"2024-02-29\"}"), token)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String savedId = json.readTree(created).get("savedOutfitId").stringValue();
+        mvc.perform(get(SAVED).session(member)).andExpect(status().isOk()).andExpect(content().json("""
+                {"outfits":[{"savedOutfitId":"%s","items":[
+                  {"id":"%d","name":"흰 셔츠","category":"상의","previewUrl":null}, %s ]}]}
+                """.formatted(savedId, shirt, mockJson), JsonCompareMode.LENIENT));
+
+        // 저장 코디(내 옷 + 기본 옷 스냅샷)를 다른 날에 배정 → 그 날 캘린더에도 기본 옷이 같이
+        write(jsonRequest(put(CALENDAR + "/2024-03-01"), "{\"savedOutfitId\":\"%s\"}".formatted(savedId)), token).andExpect(status().isNoContent());
+        mvc.perform(get(CALENDAR + "/2024-03-01").session(member)).andExpect(status().isOk()).andExpect(content().json("""
+                {"date":"2024-03-01","items":[{"id":"%d","name":"흰 셔츠","category":"상의","previewUrl":null}, %s ]}
+                """.formatted(shirt, mockJson), JsonCompareMode.LENIENT));
+        // 저장 코디 바꾸기는 #207대로 내 옷만 (기본 옷 id는 400), 기본 옷은 그대로
+        write(jsonRequest(put(SAVED + "/" + savedId), "{\"closetItemIds\":[\"%s\"]}".formatted(mock)), token).andExpect(status().isBadRequest());
+
+        // 목록에 없는 기본 옷·같은 기본 옷 두 번은 거절, 아무것도 안 바뀜
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"mock:bottom/skirt_black\"]}"), token).andExpect(status().isNotFound());
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%s\",\"%s\"]}".formatted(mock, mock)), token).andExpect(status().isBadRequest());
+        // 없는 기본 옷을 두 번: 중복(400)이 없는 옷(404)보다 먼저
+        String twice = "{\"closetItemIds\":[\"mock:bottom/skirt_black\",\"mock:bottom/skirt_black\"]}";
+        write(jsonRequest(put(date), twice), token).andExpect(status().isBadRequest());
+        // 날짜 상세는 내 옷과 기본 옷을 한 번의 조회로 읽는다 (모든 행에 같은 구성)
+        assertThat(calendarRows.findDate(owner, LocalDate.parse(LEAP_DAY))).isNotEmpty()
+                .allSatisfy(row -> assertThat(row.mockups()).containsExactly(mock));
+        assertThat(db.queryForObject("SELECT mockups::text FROM public.outfit_calendar WHERE user_id = ? AND outfit_date = ? AND disp_yn = 'Y'",
+                String.class, owner, LocalDate.parse(LEAP_DAY))).isEqualTo("[\"" + mock + "\"]");
     }
 
     @Test
@@ -334,7 +406,7 @@ class SavedOutfitPostgresIntegrationTest {
     }
 
     @Test
-    void putKeepsMockupsAndCalendarCopiesOnlyRealClothes() throws Exception {
+    void putKeepsMockupsAndCalendarCarriesThemBothWays() throws Exception {
         long top = item(owner, 1, "셔츠", "상의", "CONFIRMED", "Y", null);
         long coat = item(owner, 2, "코트", "아우터", "CONFIRMED", "Y", null);
         var start = kstDayStart();
@@ -350,14 +422,16 @@ class SavedOutfitPostgresIntegrationTest {
         assertThat(savedItems(differentMock)).containsExactly(coat);
         assertThat(savedItems(sameMock)).containsExactlyInAnyOrder(top, coat);
 
+        // #186: 저장 코디를 캘린더에 배정하면 기본 옷도 같이, 그 캘린더를 다시 저장하면 기본 옷도 스냅샷으로
+        org.mockito.Mockito.when(mockups.describe(DENIM)).thenReturn(
+                new MockupCatalog.Mockup(DENIM, "mockups/v1/bottom/denim_black.webp", "블랙 데님", "하의"));
         String date = CALENDAR + "/" + LEAP_DAY;
         write(jsonRequest(put(date), "{\"savedOutfitId\":\"%d\"}".formatted(target)), token).andExpect(status().isNoContent());
         mvc.perform(get(date).session(member)).andExpect(status().isOk()).andExpect(content().json("""
-                {"date":"2024-02-29","status":"WORN","items":[{"id":"%d","name":"코트","category":"아우터","previewUrl":null}]}
-                """.formatted(coat), JsonCompareMode.STRICT));
-        long fromCalendar = create(LEAP_DAY, token);
-        assertThat(savedMockups(fromCalendar)).isEqualTo("[]");
-        assertThat(savedItems(fromCalendar)).containsExactly(coat);
+                {"date":"2024-02-29","status":"WORN","items":[{"id":"%d","name":"코트","category":"아우터","previewUrl":null},
+                  {"id":"%s","name":"블랙 데님","category":"하의","previewUrl":"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp","mock":true}]}
+                """.formatted(coat, DENIM), JsonCompareMode.STRICT));
+        // 그 캘린더는 기본 옷까지 target과 같은 구성(코트 + 데님)이라 다시 저장하면 중복 409 (캘린더 → 저장의 기본 옷 스냅샷은 defaultClothesTravel… 테스트)
         write(postRequest(dateBody(LEAP_DAY)), token).andExpect(status().isConflict());
     }
 
