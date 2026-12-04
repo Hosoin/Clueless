@@ -54,7 +54,7 @@ import { useCalendarBusy, useSaveRecommendation } from '../queries/calendar'
 import { useClosetCount, useIsDeletedItem } from '../queries/items'
 import { useWeather } from '../queries/weather'
 import { useFittingRequesting, useFittingStatus, useRequestFitting } from '../queries/fitting'
-import { canFit } from '../api/fitting'
+import { CANT_FIT, canFit } from '../api/fitting'
 import { fittingPhotoModal } from '../sheets'
 import { resultKey, useFittingStore } from '../stores/fitting'
 import { useClockStore } from '../stores/clock'
@@ -66,10 +66,6 @@ import { useViewStore } from '../stores/view'
 import { loadTodayRecs, setTodayRecIndex } from '../todayRecs'
 import { GENDER_LABEL, changeGender, loadGender } from '../gender'
 import type { Gender } from '../gender'
-
-declare global {
-  interface Window { renderAvatar?: (el: HTMLElement, outfit: unknown, options?: { gender?: 'female' | 'male' }) => void }
-}
 
 /** 하루에 받을 수 있는 추천 횟수 (명세: 한국 시간 하루 5회). 배지의 'N / 5'에 쓴다 */
 const DAILY_RECS = 5
@@ -570,7 +566,9 @@ const Figure = () => <svg className="fitfig" viewBox="0 0 48 64" aria-hidden="tr
  *  4) [아바타에 입혀 보기]
  */
 function FittingStage({ rec }: { rec: Recommendation }) {
-  const avatar = loadGender() ?? 'female'
+  // 성별을 모르면 보내지 않는다(null): 서버가 프로필 성별을 쓰고, 그것도 없으면 SEX_REQUIRED 안내가 뜬다.
+  // 예전에는 'female'로 보내 남자 사용자도 여자 마네킹으로 만들어질 수 있었다 (리뷰 #220-9)
+  const avatar = loadGender()
   const result = useFittingStore((s) => s.done[resultKey(rec.requestId, avatar)])
   const job = useFittingStore((s) => s.job)
   const limited = useFittingStore((s) => s.limitDay) === useClockStore((s) => s.today)
@@ -596,7 +594,7 @@ function FittingStage({ rec }: { rec: Recommendation }) {
       </div>
     )
   }
-  const why = !canFit(rec) ? '하의나 원피스가 있는 코디만 입혀 볼 수 있어요'
+  const why = !canFit(rec) ? CANT_FIT
     : job ? '다른 코디를 입히는 중이에요. 끝나면 입혀 볼 수 있어요'
     : limited ? '오늘 아바타 피팅 5번을 모두 썼어요' : null
   return (

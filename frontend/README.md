@@ -35,7 +35,7 @@ npm run lint     # oxlint로 코드 검사
 | `src/data/` | 가짜 데이터(`seed.ts`)와 타입. 백엔드 API가 생기면 가짜 데이터 대신 `src/queries/`의 훅으로 바꾼다 |
 | `src/styles/` | `proto.css`(프로토타입 스타일) 위에 `luxe.css`(지금 디자인)를 덮어씀 |
 | `src/assets/` | 옷 사진, 커뮤니티 사진 |
-| `public/avatar.js` | 아바타 그리기 (`window.renderAvatar`). 12/3부터 홈 아바타 보기는 서버 가상 피팅 사진을 써서 부르지 않음 |
+| `public/avatar.js` | 예전 아바타 그리기 (`window.renderAvatar`). 12/3부터 홈 아바타 보기가 서버 가상 피팅 사진을 써서 `index.html`에서 불러오지 않음. 파일 삭제는 정해지면 따로 |
 | `capacitor.config.ts` | Capacitor 앱 설정 |
 | `vite.config.ts` | Vite 설정 (Capacitor용으로 `base: './'`, 개발 서버의 `/api` → 백엔드 프록시, `/api/outfits`만 추천 서비스로) |
 

@@ -4,13 +4,16 @@
 //   - PENDING이면 작업(jobId)을 저장소에 넣는다. 그 뒤 확인은 앱 맨 바깥의 FittingWatcher가 한다 (화면을 옮겨도 계속 확인하려고)
 // - 확인(useFittingStatus): GET이라 query. 끝날 때까지 pollAfterMs(3초)마다 다시 받는다 (refetchInterval)
 //   - 맡긴 지 2분이 지나면 15초마다로 늦춘다. 명세는 'FE는 2분 넘으면 멈춤'이지만, 옷 사진 정리를 최대 5분 기다리는 경우가 있어
-//     멈추면 완성 알림을 못 준다. 서버는 10분 넘게 안 끝난 작업을 FAILED로 끝내므로 확인이 끝없이 이어지지는 않는다
+//     2분에 멈추면 완성 알림을 못 준다 (이 차이는 BE에 알려 명세를 맞춘다)
+//   - 맡긴 지 12분(GIVE_UP_MS)이 지나면 확인을 멈춘다. 서버 작업자는 10분 넘은 작업을 FAILED로 끝내지만, 작업자가 꺼진 배포에서는
+//     PENDING에 머물러 15초마다 끝없이 확인하고 아바타 칸도 '다른 코디를 입히는 중'으로 막혔다 (리뷰 #220-3).
+//     멈추기·알림은 FittingWatcher가 한다
 //   - 앱이 화면에서 안 보이면(다른 앱으로 감·화면 꺼짐) 확인을 쉬고, 다시 보이면 바로 한 번 확인한다
 //     (refetchIntervalInBackground 기본값 false + 이 쿼리만 refetchOnWindowFocus 켬)
 import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/error'
 import { getFittingStatus, isFinished, requestFitting } from '../api/fitting'
-import type { FittingAvatar } from '../api/fitting'
+import type { FittingAvatar, FittingStatus } from '../api/fitting'
 import type { Recommendation } from '../api/outfits'
 import { todayDateKey } from '../data/dates'
 import { useFittingStore } from '../stores/fitting'
@@ -25,20 +28,44 @@ export const fittingKeys = {
 /** 맡긴 지 이 시간(밀리초)까지는 서버가 준 간격(3초)으로, 그 뒤에는 SLOW_POLL_MS로 확인한다 */
 const FAST_FOR_MS = 120_000
 const SLOW_POLL_MS = 15_000
+/** 맡긴 지 이 시간(밀리초)이 지나면 확인을 멈추고 작업을 지운다. 서버 만료 10분 + 여유 2분 */
+export const GIVE_UP_MS = 12 * 60_000
+/** 돌려받은 작업이 방금 만든 것인지 가릴 때 봐주는 시계 차이(밀리초). 폰 시계가 서버보다 이만큼 늦어도 새 작업으로 본다 */
+const CLOCK_SLACK_MS = 10_000
 
 /**
- * 추천 코디를 아바타에 입혀 달라고 맡긴다. mutate({ rec, avatar }).
- * - 다른 코디를 만드는 중이었으면 서버가 그 작업을 돌려준다. 이미 기억하는 작업이면 '만드는 중' 안내만 한다
+ * 돌려받은 작업이 이번에 새로 만든 작업인지. 서버는 사용자당 동시에 1개라 만들던 작업이 있으면 새로 만들지 않고 그 작업을 돌려준다.
+ * 서버가 만든 시각(createdAt)이 보낸 시각보다 앞이면 전에 만들던 작업이다 (로그아웃 뒤 다시 로그인, POST 시간 초과 뒤 다른 추천에서 누름, 다른 기기 등).
+ * createdAt이 없으면 새 작업으로 본다(예전과 같게). 더 확실하게 하려면 BE에 reused 같은 표시를 요청한다
+ */
+const isNewJob = (s: FittingStatus, sentAt: number) => s.createdAt == null || s.createdAt >= sentAt - CLOCK_SLACK_MS
+
+/**
+ * 추천 코디를 아바타에 입혀 달라고 맡긴다. mutate({ rec, avatar }). avatar가 null이면 서버가 프로필 성별을 쓴다
+ * - 이미 기억하는 작업을 돌려받으면(같은 코디를 빠르게 두 번 누름) '이미 입히는 중' 안내만 한다
+ * - 진행 중인 작업을 돌려받았는데 전에 만들던 것이면(isNewJob이 아님) 주인을 모르는 작업(requestId null)으로 둔다. 끝나면 알림과 사진 보기만 하고
+ *   지금 보는 추천에는 저장하지 않는다. 예전에는 지금 추천의 작업으로 적어서 다른 코디의 사진이 이 추천에 붙었다 (리뷰 #220-1)
  * - 429(오늘 5번 다 씀)면 오늘은 입혀 보기 버튼을 막는다. 그 밖의 실패는 알림으로 이유를 보여 준다
  */
 export const useRequestFitting = () => useMutation({
   mutationKey: ['fitting', 'request'],
-  mutationFn: ({ rec, avatar }: { rec: Recommendation; avatar: FittingAvatar }) => requestFitting(rec, avatar),
-  onSuccess: (s, { rec, avatar }) => {
+  mutationFn: ({ rec, avatar }: { rec: Recommendation; avatar: FittingAvatar | null }) => requestFitting(rec, avatar),
+  // 보낸 시각: 돌려받은 작업이 이번에 만든 것인지 가리는 데 쓴다 (isNewJob)
+  onMutate: () => ({ sentAt: Date.now() }),
+  onSuccess: (s, { rec, avatar }, ctx) => {
+    const sentAt = ctx?.sentAt ?? 0
     const store = useFittingStore.getState()
+    if (store.job?.jobId === s.jobId) return toast('이미 입히는 중이에요. 끝나면 알려 드릴게요')
+    // 바로 DONE: 같은 옷 구성·성별을 전에 만들었으면 서버가 저장한 사진을 바로 준다(횟수를 쓰지 않음). 만든 시각은 옛날이어도 이 코디의 사진이다.
+    // 서버가 돌려주는 '만들던 작업'은 늘 PENDING·RUNNING이라(BE FittingService.request의 active) DONE과 헷갈리지 않는다
     if (s.status === 'DONE' && s.imageSrc) return store.finishJob(rec.requestId, avatar, { jobId: s.jobId, imageSrc: s.imageSrc, at: Date.now() })
     if (s.status === 'FAILED') return toast('아바타에 입히지 못했어요. 다시 해 주세요')
-    if (store.job?.jobId === s.jobId) return toast('다른 코디를 입히는 중이에요. 끝나면 알려 드릴게요')
+    if (!isNewJob(s, sentAt)) {
+      // 전에 만들던 작업: 주인을 모르는 작업으로 맡겨 두면 FittingWatcher가 상태를 확인해, 끝나면 '[보기]' 알림만 띄운다(추천 사진에는 안 넣음).
+      // 맡긴 시각도 모르니 서버가 만든 시각을 쓴다 (확인을 멈출 때 GIVE_UP_MS를 셈)
+      toast('전에 맡긴 코디를 입히는 중이에요. 끝나면 이 코디를 입혀 볼 수 있어요')
+      return store.startJob({ jobId: s.jobId, requestId: null, avatar, startedAt: s.createdAt ?? Date.now() })
+    }
     store.startJob({ jobId: s.jobId, requestId: rec.requestId, avatar, startedAt: Date.now() })
   },
   onError: (e) => {
@@ -65,6 +92,8 @@ export const useFittingStatus = (jobId: string | null, startedAt: number) => use
     // 없는 작업(404)·로그인 풀림(401)은 다시 물어도 같다
     const e = q.state.error
     if (e instanceof ApiError && (e.status === 404 || e.status === 401)) return false
+    // 너무 오래 끝나지 않으면 확인을 멈춘다 (작업 지우기·알림은 FittingWatcher)
+    if (Date.now() - startedAt >= GIVE_UP_MS) return false
     return Date.now() - startedAt < FAST_FOR_MS ? (q.state.data?.pollAfterMs ?? 3000) : SLOW_POLL_MS
   },
 })

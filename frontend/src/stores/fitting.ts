@@ -10,8 +10,10 @@ import { create } from 'zustand'
 import { devtools, persist } from 'zustand/middleware'
 import type { FittingAvatar } from '../api/fitting'
 
-/** 만드는 중인 작업. requestId·avatar는 어느 추천을 어떤 마네킹에 입히는지, startedAt은 맡긴 시각(밀리초, 확인 간격을 정할 때 씀) */
-export type FittingJob = { jobId: string; requestId: string; avatar: FittingAvatar; startedAt: number }
+/** 만드는 중인 작업. requestId·avatar는 어느 추천을 어떤 마네킹에 입히는지, startedAt은 맡긴 시각(밀리초, 확인 간격·멈출 때를 정할 때 씀).
+ *  requestId가 null이면 주인을 모르는 작업이다: 맡겼더니 서버가 전에 만들던 작업을 돌려준 경우(queries/fitting.ts의 isNewJob).
+ *  끝나면 알림·사진 보기만 하고 추천 사진(done)에는 넣지 않는다. avatar가 null이면 성별을 보내지 않고 서버 프로필 성별로 맡긴 작업 */
+export type FittingJob = { jobId: string; requestId: string | null; avatar: FittingAvatar | null; startedAt: number }
 /** 완성된 사진 하나 */
 export type FittingResult = { jobId: string; imageSrc: string; at: number }
 
@@ -21,8 +23,8 @@ type FittingData = {
   limitDay: string | null
 }
 
-/** done의 키: 같은 추천이라도 마네킹 성별이 다르면 다른 사진이다 */
-export const resultKey = (requestId: string, avatar: FittingAvatar) => `${requestId}:${avatar}`
+/** done의 키: 같은 추천이라도 마네킹 성별이 다르면 다른 사진이다. 성별을 안 보냈으면(null) 'profile'(서버 프로필 성별) */
+export const resultKey = (requestId: string, avatar: FittingAvatar | null) => `${requestId}:${avatar ?? 'profile'}`
 /** done에 남겨 둘 개수. 오늘 추천은 하루 5개라 넉넉하다 */
 const KEEP = 10
 
@@ -32,7 +34,7 @@ export const useFittingStore = create<FittingData & {
   /** 작업을 맡겼을 때 (서버가 202 PENDING으로 답함) */
   startJob: (job: FittingJob) => void
   /** 사진이 완성됐을 때. 그 작업이 지금 작업이면 지운다. 오래된 사진부터 KEEP개만 남긴다 */
-  finishJob: (requestId: string, avatar: FittingAvatar, result: FittingResult) => void
+  finishJob: (requestId: string, avatar: FittingAvatar | null, result: FittingResult) => void
   /** 작업이 끝났지만 사진이 없을 때(실패·서버에서 사라짐) 지금 작업만 지운다 */
   clearJob: () => void
   setLimitDay: (day: string | null) => void
