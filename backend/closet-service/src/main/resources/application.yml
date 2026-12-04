@@ -30,6 +30,9 @@ closet:
       client-id: '${GOOGLE_CLIENT_ID:}'
       client-secret: '${GOOGLE_CLIENT_SECRET:}'
       success-url: '${FRONTEND_LOGIN_SUCCESS_URL:http://localhost:5173/home}'
+naver:
+  shopping-insight:
+    enabled: true
 springdoc:
   # API 문서: Caddy 한 주소 뒤에서 두 서비스가 겹치지 않게 /swagger/closet/ 아래에 둔다. 기본 꺼짐 (운영에서 켜지 않음)
   api-docs:
