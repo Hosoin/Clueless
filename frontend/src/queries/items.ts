@@ -8,7 +8,8 @@
 import { useMutation, useMutationState, useQuery } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/error'
 import * as itemsApi from '../api/items'
-import type { ClosetEdit, ClosetFilter, ClosetListItem } from '../api/items'
+import type { ClosetDetail, ClosetEdit, ClosetFilter, ClosetListItem } from '../api/items'
+import { isTidying } from '../api/items'
 import { CATS } from '../data/seed'
 import { calendarKeys, savedOutfitKeys } from './calendar'
 import { closeAll, toast } from '../ui'
@@ -49,8 +50,24 @@ export function itemChangeFailed(e: unknown) {
   toast(errorText(e))
 }
 
-/** 옷장 목록 (GET /api/closet/items). 실패하면 error에 ApiError가 든다. 로그인이 풀린 401은 queries/client.ts가 로그인 화면으로 보낸다 */
-export const useItems = (filter: ClosetFilter) => useQuery({ queryKey: itemKeys.list(filter), queryFn: () => itemsApi.getItems(filter) })
+/** 사진 정리 중인 옷이 있을 때 다시 받는 간격(밀리초). BE #235가 권한 5~10초 사이 */
+export const TIDY_POLL_MS = 6_000
+
+/** 옷장 목록 (GET /api/closet/items). 실패하면 error에 ApiError가 든다. 로그인이 풀린 401은 queries/client.ts가 로그인 화면으로 보낸다.
+ *  사진 정리 중(PENDING·RUNNING)인 옷이 있으면 TIDY_POLL_MS마다 다시 받고, 모두 끝나면 멈춘다 (12/4, BE #235).
+ *  옷장 화면이 떠 있을 때만 돈다(이 훅을 쓰는 화면이 사라지면 TanStack Query가 멈춤). 앱이 뒤로 가 있으면 돌지 않는다 */
+export const useItems = (filter: ClosetFilter) => useQuery({
+  queryKey: itemKeys.list(filter), queryFn: () => itemsApi.getItems(filter),
+  refetchInterval: (q) => (q.state.data?.items.some((i) => isTidying(i.tidy)) ? TIDY_POLL_MS : false),
+})
+
+/** 옷 크게 보기 창이 쓰는 상세. 창을 열 때 받은 값(d)으로 시작하고, 사진 정리 중이면 TIDY_POLL_MS마다 다시 받아
+ *  창을 연 채로 정리가 끝나도 사진·상태가 바뀌게 한다 (12/4, BE #235). 정리 중이 아니면 다시 받지 않는다 */
+export const useLiveItem = (d: ClosetDetail) => useQuery({
+  queryKey: itemKeys.detail(d.id), queryFn: () => itemsApi.getItem(d.id),
+  initialData: d, staleTime: Infinity,
+  refetchInterval: (q) => (isTidying(q.state.data?.tidy) ? TIDY_POLL_MS : false),
+}).data
 
 /**
  * 내 옷장 전체 목록 (GET /api/closet/items, 필터 없음). 옷장 화면의 기본 목록('최근 넣은 순')과 같은 캐시 키라

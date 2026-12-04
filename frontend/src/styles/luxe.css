@@ -934,3 +934,17 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 /* 아래 창 안의 공개 설정 칸(ShareGrid, 부탁 쓰기에서 엶): 창 자체에 좌우 여백(24px)이 있어 탭·격자의 여백(22px)을 뺀다.
    빼지 않으면 제목·버튼과 탭·격자의 왼쪽 줄이 어긋나고 격자가 좁아졌다 (#231 재리뷰 3번). 다른 아래 창에는 영향 없음 */
 .sheet .share-grid .cm-tabs.left,.sheet .share-grid .pad{padding-left:0;padding-right:0}
+/* ---------- 옷 사진 AI 정리 상태 (12/4, BE #235, components/TidyBadge.tsx) ---------- */
+/* 다듬는 중: 사진을 살짝 흐리게 덮고 왼쪽 아래에 둥근 표시. 실패: 흐린 글씨 표시만(오류처럼 보이지 않게). 완료는 아무것도 그리지 않음 */
+.tidy-veil{position:absolute;inset:0;background:var(--paper);opacity:.32;pointer-events:none}
+.tidy-pill{position:absolute;left:8px;bottom:8px;display:inline-flex;align-items:center;gap:5px;max-width:calc(100% - 16px);padding:5px 9px 5px 7px;border-radius:999px;background:var(--paper);border:1px solid var(--line);font-size:10.5px;line-height:1;color:var(--ink);white-space:nowrap;pointer-events:none}
+.tidy-pill.muted{color:var(--soft)}
+.tidy-pill.lg{left:12px;bottom:12px;gap:6px;padding:6px 12px 6px 10px;font-size:12px}
+.tidy-ring{display:inline-block;flex-shrink:0;width:10px;height:10px;border:1.6px solid var(--line);border-top-color:var(--ink);border-radius:50%;animation:spin-ring .9s linear infinite}
+.tidy-pill.lg .tidy-ring{width:12px;height:12px}
+.tidy-ic{flex-shrink:0;width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tidy-pill.lg .tidy-ic,.tidy-dd .tidy-ic{width:13px;height:13px}
+.tidy-dd{display:inline-flex;align-items:center;gap:6px}
+.tidy-dd.soft{color:var(--soft)}
+.lb .tidy-note{margin:2px 0 12px;font-size:12.5px;line-height:1.55}
+@media (prefers-reduced-motion:reduce){.tidy-ring{animation-duration:2.4s}}

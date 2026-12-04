@@ -37,6 +37,11 @@
 
 기본 규칙 (`queries/client.ts`): `staleTime` 30초, 창 포커스 때 다시 받지 않음, 다시 시도는 연결 실패·5xx만 1번, mutation은 다시 시도 없음, 401이면 한곳에서 로그인 화면으로.
 
+### 서버가 뒤에서 처리하는 데이터 (2026-12-04)
+
+- 옷 사진 AI 정리(`tidyStatus`, BE #235)는 확정 뒤 서버가 뒤에서 한다. 옷장 목록 `useItems`는 `PENDING`·`RUNNING`인 옷이 있을 때만 `refetchInterval`로 `TIDY_POLL_MS`(6초)마다 다시 받고, 없으면 멈춘다(그 화면이 떠 있을 때만 돈다).
+- 옷 크게 보기 창은 `useLiveItem`(상세, `initialData`로 시작)이 같은 규칙으로 다시 받아, 창을 연 채로 정리가 끝나도 바뀐다.
+
 ### 다른 사람이 바꾸는 데이터 다시 받기 (2026-12-04)
 
 - 커뮤니티 데이터(친구 목록·받은/보낸 요청, OOTD 글·댓글, 코디 부탁·조합 댓글. `COMMUNITY_KEYS` = 친구 키 + `ootdKeys.all` + `requestKeys.all`)는 다른 사람이 바꿔서, 내가 바꿀 때 무효화하는 규칙만으로는 새것이 안 보인다.

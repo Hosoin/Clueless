@@ -18,6 +18,7 @@ import { useNavigate } from 'react-router'
 import type { ClosetFilter, ClosetListItem, ClosetSort } from '../api/items'
 import { errorText } from '../api/error'
 import { ChevUp, Plus } from '../components/Icons'
+import { TidyBadge } from '../components/TidyBadge'
 import { openClosetItem } from '../components/lightbox'
 import { confirmBulkDelete } from '../components/closetBulk'
 import { CATS, COLORS } from '../data/seed'
@@ -44,12 +45,15 @@ const SORTS: readonly (readonly [label: string, sort: ClosetSort | undefined | n
 
 
 /** 옷 사진 칸: 사진이 없으면(null) 사진 자리 글자 (옷 id가 서버 id라 Ph 컴포넌트는 쓰지 않는다).
+ *  사진 위에 AI 정리 상태(TidyBadge)를 겹쳐 그린다. 정리 중인 옷이 있으면 목록은 몇 초마다 다시 받는다(useItems).
  *  따로 누르는 동작은 없다. 누르면 바깥의 카드(div)가 받아서 상세를 연다. 사진뿐 아니라 이름을 눌러도 열리게 카드 전체가 받는다.
  *  키보드로 Enter·Space를 눌러도 클릭이 카드까지 올라가서 열린다 */
 function Photo({ item, picked }: { item: ClosetListItem; picked?: boolean }) {
   return (
     <button className="ph" style={{ height: 136 }} aria-label={`${item.name ?? '옷'} ${picked === undefined ? '크게 보기' : '선택'}`} aria-pressed={picked}>
       {item.previewUrl ? <img src={item.previewUrl} alt="" /> : <p className="lbl">사진 자리</p>}
+      {/* 사진 정리 상태 (12/4, BE #235): 다듬는 중이면 흐리게 + [다듬는 중], 실패면 [원본 사진]. 완료면 아무 표시 없음 */}
+      <TidyBadge tidy={item.tidy} />
       {picked !== undefined && <Pick on={picked} />}
     </button>
   )

@@ -83,6 +83,7 @@
 | 친구 | `FriendView`, `useFriends` (`queries/friends.ts`) | 커뮤니티에서 서로 수락한 사람. 서버 친구 목록(`GET /api/friends`)을 화면용으로 바꾼 것: `user`(상대 회원 id = `friendId`, 글의 `Post.user`와 같은 칸), `nick`, `sharedCount`(친구가 공개한 옷 수). 커뮤니티 전체의 '누가 친구인지' 기준. 친구는 8자리 친구 코드(`friendTag`, `/api/auth/me`)로 찾음. `useMockStore`의 `friends`(`Friend`)는 12/3부터 화면에서 쓰지 않음 |
 | 친구 요청 | `FriendRequest`, `useFriendRequests('incoming'·'outgoing')` | 받은 요청(수락·거절), 보낸 요청(취소). `relationId`(신청 id)로 처리. `useMockStore`의 `friendIn`·`friendOut`은 12/3부터 화면에서 쓰지 않음 |
 | 친구에게 보여 줄 옷 | `isShared`(`ClosetListItem`·`ClosetDetail`), `useSetShared` | 내 옷 중 친구가 볼 수 있는 옷(서버 `shareYn`, 12/4 BE #229). '친구에게 보여 줄 옷' 화면(`CommunityShare.tsx`)과 옷 크게 보기 창에서 바꾸고, 코디 부탁 후보는 이 옷에서만 고른다. 새 옷은 비공개로 시작. 진행 중인 부탁의 후보 옷은 바꿀 수 없음(409). 예전 가짜 데이터 `shared`는 12/4부터 화면에서 쓰지 않음 |
+| 사진 정리 상태 | `TidyStatus`, `tidy`(`ClosetListItem`·`ClosetDetail`), `isTidying` | 확정한 옷 사진을 서버가 뒤에서 AI로 정리하는 상태(서버 `tidyStatus`, BE #235). 화면: `DONE` 가공 완료(표시 없음), `PENDING`·`RUNNING` 가공 중([다듬는 중]), `FAILED`·`NONE` 가공 실패([원본 사진]). 칸이 없으면 표시 안 함 |
 | 오늘 코디 올리기 (OOTD) | `CommunityOotd.tsx`, `useCreatePost` | 착용 사진 한 장(필수)과 한 줄로 친구들에게 올리는 글. 입은 옷은 넣지 않음(서버 `ootd_posts`: 사진·본문) |
 | 코디 부탁 | `RequestSummary`, `RequestDetail`, `useRequests('sent'·'received')`, `useRequest` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글 (서버, `api/outfitRequests.ts`·`queries/outfitRequests.ts`, 12/4). `requestId`, `title`, `targetDate`(필수, 마감 = 다음 날 0시), `closed`, `items`(후보 칸: `requestItemId` ≠ 옷장 `closetItemId`). 후보는 서버에서 친구에게 공개(`share_yn`)한 옷만. 예전 가짜 데이터 `Ask`는 12/4부터 화면에서 쓰지 않음 |
 | 조합 제안 | `RequestProposal`, `useSubmitProposal`, `useSelectProposal` | 친구가 후보 중 한 벌 이상 고른 옷(`requestItemIds`). 내 제안 칸 `proposalId`로 보내고 고침(처음 보낼 때 한마디가 첫 댓글). 내 부탁에서 [이걸로 입기]로 채택(`selectedProposalId`, 하나만, 바꿀 수 있음) |
@@ -100,6 +101,7 @@
 | | `useFriends`, `useFriendRequests`, `useMyFriendTag` | 친구 목록·받은/보낸 요청·내 친구 코드 (`queries/friends.ts`). 친구 여부를 따지는 화면은 목록을 불러온 뒤에 판단한다 |
 | | `refreshCommunity`, `COMMUNITY_KEYS` | 커뮤니티 데이터를 한꺼번에 다시 받기 (`queries/community.ts`). 새 커뮤니티 API의 쿼리 키는 `COMMUNITY_KEYS`에 더한다 |
 | | `useMyId`, `useMyIdQuery` | 내 회원 id(`/api/auth/me`의 `id`). 내 글·내 부탁 판단. 내 id가 있어야 그릴 수 있는 화면은 `useMyIdQuery`로 실패도 보여 준다 (`queries/ootd.ts`) |
+| | `useLiveItem`, `TIDY_POLL_MS` | 옷 크게 보기의 상세. 사진 정리 중이면 6초마다 다시 받음 (`queries/items.ts`, `useItems`도 같은 규칙) |
 | | `useDeleteItem`, `useUpdateItem`, `useSetExcluded`, `useSetCalendarDay`, `useRecommend` 등 | 서버 데이터 바꾸기 (`useMutation`). 성공하면 관련 캐시를 무효화해 다시 받는다 |
 | | `itemChangeFailed`, `EXCLUDE_TOAST` | 서버 옷 변경 실패 알림(404면 창 닫기), 추천 제외 알림 문구 (`queries/items.ts`) |
 | `src/stores/` | `useViewStore`, `useHomeStore`, `useSessionStore`, `useSettingsStore`, `useUploadStore`, `useClockStore`, `useUiStore` | 화면 상태 저장소 (Zustand). 필요한 값만 골라 읽는다: `useViewStore((s) => s.cTab)` |
@@ -122,6 +124,7 @@
 | | `Face` | 프로필 동그라미. `photo`를 주면 저장 전 사진을 미리 보여 줌 |
 | | `PostCard` | OOTD 글 카드 (2열 격자의 한 칸, 서버 글 `OotdPostView`). 커뮤니티 '오늘의 친구들'과 친구 프로필이 같이 씀 |
 | | `ShareGrid`, `ShareSheet` (`ShareGrid.tsx`) | 친구에게 보여 줄 옷 고르기 칸(공개 토글·모두 선택). '친구에게 보여 줄 옷' 화면과, 부탁 쓰기에서 여는 아래 창(`sheets.tsx`의 `shareSheet`)이 같이 씀 |
+| | `TidyBadge`, `TidyRow`, `TidyNote` (`TidyBadge.tsx`) | 옷 사진 정리 상태 표시. 사진 칸 위 배지, 크게 보기의 '사진' 줄, 안내 문구 |
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
 | | `PullRefresh` | 당겨서 새로고침. 화면(`.screen`)의 맨 처음 자식으로 넣고 `onRefresh`를 준다 |
 | | `Icons.tsx` | 선 아이콘 (`Arrow`, `Heart`, `Back`, `Plus` 등) |
