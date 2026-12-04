@@ -33,6 +33,10 @@ class SwaggerDocsTests {
         docs.path("paths").properties().forEach(p -> p.getValue().properties().forEach(op ->
                 assertThat(op.getValue().path("summary").isString()).as(op.getKey() + " " + p.getKey()).isTrue()));
         var paths = docs.path("paths");
+        var stream = paths.path("/api/notifications/stream").path("get");
+        assertThat(stream.at("/responses/200/content").has("text/event-stream")).isTrue();
+        assertThat(stream.path("responses").has("401")).isTrue();
+        assertThat(stream.path("responses").has("503")).isTrue();
         for (String[] route : new String[][] {{"/api/friends/lookup", "post"}, {"/api/friend-requests", "post"},
                 {"/api/friend-requests/{relationId}", "patch"}, {"/api/friend-requests/{relationId}", "delete"},
                 {"/api/friends/{friendId}", "delete"}}) {

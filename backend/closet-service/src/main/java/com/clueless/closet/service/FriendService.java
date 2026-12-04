@@ -2,10 +2,13 @@ package com.clueless.closet.service;
 
 import java.util.List;
 
+import com.clueless.closet.notification.NotificationEvent;
+import com.clueless.closet.notification.NotificationPublisher;
 import com.clueless.closet.repository.FriendRepository;
 import com.clueless.closet.repository.FriendRepository.Friend;
 import com.clueless.closet.repository.FriendRepository.PendingRequest;
 import com.clueless.closet.repository.FriendRepository.Target;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -17,9 +20,16 @@ import org.springframework.web.server.ResponseStatusException;
 public class FriendService {
 
     private final FriendRepository friends;
+    private final NotificationPublisher notifications;
 
     public FriendService(FriendRepository friends) {
+        this(friends, NotificationPublisher.disabled());
+    }
+
+    @Autowired
+    public FriendService(FriendRepository friends, NotificationPublisher notifications) {
         this.friends = friends;
+        this.notifications = notifications;
     }
 
     public Lookup lookup(long userId, String friendTag) {
@@ -35,7 +45,9 @@ public class FriendService {
         }
         var inserted = friends.send(userId, target.id());
         if (inserted.isPresent()) {
-            return new SendResult(inserted.get(), RelationStatus.OUTGOING_PENDING);
+            long relationId = inserted.get();
+            notifications.afterCommit(target.id(), NotificationEvent.friendRequest(relationId));
+            return new SendResult(relationId, RelationStatus.OUTGOING_PENDING);
         }
         // A fresh snapshot sees a concurrent winner; the upsert holds the pair row lock until commit.
         var status = relationStatus(userId, target.id());
@@ -49,8 +61,15 @@ public class FriendService {
         return friends.findPending(userId, incoming);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void resolve(long userId, long relationId, boolean accept) {
-        requireFound(friends.resolve(userId, relationId, accept));
+        if (accept) {
+            long requester = friends.accept(userId, relationId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            notifications.afterCommit(requester, NotificationEvent.friendAccepted(userId));
+        } else {
+            requireFound(friends.reject(userId, relationId));
+        }
     }
 
     public void cancel(long userId, long relationId) {
