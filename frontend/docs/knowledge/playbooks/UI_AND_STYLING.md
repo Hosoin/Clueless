@@ -37,6 +37,8 @@
 - 목록을 다시 불러오는 동안 목록을 "불러오는 중" 한 줄로 바꾸지 않습니다. 화면 길이가 줄어 스크롤이 맨 위로 튑니다. 전에 받은 목록을 두고 새 목록이 오면 바꿔 끼웁니다 (2026-12-01).
 - 오래 걸리는 버튼은 진행 중에 막습니다 (`useCalendarBusy`, `useOutfitsBusy` 같은 busy 훅).
 - 브라우저의 당겨서 새로고침은 `overscroll-behavior`(html `none`, `.screen` `contain`) 때문에 동작하지 않고, 폰 앱에는 아예 없습니다. 다른 사람이 바꾸는 데이터를 보여 주는 화면에는 `components/PullRefresh.tsx`를 화면(`<section className="screen">`)의 **맨 처음 자식**으로 넣습니다 (`onRefresh`는 `refreshCommunity` 등). 손가락 이벤트만 받아 컴퓨터에서는 동작하지 않습니다. 두 스크롤 방식(`scrollMode.ts`) 모두에서 맨 위인지 `scrollerOf`로 봅니다 (2026-12-04).
+- 빈 화면(`.empty`) 안의 버튼은 안내 문구 뒤에 `<br />`를 넣고 둡니다(`문구<br /><button className="btn cta">`). 빼면 버튼이 문구 옆에 붙습니다 (코디 부탁 쓰기 3단계, 2026-12-04).
+- 날짜 칸(`input type="date"`)은 아이폰 Safari가 `width:100%`를 무시하고 고유 최소 폭을 써서 창 밖으로 넘칩니다. `.field2` 안의 날짜 칸은 `luxe.css`가 기본 모양을 끄고(`appearance:none`) 최소 폭을 풉니다. 창을 `overflow-x:hidden`으로 잘라 가리지 않습니다.
 - 목록을 불러오지 못했을 때 칸을 통째로 숨기지 않습니다. '없음'과 구분이 안 됩니다. 오류 문구와 [다시 불러오기]를 보여 줍니다 (친구 화면의 `LoadNote`, 2026-12-04).
 
 ## 문구
