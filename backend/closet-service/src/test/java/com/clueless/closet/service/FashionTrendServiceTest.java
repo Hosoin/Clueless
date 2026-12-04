@@ -135,8 +135,34 @@ class FashionTrendServiceTest {
         });
     }
 
+    @Test
+    void usesRequestedTitleWhenHubKeywordMetadataDoesNotEchoTheSearchTerm() throws InterruptedException {
+        var first = new ArrayList<String>();
+        when(upstream.fetch(any(), any(), anyList())).thenAnswer(call -> {
+            LocalDate start = call.getArgument(0);
+            ObjectNode body = response(start, call.getArgument(1));
+            List<String> words = call.getArgument(2);
+            boolean firstBatch = first.isEmpty();
+            if (firstBatch) first.addAll(words);
+            for (String word : words.reversed()) {
+                var data = series(body, word, start, 20, firstBatch ? 40 : 20);
+                if (firstBatch && word.equals(first.get(1))) data.remove(6);
+            }
+            body.path("results").forEach(result -> ((ArrayNode) result.path("keyword")).set(0, "synthetic-metadata"));
+            return body;
+        });
+        service.refresh();
+        var result = service.current();
+        assertThat(result.status()).isEqualTo(Status.READY);
+        assertThat(result.asOf()).isEqualTo(END);
+        assertThat(result.rising()).extracting(Entry::keyword).containsExactly(first.get(0), first.get(2), first.get(3), first.get(4));
+        assertThat(result.rising()).allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("100"));
+        assertThat(result.falling()).isEmpty();
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"outside", "duplicate", "bad-date", "ratio", "wrong-title", "window", "incomplete"})
+    @ValueSource(strings = {"outside", "duplicate", "bad-date", "ratio", "wrong-title", "duplicate-title", "missing-result",
+            "keyword-shape", "keyword-cardinality", "window", "incomplete"})
     void badRefreshKeepsLastSnapshotUntilExpiry(String failure) throws InterruptedException {
         when(upstream.fetch(any(), any(), anyList())).thenAnswer(call -> {
             LocalDate start = call.getArgument(0), end = call.getArgument(1);
@@ -144,7 +170,8 @@ class FashionTrendServiceTest {
             List<String> words = call.getArgument(2);
             words.forEach(word -> series(body, word, start, 10, 20));
             if (!end.equals(END)) {
-                var result = (ObjectNode) body.path("results").get(0);
+                var results = (ArrayNode) body.path("results");
+                var result = (ObjectNode) results.get(0);
                 var day = (ObjectNode) result.path("data").get(0);
                 switch (failure) {
                     case "outside" -> day.put("period", start.minusDays(1).toString());
@@ -152,8 +179,12 @@ class FashionTrendServiceTest {
                     case "bad-date" -> day.put("period", "2026-11-31");
                     case "ratio" -> day.put("ratio", 101);
                     case "wrong-title" -> result.put("title", "unexpected");
+                    case "duplicate-title" -> result.put("title", words.get(1));
+                    case "missing-result" -> results.remove(0);
+                    case "keyword-shape" -> result.put("keyword", "synthetic-metadata");
+                    case "keyword-cardinality" -> result.putArray("keyword").add("one").add("two");
                     case "window" -> body.put("timeUnit", "week");
-                    case "incomplete" -> body.path("results").forEach(value -> ((ArrayNode) value.path("data")).remove(13));
+                    case "incomplete" -> results.forEach(value -> ((ArrayNode) value.path("data")).remove(13));
                     default -> throw new AssertionError(failure);
                 }
             }

@@ -121,8 +121,9 @@ public class FashionTrendService {
             String name = result.path("title").stringValue(null);
             JsonNode keyword = result.path("keyword");
             JsonNode data = result.path("data");
+            // HUB의 keyword 메타데이터는 요청 검색어와 일치하지 않을 수 있으므로 그룹명(title)으로 응답을 식별한다.
             if (name == null || !batch.contains(name) || !keyword.isArray() || keyword.size() != 1
-                    || !name.equals(keyword.get(0).stringValue(null)) || !data.isArray() || series.putIfAbsent(name, data) != null) {
+                    || !data.isArray() || series.putIfAbsent(name, data) != null) {
                 throw invalidResponse();
             }
         }
