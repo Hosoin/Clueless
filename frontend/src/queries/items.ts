@@ -9,8 +9,8 @@ import { useMutation, useMutationState, useQuery } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/error'
 import * as itemsApi from '../api/items'
 import type { ClosetDetail, ClosetEdit, ClosetFilter, ClosetListItem } from '../api/items'
-import { isTidying } from '../api/items'
 import { CATS } from '../data/seed'
+import { isTidying } from '../rules'
 import { calendarKeys, savedOutfitKeys } from './calendar'
 import { closeAll, toast } from '../ui'
 import { isUnauthorized, queryClient } from './client'
@@ -50,23 +50,41 @@ export function itemChangeFailed(e: unknown) {
   toast(errorText(e))
 }
 
-/** 사진 정리 중인 옷이 있을 때 다시 받는 간격(밀리초). BE #235가 권한 5~10초 사이 */
+/** 사진 정리 중인 옷이 있을 때 다시 받는 간격(밀리초). BE #235가 권장한 5~10초 사이 */
 export const TIDY_POLL_MS = 6_000
+/** 같은 옷들이 계속 정리 중이면 이만큼 지난 뒤 다시 받기를 멈춘다(밀리초). 정리는 보통 20초 안팎인데,
+ *  서버의 정리 작업자가 꺼져 있거나 생성 한도(429)에 걸리면 PENDING이 끝나지 않아 화면이 떠 있는 동안 끝없이 받게 된다 (#237 리뷰 3번).
+ *  멈춘 뒤에도 앱으로 돌아오기·옷을 바꾼 뒤 다시 받기 등으로 새 상태가 들어오면 그대로 반영된다 */
+export const TIDY_POLL_LIMIT_MS = 3 * 60_000
+
+/** 쿼리마다 '지금 정리 중인 옷 묶음'과 처음 본 시각. 묶음이 바뀌면(새 옷을 확정 등) 시각을 새로 잰다. 쿼리 객체가 사라지면 같이 사라진다 */
+const tidySince = new WeakMap<object, { ids: string; since: number }>()
+/** refetchInterval에 넘길 값: 정리 중인 옷이 있고, 마지막 다시 받기가 실패하지 않았고, 상한 시간 안이면 TIDY_POLL_MS, 아니면 멈춤(false).
+ *  실패(404 등)면 멈춘다: TanStack Query는 실패해도 예전 data를 두어 화면에 드러나지 않은 채 계속 받게 되기 때문이다 */
+function tidyPoll(query: { state: { error: unknown } }, tidyingIds: string[]): number | false {
+  if (!tidyingIds.length || query.state.error) { tidySince.delete(query); return false }
+  const ids = tidyingIds.join(',')
+  const seen = tidySince.get(query)
+  const since = seen && seen.ids === ids ? seen.since : Date.now()
+  tidySince.set(query, { ids, since })
+  return Date.now() - since < TIDY_POLL_LIMIT_MS ? TIDY_POLL_MS : false
+}
 
 /** 옷장 목록 (GET /api/closet/items). 실패하면 error에 ApiError가 든다. 로그인이 풀린 401은 queries/client.ts가 로그인 화면으로 보낸다.
- *  사진 정리 중(PENDING·RUNNING)인 옷이 있으면 TIDY_POLL_MS마다 다시 받고, 모두 끝나면 멈춘다 (12/4, BE #235).
+ *  사진 정리 중(PENDING·RUNNING)인 옷이 있으면 TIDY_POLL_MS마다 다시 받고, 모두 끝나거나 TIDY_POLL_LIMIT_MS가 지나거나 실패하면 멈춘다 (12/4, BE #235).
  *  옷장 화면이 떠 있을 때만 돈다(이 훅을 쓰는 화면이 사라지면 TanStack Query가 멈춤). 앱이 뒤로 가 있으면 돌지 않는다 */
 export const useItems = (filter: ClosetFilter) => useQuery({
   queryKey: itemKeys.list(filter), queryFn: () => itemsApi.getItems(filter),
-  refetchInterval: (q) => (q.state.data?.items.some((i) => isTidying(i.tidy)) ? TIDY_POLL_MS : false),
+  refetchInterval: (q) => tidyPoll(q, (q.state.data?.items ?? []).filter((i) => isTidying(i.tidy)).map((i) => i.id)),
 })
 
 /** 옷 크게 보기 창이 쓰는 상세. 창을 열 때 받은 값(d)으로 시작하고, 사진 정리 중이면 TIDY_POLL_MS마다 다시 받아
- *  창을 연 채로 정리가 끝나도 사진·상태가 바뀌게 한다 (12/4, BE #235). 정리 중이 아니면 다시 받지 않는다 */
+ *  창을 연 채로 정리가 끝나도 사진·상태가 바뀌게 한다 (12/4, BE #235). 정리 중이 아니면 다시 받지 않고, 멈추는 조건은 useItems와 같다(tidyPoll).
+ *  initialData는 캐시가 비어 있을 때만 쓰인다. 창을 열 때 fetchItem이 같은 키를 채워 두므로, 창 밖에서 바꾼 값은 캐시를 고쳐서 넘긴다(useUpdateItem) */
 export const useLiveItem = (d: ClosetDetail) => useQuery({
   queryKey: itemKeys.detail(d.id), queryFn: () => itemsApi.getItem(d.id),
   initialData: d, staleTime: Infinity,
-  refetchInterval: (q) => (isTidying(q.state.data?.tidy) ? TIDY_POLL_MS : false),
+  refetchInterval: (q) => tidyPoll(q, q.state.data && isTidying(q.state.data.tidy) ? [q.state.data.id] : []),
 }).data
 
 /**
@@ -119,6 +137,15 @@ export const fetchItem = (id: string) => queryClient.fetchQuery({ queryKey: item
 export const useUpdateItem = () => useMutation({
   mutationKey: ['items', 'update'],
   mutationFn: ({ id, edit }: { id: string; edit: ClosetEdit }) => itemsApi.updateItem(id, edit),
+  // 성공하면 상세 캐시의 이름·메모를 바로 새 값으로 바꾼다 (#237 리뷰 1번). 옷 크게 보기 창(useLiveItem)은 이 캐시를 읽어서,
+  // 바꾸지 않으면 다시 열린 창에 다시 받기가 끝날 때까지(실패하면 계속) 예전 이름·메모가 보였다
+  onSuccess: (_, { id, edit }) => {
+    queryClient.setQueryData<ClosetDetail>(itemKeys.detail(id), (old) => old && {
+      ...old,
+      ...(edit.name !== undefined ? { name: edit.name } : {}),
+      ...(edit.memo !== undefined ? { memo: edit.memo } : {}),
+    })
+  },
   onSettled: () => { void invalidateItems() },
 })
 

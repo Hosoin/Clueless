@@ -19,6 +19,7 @@ import type { ClosetFilter, ClosetListItem, ClosetSort } from '../api/items'
 import { errorText } from '../api/error'
 import { ChevUp, Plus } from '../components/Icons'
 import { TidyBadge } from '../components/TidyBadge'
+import { tidyLabel, tidyText } from '../rules'
 import { openClosetItem } from '../components/lightbox'
 import { confirmBulkDelete } from '../components/closetBulk'
 import { CATS, COLORS } from '../data/seed'
@@ -50,9 +51,10 @@ const SORTS: readonly (readonly [label: string, sort: ClosetSort | undefined | n
  *  키보드로 Enter·Space를 눌러도 클릭이 카드까지 올라가서 열린다 */
 function Photo({ item, picked }: { item: ClosetListItem; picked?: boolean }) {
   return (
-    <button className="ph" style={{ height: 136 }} aria-label={`${item.name ?? '옷'} ${picked === undefined ? '크게 보기' : '선택'}`} aria-pressed={picked}>
+    <button className="ph" style={{ height: 136 }} aria-label={`${item.name ?? '옷'} ${picked === undefined ? '크게 보기' : '선택'}${tidyLabel(item.tidy)}`} aria-pressed={picked}>
       {item.previewUrl ? <img src={item.previewUrl} alt="" /> : <p className="lbl">사진 자리</p>}
-      {/* 사진 정리 상태 (12/4, BE #235): 다듬는 중이면 흐리게 + [다듬는 중], 실패면 [원본 사진]. 완료면 아무 표시 없음 */}
+      {/* 사진 정리 상태 (12/4, BE #235): 다듬는 중이면 흐리게 + [다듬는 중], 실패(FAILED)면 [원본 사진]. 완료·정리 대상 아님(NONE)은 표시 없음.
+          화면 낭독기는 버튼의 aria-label만 읽어서 상태 글자(tidyLabel)를 거기에도 붙인다 */}
       <TidyBadge tidy={item.tidy} />
       {picked !== undefined && <Pick on={picked} />}
     </button>
@@ -207,7 +209,8 @@ export default function Closet() {
                     {i.previewUrl && <img src={i.previewUrl} alt="" />}
                     {selecting && <Pick on={sel.has(i.id)} />}
                   </button>
-                  <p>{i.name}</p>
+                  {/* 사진 정리 상태: 사진이 40px라 배지 대신 이름 아래 작은 글자 (.erow p span, tidyText) */}
+                  <p>{i.name}{tidyText(i.tidy) && <span>{tidyText(i.tidy)}</span>}</p>
                   {/* 행 전체가 상세를 여는 버튼이라, 이 버튼을 눌렀을 때는 상세가 같이 열리지 않게 클릭을 위로 올리지 않는다.
                       저장하는 동안에도 disabled를 쓰지 않는다: 비활성 버튼의 클릭은 브라우저에 따라 행으로 넘어가 상세가 열릴 수 있어서,
                       글자만 바꾸고 다시 누르면 include가 무시한다 */}

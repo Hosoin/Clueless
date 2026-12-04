@@ -109,7 +109,8 @@ export function ClosetDetailView({ d: opened, onEdit, onDelete }: { d: ClosetDet
         <dt>메모</dt><dd>{d.memo || '없음'}<button className="link alias-edit" onClick={() => onEdit('memo')}>변경</button></dd>
         <dt>종류</dt><dd>{d.cat}{d.sub ? ` · ${d.sub}` : ''}</dd>
         <dt>색</dt><dd>{d.color || '고르지 않음'}</dd>
-        {d.tidy && <><dt>사진</dt><dd><TidyRow tidy={d.tidy} /></dd></>}
+        {/* 사진 정리 상태 줄: 모름(null)·정리 대상 아님(NONE, 정리 기능 전 옷 대부분)이면 뺀다 (#237 리뷰 2번) */}
+        {d.tidy && d.tidy !== 'NONE' && <><dt>사진</dt><dd><TidyRow tidy={d.tidy} /></dd></>}
         {d.styles.length > 0 && <><dt>스타일</dt><dd>{d.styles.join(', ')}</dd></>}
         {d.tags.length > 0 && <><dt>태그</dt><dd>{d.tags.join(', ')}</dd></>}
         <dt>입은 횟수</dt><dd>{d.wearCount > 0 ? `${d.wearCount}번 입음` : '아직 안 입음'}</dd>

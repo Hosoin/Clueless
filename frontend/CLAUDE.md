@@ -83,7 +83,7 @@
 | 친구 | `FriendView`, `useFriends` (`queries/friends.ts`) | 커뮤니티에서 서로 수락한 사람. 서버 친구 목록(`GET /api/friends`)을 화면용으로 바꾼 것: `user`(상대 회원 id = `friendId`, 글의 `Post.user`와 같은 칸), `nick`, `sharedCount`(친구가 공개한 옷 수). 커뮤니티 전체의 '누가 친구인지' 기준. 친구는 8자리 친구 코드(`friendTag`, `/api/auth/me`)로 찾음. `useMockStore`의 `friends`(`Friend`)는 12/3부터 화면에서 쓰지 않음 |
 | 친구 요청 | `FriendRequest`, `useFriendRequests('incoming'·'outgoing')` | 받은 요청(수락·거절), 보낸 요청(취소). `relationId`(신청 id)로 처리. `useMockStore`의 `friendIn`·`friendOut`은 12/3부터 화면에서 쓰지 않음 |
 | 친구에게 보여 줄 옷 | `isShared`(`ClosetListItem`·`ClosetDetail`), `useSetShared` | 내 옷 중 친구가 볼 수 있는 옷(서버 `shareYn`, 12/4 BE #229). '친구에게 보여 줄 옷' 화면(`CommunityShare.tsx`)과 옷 크게 보기 창에서 바꾸고, 코디 부탁 후보는 이 옷에서만 고른다. 새 옷은 비공개로 시작. 진행 중인 부탁의 후보 옷은 바꿀 수 없음(409). 예전 가짜 데이터 `shared`는 12/4부터 화면에서 쓰지 않음 |
-| 사진 정리 상태 | `TidyStatus`, `tidy`(`ClosetListItem`·`ClosetDetail`), `isTidying` | 확정한 옷 사진을 서버가 뒤에서 AI로 정리하는 상태(서버 `tidyStatus`, BE #235). 화면: `DONE` 가공 완료(표시 없음), `PENDING`·`RUNNING` 가공 중([다듬는 중]), `FAILED`·`NONE` 가공 실패([원본 사진]). 칸이 없으면 표시 안 함 |
+| 사진 정리 상태 | `TidyStatus`, `tidy`(`ClosetListItem`·`ClosetDetail`), `isTidying`·`isTidyFailed`(`rules.ts`) | 확정한 옷 사진을 서버가 뒤에서 AI로 정리하는 상태(서버 `tidyStatus`, BE #235). 화면: `DONE` 가공 완료(표시 없음), `PENDING`·`RUNNING` 가공 중([다듬는 중]), `FAILED` 가공 실패([원본 사진]). `NONE`(사진 없는 옷·정리 기능 전 옷)과 칸이 없으면 표시 안 함 |
 | 오늘 코디 올리기 (OOTD) | `CommunityOotd.tsx`, `useCreatePost` | 착용 사진 한 장(필수)과 한 줄로 친구들에게 올리는 글. 입은 옷은 넣지 않음(서버 `ootd_posts`: 사진·본문) |
 | 코디 부탁 | `RequestSummary`, `RequestDetail`, `useRequests('sent'·'received')`, `useRequest` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글 (서버, `api/outfitRequests.ts`·`queries/outfitRequests.ts`, 12/4). `requestId`, `title`, `targetDate`(필수, 마감 = 다음 날 0시), `closed`, `items`(후보 칸: `requestItemId` ≠ 옷장 `closetItemId`). 후보는 서버에서 친구에게 공개(`share_yn`)한 옷만. 예전 가짜 데이터 `Ask`는 12/4부터 화면에서 쓰지 않음 |
 | 조합 제안 | `RequestProposal`, `useSubmitProposal`, `useSelectProposal` | 친구가 후보 중 한 벌 이상 고른 옷(`requestItemIds`). 내 제안 칸 `proposalId`로 보내고 고침(처음 보낼 때 한마디가 첫 댓글). 내 부탁에서 [이걸로 입기]로 채택(`selectedProposalId`, 하나만, 바꿀 수 있음) |
@@ -111,6 +111,7 @@
 | `src/rules.ts` | `findItem`, `hexOf` | 옷 찾기, 옷 색 |
 | | `nameOf` | 커뮤니티에 보일 이름(내 닉네임·친구 닉네임). `clothOf`(가짜 예시 옷)는 12/4부터 화면에서 쓰지 않음 |
 | | `agoLabel`, `requestLeftLabel` | 서버 시각(UTC)을 '3분 전'·'2시간 전'으로, 코디 부탁 마감까지 남은 때('3일 남음'·'마감', 서버 `closed`·`deadlineAt` 기준) |
+| | `isTidying`, `isTidyFailed`, `tidyText`, `tidyLabel` | 옷 사진 정리 상태 판단(정리 중·실패)과 짧은 글자. `tidyLabel`은 옷 카드 버튼 `aria-label` 뒤에 붙임(화면 낭독기용) |
 | | `worn`, `wornNote`, `dayLabel`, `daysSince` | "어제 입음" 같은 날짜 문구, 오늘까지 며칠 지났는지 |
 | | `eun`, `iga`, `eulreul`, `wagwa`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 과/와, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
 | | `matchText`, `fit`, `isPast` | 코디가 어울리는지 판단, 최근 입은 옷인지 |

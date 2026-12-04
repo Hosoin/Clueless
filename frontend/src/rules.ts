@@ -5,6 +5,7 @@
 // 예전 store.ts에 함께 있던 규칙을 옮겨 왔다
 import { COLORS, TRENDS, exampleItem } from './data/seed'
 import type { Hist, Item, Look, Post } from './data/types'
+import type { TidyStatus } from './api/items'
 
 import { dateKeyDaysAgo, daysBetweenDateKeys, formatDateKey, todayDateKey } from './data/dates'
 
@@ -211,3 +212,22 @@ export const propComments = (p: { user: string; say: string; ago: string; cmts?:
 export const NO_SAVE_MOCK = '기본 옷으로만 된 코디는 저장할 수 없어요. 내 옷이 한 벌이라도 들어간 코디만 저장할 수 있어요'
 /** 코디 부탁에서 안 골라도 되는 종류. 상의·하의(또는 원피스)만 있으면 한 벌이 되므로 덧입기·아우터는 고르지 않아도 제안할 수 있다 */
 export const OPTIONAL_CATS: readonly string[] = ['덧입기', '아우터']
+
+/* ---------- 옷 사진 AI 정리 상태 (12/4, BE #235, #237) ----------
+ * 화면 기준: PENDING·RUNNING 가공 중 [다듬는 중] / DONE 가공 완료(표시 없음) / FAILED 가공 실패 [원본 사진] /
+ * NONE·모름(null) 표시 없음. NONE은 사진 없는 옷과 정리 기능 전에 확정한 옷 전부라 표시하지 않는다(#237 리뷰 2번).
+ * 표시 컴포넌트는 components/TidyBadge.tsx, 다시 받기는 queries/items.ts(tidyPoll)가 이 함수들을 쓴다 */
+
+/** 아직 정리 중인지 (대기·진행 중). 이런 옷이 있으면 옷장 목록·상세를 몇 초마다 다시 받는다 */
+export const isTidying = (t: TidyStatus | null | undefined) => t === 'PENDING' || t === 'RUNNING'
+
+/** 가공 실패로 보여 줄지 (FAILED만) */
+export const isTidyFailed = (t: TidyStatus | null | undefined) => t === 'FAILED'
+
+/** 상태를 짧은 글자로: 정리 중 '사진 다듬는 중', 실패 '원본 사진', 그 밖(DONE·NONE·모름)은 빈 문자열.
+ *  추천 제외 목록의 이름 아래 글자(사진이 40px라 배지가 들어가지 않음)와 tidyLabel이 쓴다 */
+export const tidyText = (t: TidyStatus | null | undefined) => (isTidying(t) ? '사진 다듬는 중' : isTidyFailed(t) ? '원본 사진' : '')
+
+/** 옷 카드 버튼의 aria-label 뒤에 붙일 상태 글자 (#237 리뷰 4번). 버튼이 aria-label로 이름을 읽어 줘서
+ *  안의 배지 글자(TidyBadge)는 화면 낭독기가 읽지 않기 때문이다. 표시가 없는 상태면 빈 문자열 */
+export const tidyLabel = (t: TidyStatus | null | undefined) => (tidyText(t) ? `, ${tidyText(t)}` : '')

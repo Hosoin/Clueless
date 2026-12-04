@@ -236,12 +236,12 @@ export type ClosetListItem = { id: string; name: string | null; previewUrl: stri
 /** 옷 사진 AI 정리(가공) 상태 (12/4, BE #235). 확정한 뒤 서버가 뒤에서 사진을 정리한다(보통 20초 안팎).
  *  - PENDING: 대기 · RUNNING: 진행 중 → 화면은 가공 중 [다듬는 중]
  *  - DONE: 완료(사진 주소가 정리 사진을 줌) → 화면은 가공 완료(표시 없음)
- *  - FAILED: 실패, 다시 시도하지 않음(원래 사진 그대로) · NONE: 정리 대상 아님(사진 없음) → 화면은 가공 실패 [원본 사진].
- *    NONE도 정리된 사진이 없다는 점이 같아 실패와 같게 보여 준다 (12/4 사용자 결정, components/TidyBadge.tsx)
+ *  - FAILED: 실패, 다시 시도하지 않음(원래 사진 그대로) → 화면은 가공 실패 [원본 사진]
+ *  - NONE: 정리 대상 아님. 사진이 없는 옷과 정리 기능 전에 확정한 옷 전부(BE 009 마이그레이션이 기존 옷을 NONE으로 채움, 확정 때만 PENDING)
+ *    → 화면은 아무 표시도 하지 않는다. 처음에는 실패와 같게 보였으나 기존 옷 거의 전부에 [원본 사진]이 붙어 바꿨다 (#237 리뷰 2번)
+ *  상태를 화면 문구로 바꾸는 판단(isTidying·tidyText 등)은 rules.ts에 있다 (api/는 요청·응답 검사만)
  *  응답에 칸이 없으면(BE #235 배포 전 서버) null이고, 화면은 아무 표시도 하지 않는다 */
 export type TidyStatus = 'NONE' | 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED'
-/** 아직 정리 중인지 (대기·진행 중). 이런 옷이 있으면 옷장 목록·상세를 몇 초마다 다시 받는다 */
-export const isTidying = (t: TidyStatus | null | undefined) => t === 'PENDING' || t === 'RUNNING'
 
 /** 옷장 목록. totalCount는 필터를 적용한 뒤의 개수다 (빈 결과는 404가 아니라 totalCount 0, items 빈 배열) */
 export type ClosetList = { totalCount: number; items: ClosetListItem[] }

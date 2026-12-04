@@ -46,7 +46,7 @@ frontend/
 ├─ src/
 │  ├─ main.tsx            진입점: 글꼴·CSS 불러오기, HashRouter로 App 감싸기
 │  ├─ App.tsx             주소(Route) ↔ 화면 연결표
-│  ├─ rules.ts            상태가 없는 규칙·계산: 조사, 날짜 문구, 홈 줄 계산(lists·comboOf), 어울림 점수(fit)
+│  ├─ rules.ts            상태가 없는 규칙·계산: 조사, 날짜 문구, 홈 줄 계산(lists·comboOf), 어울림 점수(fit), 옷 사진 정리 상태(isTidying·tidyText)
 │  ├─ actions.ts          여러 저장소를 함께 바꾸는 일: 로그아웃 정리(clearMe), 하단 탭 다시 누르기(resetTab), 날짜 바뀜(rollDay)
 │  ├─ ui.tsx              toast, 아래 창(sheet), 가운데 창(modal)을 여닫는 함수, 권한 묻기, showIn (상태는 stores/ui.ts, 그리는 건 components/Overlays.tsx)
 │  ├─ nav.ts              컴포넌트 밖에서 화면 이동 (go, toLogin, openPost)

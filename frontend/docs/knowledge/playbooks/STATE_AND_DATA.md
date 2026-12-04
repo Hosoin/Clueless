@@ -39,8 +39,9 @@
 
 ### 서버가 뒤에서 처리하는 데이터 (2026-12-04)
 
-- 옷 사진 AI 정리(`tidyStatus`, BE #235)는 확정 뒤 서버가 뒤에서 한다. 옷장 목록 `useItems`는 `PENDING`·`RUNNING`인 옷이 있을 때만 `refetchInterval`로 `TIDY_POLL_MS`(6초)마다 다시 받고, 없으면 멈춘다(그 화면이 떠 있을 때만 돈다).
+- 옷 사진 AI 정리(`tidyStatus`, BE #235)는 확정 뒤 서버가 뒤에서 한다. 옷장 목록 `useItems`는 `PENDING`·`RUNNING`인 옷이 있을 때만 `refetchInterval`로 `TIDY_POLL_MS`(6초)마다 다시 받고, 없으면 멈춘다(그 화면이 떠 있을 때만 돈다). 같은 옷 묶음이 `TIDY_POLL_LIMIT_MS`(3분) 넘게 정리 중이거나 마지막 다시 받기가 실패하면(TanStack Query는 실패해도 예전 `data`를 둬서 드러나지 않음) 멈춘다(`tidyPoll`).
 - 옷 크게 보기 창은 `useLiveItem`(상세, `initialData`로 시작)이 같은 규칙으로 다시 받아, 창을 연 채로 정리가 끝나도 바뀐다.
+- `initialData`는 캐시가 비어 있을 때만 쓰인다. 창을 열 때 `fetchItem`이 같은 키를 채우므로, 창 밖에서 바꾼 값(이름·메모)은 `useUpdateItem`의 `onSuccess`가 상세 캐시를 고쳐서 넘긴다 (#237 리뷰 1번).
 
 ### 다른 사람이 바꾸는 데이터 다시 받기 (2026-12-04)
 
