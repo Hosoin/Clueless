@@ -145,6 +145,14 @@ public class OutfitRequestRepository {
                 """).param("id", id).query(Boolean.class).single();
     }
 
+    public void lockExistingCandidateItems(long id) {
+        jdbc.sql("""
+                SELECT c.id FROM public.outfit_request_items ri
+                JOIN public.closet_items c ON c.id = ri.closet_item_id
+                WHERE ri.request_id = :id ORDER BY c.id FOR SHARE OF c
+                """).param("id", id).query(Long.class).list();
+    }
+
     public List<Long> candidateIds(long id) {
         return jdbc.sql("""
                 SELECT closet_item_id FROM public.outfit_request_items WHERE request_id = :id ORDER BY position

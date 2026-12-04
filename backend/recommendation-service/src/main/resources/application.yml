@@ -6,6 +6,9 @@ spring:
     username: '${DB_USER:clueless_app}'
     password: '${DB_PASSWORD}'
     hikari:
+      # 팀 DB는 최대 100개: 로컬에서 띄운 서비스마다 기본 10개씩 잡아 12/3에 97개까지 찼다
+      maximum-pool-size: 5
+      minimum-idle: 1
       data-source-properties:
         sslmode: verify-full
         sslrootcert: '${DB_CA_CERT}'

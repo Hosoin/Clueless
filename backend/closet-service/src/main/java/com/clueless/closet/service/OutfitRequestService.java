@@ -62,6 +62,10 @@ public class OutfitRequestService {
             requireOpen(current.targetDate());
             throw notFound();
         }
+        if (dateChanged && patch.items() == null) {
+            // A date extension must hold candidate locks through commit, even if it crosses KST midnight.
+            requests.lockExistingCandidateItems(id);
+        }
         requireOpen(current.targetDate());
         requireNewDate(patch.targetDate());
         if (itemsChanged) {

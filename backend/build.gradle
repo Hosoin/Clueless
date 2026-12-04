@@ -58,6 +58,11 @@ subprojects {
 }
 
 project(':closet-service') {
+    tasks.withType(Test).configureEach {
+        // Opt in only in tests that supply blank credentials or mock the upstream.
+        systemProperty 'naver.shopping-insight.enabled', 'false'
+    }
+
     dependencies {
         implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
         implementation 'com.azure:azure-storage-blob:12.37.2'

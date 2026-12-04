@@ -1,4 +1,4 @@
-// 홈: 오늘의 코디를 돌려 맞추고, 아래로 내리면 트렌드 (담당: A)
+// 홈: 오늘의 코디를 돌려 맞추고, 아래에서 패션 클릭 추이 랭킹을 확인한다 (담당: A)
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Arrow, SpinIc } from '../components/Icons'
@@ -119,7 +119,7 @@ export default function Home() {
         <div className="ref">
           {S.pref.mode === 'taste'
             ? <>내 취향 <b>{S.pref.styles.join('·')}</b>에 맞춰 골랐어요</>
-            : tr ? <>참고한 유행 <b>{tr.k}</b> · Google 트렌드 {tr.why}</> : '참고한 유행 없음 · 오래 안 입은 옷 위주로 골랐어요'}
+            : tr ? <>예시 코디 키워드 <b>{tr.k}</b></> : '오래 안 입은 옷 위주로 골랐어요'}
         </div>
         <p className="note">{note}</p>
         <div className="toggles"><button className="tg" aria-pressed={S.fresh} onClick={() => keepSel(() => { S.fresh = !S.fresh })}>최근 입은 옷 빼고 추천</button></div>
@@ -275,56 +275,163 @@ function saveModal(c: Combo, goSaved: () => void) {
 }
 
 /* ---------- 홈 아래 트렌드 ---------- */
-let tSel = 0, tUp = true, tResult = false
+type TrendEntry = { keyword: string; changePercent: number }
+const trendMessages = {
+  LOADING: '랭킹을 불러오고 있어요',
+  ERROR: '랭킹을 불러오지 못했어요',
+  DISABLED: '아직 제공하지 않는 기능이에요',
+  PREPARING: '랭킹을 준비하고 있어요',
+  READY: '',
+  STALE: '갱신이 지연되어 이전 기준의 랭킹을 보여드려요',
+  EXPIRED: '이전 데이터가 만료되어 랭킹을 표시할 수 없어요',
+} as const
+
+const trendCategories = { men: '남성의류', women: '여성의류' } as const
+type TrendCategory = keyof typeof trendCategories
+type TrendData = {
+  status: Exclude<keyof typeof trendMessages, 'LOADING' | 'ERROR'>
+  asOf: string | null
+  expiresAt: string | null
+} & Record<TrendCategory, { rising: TrendEntry[] }>
+
+// 실제 클릭 추이 랭킹만 표시한다. 위의 프로토타입 코디는 이 API와 별개다.
 function Trend() {
+  const [data, setData] = useState<TrendData | null>(null)
+  const [failed, setFailed] = useState(false)
+  const retry = useRef<() => void>(null)
+  const [category, setCategory] = useState<TrendCategory>('men')
+  const [keyword, setKeyword] = useState<string | null>(null)
+  useEffect(() => {
+    let pending: AbortController | undefined
+    let requestTimeout = 0, expiryTimeout = 0
+    let expiry: { snapshot: number; wall: number; monotonic: number } | undefined
+    const remaining = () => expiry ? Math.min(expiry.wall - Date.now(), expiry.monotonic - performance.now()) : 0
+    const expired = (current: TrendData): TrendData => ({ ...current, status: 'EXPIRED', men: { rising: [] }, women: { rising: [] } })
+    const expire = () => {
+      if (expiry) expiry.monotonic = 0
+      setData((current) => current?.status === 'READY' || current?.status === 'STALE' ? expired(current) : current)
+    }
+
+    const refresh = () => {
+      // 백그라운드에서 만료 콜백이 지연되어도 화면 복귀 시 응답을 기다리지 않는다.
+      if (expiry && remaining() <= 0) expire()
+      if (pending || document.visibilityState !== 'visible') return
+      const controller = new AbortController()
+      const started = performance.now()
+      pending = controller
+      requestTimeout = window.setTimeout(() => { setFailed(true); controller.abort() }, 5000)
+      fetch('/api/fashion/trends', { signal: controller.signal, headers: { Accept: 'application/json' } })
+        .then(async (response) => {
+          if (!response.ok) throw new Error('랭킹 조회 실패')
+          const result = await response.json() as TrendData
+          if (controller.signal.aborted) return
+          setFailed(false)
+          const snapshot = Date.parse(result.expiresAt ?? '')
+          if (expiry && snapshot < expiry.snapshot) return
+          if (result.status === 'READY' || result.status === 'STALE') {
+            const serverDate = Date.parse(response.headers.get('Date') ?? '')
+            // 로컬 시계 오차와 응답 지연으로 수명이 늘지 않게 HTTP Date의 초 단위 오차와 왕복 시간을 뺀다.
+            const ttl = snapshot - serverDate - 1000 - (performance.now() - started)
+            const left = snapshot === expiry?.snapshot ? Math.min(ttl, remaining()) : ttl
+            window.clearTimeout(expiryTimeout)
+            if (Number.isFinite(snapshot)) expiry = { snapshot, wall: Date.now() + left, monotonic: performance.now() + left }
+            if (!(left > 0)) {
+              setData(expired(result))
+              return
+            }
+            expiryTimeout = window.setTimeout(expire, left)
+          } else {
+            window.clearTimeout(expiryTimeout)
+            if (expiry) expiry.monotonic = 0
+          }
+          setData(result)
+        })
+        .catch(() => { if (!controller.signal.aborted) setFailed(true) })
+        .finally(() => { window.clearTimeout(requestTimeout); pending = undefined })
+    }
+    retry.current = refresh
+    refresh()
+    const interval = window.setInterval(refresh, 5 * 60 * 1000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      retry.current = null
+      document.removeEventListener('visibilitychange', refresh)
+      window.clearInterval(interval)
+      window.clearTimeout(expiryTimeout)
+      window.clearTimeout(requestTimeout)
+      pending?.abort()
+    }
+  }, [])
+
+  const status = data?.status ?? (failed ? 'ERROR' : 'LOADING')
+  const showRanking = status === 'READY' || status === 'STALE'
+  const entries = showRanking ? data?.[category]?.rising ?? [] : []
+  const selected = entries.find((entry) => entry.keyword === keyword) ?? entries[0]
+  return (
+    <>
+      <div className="tdiv" id="h-trend">
+        <p className="eyebrow">패션 클릭 추이</p><h2>Fashion <i>Trends</i></h2>
+        <p className="lead">최근 완료된 7일과 그 직전 7일의 평균 클릭 추이를 비교한 카테고리별 상승 순위예요</p>
+      </div>
+      <div className="pad">
+        <p className="note">출처: 네이버 쇼핑인사이트 · 과거 데이터로 계산한 자체 순위이며 예측이나 네이버 공식 순위가 아니에요</p>
+        {data?.asOf && <p className="note">데이터 기준일: <time dateTime={data.asOf}>{data.asOf}</time> (한국시간)</p>}
+        {trendMessages[status] && <p className="empty" role="status">{trendMessages[status]}</p>}
+        {(status === 'ERROR' || status === 'PREPARING' || status === 'EXPIRED') && (
+          <button className="btn" onClick={() => retry.current?.()}>다시 확인</button>
+        )}
+        {showRanking && <>
+          <div className="seg" id="t-seg">
+            {(Object.keys(trendCategories) as TrendCategory[]).map((tab) => (
+              <button key={tab} className={category === tab ? 'on' : ''} aria-pressed={category === tab}
+                onClick={() => { setCategory(tab); setKeyword(null) }}>{trendCategories[tab]}</button>
+            ))}
+          </div>
+          <div className="list" style={{ marginTop: 16 }}>
+            {entries.map((entry, rank) => (
+              <button key={entry.keyword} className={`li trow ${entry === selected ? 'sel' : ''}`} aria-pressed={entry === selected}
+                onClick={() => setKeyword(entry.keyword)}>
+                <p className="num">0{rank + 1}</p><p className="name">{entry.keyword}</p>
+                <p className="up">+{entry.changePercent.toLocaleString('ko-KR')}%</p>
+              </button>
+            ))}
+            {!entries.length && <p className="empty">상승한 키워드가 없어요</p>}
+          </div>
+          {selected && <TrendCloset key={`${category}:${selected.keyword}`} keyword={selected.keyword} />}
+        </>}
+      </div>
+    </>
+  )
+}
+
+// 선택한 키워드와 내 옷장 태그가 맞을 때 기존 코디 액션을 그대로 사용한다.
+function TrendCloset({ keyword }: { keyword: string }) {
   useApp()
   const resultRef = useRef<HTMLDivElement>(null)
-  const t = TRENDS[tSel], mine = S.items.filter((i) => i.tags.includes(t.k))
-  const short = t.k.split(' ').pop()
-  const title = mine.length ? (mine.length > 1 ? `내 옷장에 ${t.k}${iga(t.k)} ${mine.length}벌이나 있어요` : `내 옷장에 ${t.k}${iga(t.k)} 1벌 있어요`) : `내 옷장에 아직 ${t.k}${eun(t.k)} 없어요`
+  const [showResult, setShowResult] = useState(false)
+  const mine = S.items.filter((i) => i.tags.includes(keyword))
+  const short = keyword.split(' ').pop()
+  const title = mine.length ? `내 옷장에 ${keyword}${iga(keyword)} ${mine.length}벌 있어요` : `내 옷장에 아직 ${keyword}${eun(keyword)} 없어요`
   const it = mine.find((x) => !isRecent(x)) || mine[0]
   const look = !it ? null : it.cat === '상의' ? { top: it.id, bottom: 6, outer: 10 } : it.cat === '하의' ? { top: 1, bottom: it.id, outer: 10 } : it.cat === '아우터' ? { top: 3, bottom: 7, outer: it.id } : { top: it.id, bottom: null, outer: 10 }
   const ps = look ? ([byId(look.top), byId(look.outer), byId(look.bottom)].filter(Boolean) as Item[]) : []
-  const mm = matchText(ps)
-  const pick = (i: number) => { tSel = i; tResult = false; emit() }
-  const shown = useRef(false)
-  useEffect(() => { if (tResult && !shown.current) showIn(resultRef.current); shown.current = tResult })
+  useEffect(() => { if (showResult) showIn(resultRef.current) }, [showResult])
   return (
-    <>
-      <div className="tdiv" id="h-trend"><p className="eyebrow">이번 달 유행</p><h2>Trend <i>Forecast</i></h2><p className="lead">한 달 동안 인기가 오를 옷과 내릴 옷이에요</p></div>
-      <div className="pad">
-        <div className="seg" id="t-seg">
-          {[true, false].map((up) => (
-            <button key={String(up)} className={tUp === up ? 'on' : ''} onClick={() => { tUp = up; pick(TRENDS.findIndex((x) => x.up === up)) }}>{up ? '상승 랭킹' : '하락 랭킹'}</button>
-          ))}
-        </div>
-        <div className="list" style={{ marginTop: 16 }}>
-          {TRENDS.map((x, i) => [x, i] as const).filter(([x]) => x.up === tUp).map(([x, i], rank) => (
-            <button key={x.k} className={`li trow ${i === tSel ? 'sel' : ''}`} onClick={() => pick(i)}>
-              <p className="num">0{rank + 1}</p><p className="name">{x.k}</p><p className={x.up ? 'up' : 'down'}>{x.up ? '상승' : '하락'}</p>
-            </button>
-          ))}
-        </div>
-        <p className="note">Google 트렌드 검색 관심도로 예측했어요</p>
-        <div style={{ marginTop: 22 }}>
-          <p style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{title}</p>
-          <div className="grid3" style={{ marginTop: 12 }}>
-            {mine.length ? mine.slice(0, 3).map((x) => <div key={x.id}><Ph item={x} label={x.name} style={{ height: 104 }} /><p className="cap">{x.name}</p></div>)
-              : <div className="empty" style={{ gridColumn: '1/-1', padding: '20px 0' }}>{t.up ? '비슷한 옷으로 코디를 찾아볼게요' : '지금은 다른 옷에 집중해도 좋아요'}</div>}
-          </div>
-          {mine.length > 0 && t.up && !tResult && <button className="btn solid full" style={{ marginTop: 16 }} onClick={() => { tResult = true; emit() }}>이 {short}로 코디 받기</button>}
-          {tResult && look && (
-            <div className="so" style={{ marginTop: 16 }} ref={resultRef}>
-              <div className="meta"><p className="nm">{t.k}로 맞춘 코디</p><button className="link" style={{ minHeight: 32 }} onClick={() => { tResult = false; emit() }}>닫기</button></div>
-              <div className="pair">{ps.map((p) => <div className="slot" key={p.id}><Ph item={p} label={p.cat} /><p className="cap">{p.cat}</p></div>)}</div>
-              <p style={{ margin: 0, fontSize: 13 }}>{ps.map((p) => p.name).join(' + ')}</p>
-              <div className="match" style={{ marginTop: 8 }}><span className={`dot ${mm.hit ? '' : 'grey'}`} /><p>{mm.t}</p></div>
-              <TrendActs ps={ps} look={look} />
-            </div>
-          )}
-        </div>
+    <div style={{ marginTop: 22 }}>
+      <p style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{title}</p>
+      <div className="grid3" style={{ marginTop: 12 }}>
+        {mine.slice(0, 3).map((x) => <div key={x.id}><Ph item={x} label={x.name} style={{ height: 104 }} /><p className="cap">{x.name}</p></div>)}
       </div>
-    </>
+      {mine.length > 0 && !showResult && <button className="btn solid full" style={{ marginTop: 16 }} onClick={() => setShowResult(true)}>이 {short}로 코디 받기</button>}
+      {showResult && look && (
+        <div className="so" style={{ marginTop: 16 }} ref={resultRef}>
+          <div className="meta"><p className="nm">{keyword}로 맞춘 예시 코디</p><button className="link" style={{ minHeight: 32 }} onClick={() => setShowResult(false)}>닫기</button></div>
+          <div className="pair">{ps.map((p) => <div className="slot" key={p.id}><Ph item={p} label={p.cat} /><p className="cap">{p.cat}</p></div>)}</div>
+          <p style={{ margin: 0, fontSize: 13 }}>{ps.map((p) => p.name).join(' + ')}</p>
+          <TrendActs ps={ps} look={look} />
+        </div>
+      )}
+    </div>
   )
 }
 function TrendActs({ ps, look }: { ps: Item[]; look: { top: number; bottom: number | null; outer: number } }) {

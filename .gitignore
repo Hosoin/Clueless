@@ -50,3 +50,6 @@ weights/
 
 # macOS metadata
 .DS_Store
+
+# IDE build output
+/backend/*/bin/
