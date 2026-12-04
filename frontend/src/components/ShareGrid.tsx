@@ -19,7 +19,7 @@ import { go } from '../nav'
 import { closeAll, toast } from '../ui'
 
 /** 공개 설정 칸: 종류 탭, '공개 N벌 / M벌'(둘 다 지금 고른 종류 탭 기준)과 [모두 선택·해제], 옷 격자.
- *  바깥을 .share-grid로 감싼다: 아래 창 안에서는 창 자체의 여백이 있어 탭·격자의 여백을 빼려고(luxe.css) */
+ *  모든 상태(격자, 불러오는 중, 옷 없음, 공개 여부 모름)의 바깥을 .share-grid로 감싼다: 아래 창 안에서는 창 자체의 여백이 있어 탭·격자의 여백을 빼려고(luxe.css) */
 export function ShareGrid() {
   const closet = useItemsByCategory()
   const setShared = useSetShared()
@@ -54,16 +54,17 @@ export function ShareGrid() {
     toast(targets.length === 1 ? errorText(failed[0]) : `${failed.length}벌은 바꾸지 못했어요. ${errorText(failed[0])}`)
   }
 
+  // 아래 세 상태(불러오는 중·옷 없음·공개 여부 모름)도 .share-grid로 감싼다: 아래 창 안에서 여백이 두 번 들어가지 않게 (#231 재리뷰 2 2번)
   if (!closet.data) {
-    return <div className="pad">{closet.isError
+    return <div className="share-grid"><div className="pad">{closet.isError
       ? <div className="empty">{errorText(closet.error)}<br /><button className="btn mt8" onClick={() => void closet.refetch()}>다시 불러오기</button></div>
-      : <p className="note">불러오는 중이에요</p>}</div>
+      : <p className="note">불러오는 중이에요</p>}</div></div>
   }
   if (!all.length) {
     // 창 안에서도 쓰므로 nav()가 아니라 창을 닫고 go()
-    return <div className="pad"><div className="empty">옷장에 옷이 아직 없어요<br /><button className="btn cta solid" onClick={() => { closeAll(); go('/upload') }}>옷 등록하기</button></div></div>
+    return <div className="share-grid"><div className="pad"><div className="empty">옷장에 옷이 아직 없어요<br /><button className="btn cta solid" onClick={() => { closeAll(); go('/upload') }}>옷 등록하기</button></div></div></div>
   }
-  if (!known) return <div className="pad"><p className="empty">아직 공개 설정을 쓸 수 없어요<br />잠시 후 다시 시도해 주세요</p></div>
+  if (!known) return <div className="share-grid"><div className="pad"><p className="empty">아직 공개 설정을 쓸 수 없어요<br />잠시 후 다시 시도해 주세요</p></div></div>
   return (
     <div className="share-grid">
       <div className="tabs cm-tabs left">{cats.map((c) => <button key={c} className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>{c}</button>)}</div>

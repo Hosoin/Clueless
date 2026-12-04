@@ -132,9 +132,16 @@ function patchShared(id: string, shared: boolean) {
 export const useSetShared = () => useMutation({
   mutationKey: ['items', 'share'],
   mutationFn: ({ id, shared }: { id: string; shared: boolean }) => itemsApi.updateItem(id, { shared }),
-  // 보내기 전에 진행 중인 옷장 다시 받기를 멈춘다: 창을 열며 시작된 다시 받기가 [모두 선택] 도중에 도착하면
-  // 이미 바꾼 칸이 잠깐 예전 값으로 돌아갈 수 있어서 (#231 재리뷰 4번). 멈춘 다시 받기는 끝난 뒤 부르는 쪽의 무효화가 다시 한다
-  onMutate: async () => { await queryClient.cancelQueries({ queryKey: itemKeys.all }) },
+  // 보내기 전에 진행 중인 옷장 목록 다시 받기를 멈춘다: 창을 열며 시작된 다시 받기가 [모두 선택] 도중에 도착하면
+  // 이미 바꾼 칸이 잠깐 예전 값으로 돌아갈 수 있어서 (#231 재리뷰 4번). 멈춘 다시 받기는 끝난 뒤 부르는 쪽의 무효화가 다시 한다.
+  // 목록(lists)과 종류별 목록(byCategory)만 멈춘다. 옷 상세(detail)는 빼야 한다: 상세는 fetchItem(fetchQuery)이 받아서,
+  // 받는 중에 멈추면 CancelledError를 던져 옷 크게 보기가 오류로 닫힌다 (#231 재리뷰 2 1번. [모두 선택] 도중 옷장에서 옷을 누르는 경우)
+  onMutate: async () => {
+    await Promise.all([
+      queryClient.cancelQueries({ queryKey: itemKeys.lists }),
+      queryClient.cancelQueries({ queryKey: itemKeys.byCategory }),
+    ])
+  },
   onSuccess: (_d, v) => patchShared(v.id, v.shared),
 })
 
