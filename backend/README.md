@@ -160,7 +160,13 @@ curl -i http://localhost:8082/test
 - 하루 5장(서울 자정 기준, 같은 코디 재사용·실패는 안 셈), 같은 사용자는 한 번에 하나. 옷 사진을 정리 중이면 최대 5분 기다렸다가 정리 사진으로 만든다.
 - `FITTING_WORKER_ENABLED=true`인 서버의 `FittingWorker`가 3초마다 하나씩 ML `POST /v1/outfits/fitting`을 부른다(`FOR UPDATE SKIP LOCKED` + 시도별 `token`). 429는 시도로 세지 않고 다시 대기, 그 밖은 3번까지. 10분 넘게 안 끝나면 `FAILED`.
 - 결과 사진은 `BLOB_CONTAINER_NAME`의 `fittings/{user}/{job}-{token}.webp`. 추천 서비스에도 `AZURE_STORAGE_CONNECTION_STRING`(계정 키 포함, 옷 사진 읽기 링크 발급용)·`BLOB_CONTAINER_NAME`·`BLOB_DRAFTS_CONTAINER`가 필요하다(`compose.recommendation.yaml`). 없으면 `503 FITTING_UNAVAILABLE`.
-- 테이블은 `014` 마이그레이션(`outfit_fittings`, 013 다음). 배포 전에 적용.
+- 테이블은 `014` 마이그레이션(`outfit_fittings`, 013 다음). 배포 전에 DB 상태를 먼저 보고 둘 중 하나로:
+  1. **피팅 표가 이미 있는 DB** (개발 DB: 12/3에 예전 이름 `013_outfit_fittings.sql`로 적용됨) → 아래 확인이 **열 16개·인덱스 4개**이면 014는 반영된 것으로 보고 **건너뜀** (다시 실행하면 `CREATE TABLE`이 실패)
+  2. **표가 없는 DB** (확인 결과 열 0개) → `014_outfit_fittings.sql` 실행
+  ```sql
+  SELECT count(*) AS columns FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'outfit_fittings';  -- 16
+  SELECT count(*) AS indexes FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'outfit_fittings';                  -- 4 (pkey·queue·user·cache)
+  ```
 - ML 서버에 `FITTING_DEPLOYMENT`(피팅 전용 이미지 배포)를 넣어야 옷 사진 정리와 생성 한도를 나눠 쓴다.
 
 ## 저장 코디 스키마 전환 (미배포 로컬 계약)
