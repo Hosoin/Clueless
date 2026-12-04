@@ -28,7 +28,8 @@ candidate=$(mktemp "$override.tmp.XXXXXX")
 trap 'rm -f "$candidate"' 0
 trap 'exit 1' HUP INT TERM
 # Keep placeholders literal; Compose resolves them from the shell or backend/.env.
-printf '%s\n' 'services:' '  closet-service:' "    image: \"$image\"" '    environment:' \
+# restart: VM을 껐다 켜도 옷장 서비스가 다시 올라오게 (추천 서비스 compose와 같은 값)
+printf '%s\n' 'services:' '  closet-service:' "    image: \"$image\"" '    restart: unless-stopped' '    environment:' \
     '      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}' \
     '      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}' > "$candidate"
 

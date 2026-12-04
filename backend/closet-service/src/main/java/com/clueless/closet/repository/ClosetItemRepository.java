@@ -198,7 +198,9 @@ public class ClosetItemRepository {
 
     public boolean hide(long userId, long itemId) {
         return jdbc.sql("""
-                UPDATE public.closet_items SET disp_yn = 'N', updated_at = clock_timestamp()
+                UPDATE public.closet_items SET disp_yn = 'N', updated_at = clock_timestamp(),
+                    -- 지운 옷은 정리 작업자가 가져가지 않으므로 대기 표시를 내린다 (안 내리면 PENDING이 영원히 남는다)
+                    tidy_status = CASE WHEN tidy_status IN ('PENDING', 'RUNNING') THEN 'NONE' ELSE tidy_status END
                 WHERE user_id = ? AND id = ? AND status = 'CONFIRMED' AND disp_yn = 'Y'
                 """)
                 .params(userId, itemId)
