@@ -191,5 +191,8 @@ export const isHiddenCand = (items: Item[], shared: Set<number>, id: number) => 
 /** 조합의 댓글 목록 (12/3, 정책 #181). cmts가 있으면 그대로, 없으면 예전 한마디(say)를 보낸 사람의 첫 댓글로 본다 */
 export const propComments = (p: { user: string; say: string; ago: string; cmts?: { u: string; t: string; ago: string }[] }) =>
   p.cmts ?? (p.say ? [{ u: p.user, t: p.say, ago: p.ago }] : [])
+/** 기본 옷(목업)만 있는 코디를 저장하려 할 때 알림 (12/3 정책: 내 옷이 한 벌도 없는 코디는 캘린더·저장한 코디에 넣지 않는다. 서버도 409로 거절).
+ *  홈(추천 코디 저장·고르기)과 캘린더(입은 기록의 [이 코디 저장하기])가 같이 쓴다 */
+export const NO_SAVE_MOCK = '기본 옷으로만 된 코디는 저장할 수 없어요. 내 옷이 한 벌이라도 들어간 코디만 저장할 수 있어요'
 /** 코디 부탁에서 안 골라도 되는 종류. 상의·하의(또는 원피스)만 있으면 한 벌이 되므로 덧입기·아우터는 고르지 않아도 제안할 수 있다 */
 export const OPTIONAL_CATS: readonly string[] = ['덧입기', '아우터']
