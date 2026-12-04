@@ -26,6 +26,12 @@ export const daysSince = (date: string | null | undefined) => date ? daysBetween
 /** 날짜 d가 오늘로부터 며칠 전인지 (앞날이면 음수) */
 export const agoOf = (d: Date) => daysBetweenDateKeys(dkey(d), todayDateKey())
 /** 오늘 / 어제 / 11월 20일 */
+/** 서버 시각(ISO 8601, UTC)을 '방금'·'3분 전'·'2시간 전'·'5일 전'처럼 짧게. now는 그릴 때마다 바뀌지 않게 화면을 열 때 정한 시각을 넘긴다.
+ *  친구 요청 시각, OOTD 글·댓글 시각이 같이 쓴다 (12/4, 예전에는 친구 화면에만 있던 agoText) */
+export const agoLabel = (iso: string, now: number) => {
+  const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000))
+  return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`
+}
 export const dayLabel = (date: string) => { const n = daysSince(date); return n === 0 ? '오늘' : n === 1 ? '어제' : formatDateKey(date) }
 
 /* ---------- 조사 고르기 ----------
@@ -183,6 +189,15 @@ export const askLeftLabel = (a: { date: string; at?: number }, now: number) => {
   if (left <= 0) return '마감'
   const h = Math.ceil(left / 3600000)
   // 하루가 넘으면 날 수는 내림한다: 입을 날이 4일 뒤면(마감은 그다음 날 0시) '4일 남음'으로 보여 날짜와 헷갈리지 않게
+  return h < 24 ? `${h}시간 남음` : `${Math.floor(h / 24)}일 남음`
+}
+/** 서버 코디 부탁의 마감 문구 (12/4, BE #219): closed면 '마감', 아니면 deadlineAt(입을 날 다음 날 0시, UTC 시각)까지 남은 때.
+ *  마감을 서버가 정하므로 앱이 날짜로 다시 계산하지 않는다 (명세: 화면은 서버의 closed·deadlineAt을 쓴다) */
+export const requestLeftLabel = (r: { deadlineAt: string | null; closed: boolean }, now: number) => {
+  if (r.closed || !r.deadlineAt) return '마감'
+  const left = new Date(r.deadlineAt).getTime() - now
+  if (left <= 0) return '마감'
+  const h = Math.ceil(left / 3600000)
   return h < 24 ? `${h}시간 남음` : `${Math.floor(h / 24)}일 남음`
 }
 /** 내 코디 부탁의 후보·조합에서 숨길 옷인지 (12/3, 코디 부탁 정책 문서: 원본 옷을 비공개로 돌리거나 지우면 기존 부탁·조합에서

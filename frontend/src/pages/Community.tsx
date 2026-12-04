@@ -3,25 +3,29 @@
 // - 위: 'Community' 제목(탭 이름과 같게, 친구 화면 제목 'Friends'와 구분), 오른쪽에 옷걸이 버튼(친구에게 보여 줄 옷 CommunityShare.tsx, 12/2 피드백으로 친구 화면 안에서 꺼냄)과
 //   친구 버튼(받은 친구 요청이 있으면 점, CommunityFriends.tsx), 아래에 친구 동그라미 줄(누르면 친구 프로필 CommunityFriend.tsx)
 // - 골라 달라는 부탁: 친구가 나에게 보낸 코디 부탁. 누르면 골라 주기·보낸 조합 보기(CommunityAsk.tsx).
-//   오른쪽 상태: 아직 안 골랐으면 '골라 주기', 조합을 보냈으면 '보냈어요', 친구가 내 조합으로 정하면 '✓ 코디로 결정' (MY 시안 v2).
-//   친구에게 알림을 보내지 않기로 해서, 내 조합이 골라졌는지는 여기서 본다. 입는 날(date)이 지난 부탁은 빼낸다
+//   오른쪽 상태: 아직 안 골랐으면 '골라 주기'(마감됐으면 '마감'), 조합을 보냈으면 '보냈어요'.
+//   마감된 부탁도 목록에 남는다(서버가 준다, 읽기만 가능)
 // - 내 부탁: 내가 올린 부탁과 상태(제안 N개 도착·결정함). 누르면 받은 조합 보기(CommunityAsk.tsx)
-// - 오늘의 친구들: 친구와 내 글을 2열 격자로(PostCard). 누르면 글 보기(Post.tsx, 댓글·답글·댓글 좋아요)
+// - 오늘의 친구들: 친구와 내 글을 2열 격자로(PostCard). 누르면 글 보기(Post.tsx, 좋아요·댓글).
+//   12/4 OOTD API 연결: 서버 글 목록(GET /api/community/posts, useOotdFeed)을 그대로 보여 준다. 누구 글을 보여 줄지(나와 지금 친구)는 서버가 정하고
+//   최신순 20개씩 온다. 더 있으면 아래 [더 보기]
 // - 오른쪽 아래 + 버튼: '오늘 코디 올리기'(CommunityOotd.tsx) / '코디 골라 달라고 하기'(CommunityAskWrite.tsx) 창
-// - 12/3 친구 API(#177) 연결: '누가 친구인지'는 서버 친구 목록(useFriends)으로 정한다. 친구 줄·오늘의 친구들(글)·받은 부탁·받은 조합을
+// - 12/3 친구 API(#177) 연결: '누가 친구인지'는 서버 친구 목록(useFriends)으로 정한다. 친구 줄·받은 부탁·받은 조합을
 //   모두 이 목록으로 거르고, 친구 버튼의 점은 서버의 받은 요청(useFriendRequests('incoming'))으로 띄운다.
-//   글·부탁은 아직 API가 없어 useMockStore의 가짜 데이터다. 그래서 실제 서버에서는 글·부탁을 쓴 예시 친구가 내 친구가 아니라 비어 보인다.
+// - 12/4 코디 부탁 API(#219) 연결: '골라 달라는 부탁'은 GET /outfit-requests?box=received, '내 부탁'은 box=sent. 마감은 서버의 closed·deadlineAt.
+//   목록에는 내가 보냈는지만 있어(proposalId) 내 조합이 채택됐는지는 부탁 보기에서 본다
 // 로그인하지 않으면 친구·부탁 대신 로그인 안내를 보여 주고, + 버튼은 로그인 화면으로 보낸다
 import { useState } from 'react'
-import { useShallow } from 'zustand/react/shallow'
 import { useNavigate } from 'react-router'
 import { CameraIc, CheckIc, HangerIc, NextIc, PeopleIc, Plus } from '../components/Icons'
 import { Face } from '../components/Face'
 import { PostCard } from '../components/PostCard'
-import type { Ask } from '../data/types'
-import { askLeftLabel, clothOf, isHiddenCand, nameOf, wearDayLabel } from '../rules'
+import { useOotdFeed } from '../queries/ootd'
+import { errorText } from '../api/error'
+import { nameOf, requestLeftLabel, wearDayLabel } from '../rules'
+import { useRequests } from '../queries/outfitRequests'
+import type { RequestSummary } from '../api/outfitRequests'
 import { go, toLogin } from '../nav'
-import { useMockStore } from '../stores/mock'
 import { useFriendRequests, useFriends } from '../queries/friends'
 import { useSessionStore } from '../stores/session'
 import { closeAll, openSheet } from '../ui'
@@ -47,9 +51,6 @@ export default function Community() {
   const nav = useNavigate()
   // 부탁 마감을 셀 지금 시각 (화면을 열 때 한 번 정한다. 그리는 중에 Date.now를 부르지 않게)
   const [now] = useState(() => Date.now())
-  const { posts, items, liked, asks, shared } = useMockStore(useShallow((s) => ({
-    posts: s.posts, items: s.items, liked: s.liked, asks: s.asks, shared: s.shared,
-  })))
   // 서버 친구 목록 (불러오는 중이면 빈 목록으로 보고 그린다: 친구 글·부탁이 잠깐 비었다가 채워짐)
   const friends = useFriends().data ?? []
   // 받은 친구 요청 수 (친구 버튼의 점)
@@ -57,21 +58,15 @@ export default function Community() {
   const loggedIn = useSessionStore((s) => s.loggedIn)
   const me = useSessionStore((s) => s.me)
   const who = (user: string) => nameOf(user, friends, me)
-  // 오늘의 친구들: 친구 글과 내 글만, 최근에 올린 글부터 (min은 올린 지 몇 분)
-  const feed = posts.filter((p) => p.mine || friends.some((f) => f.user === p.user)).sort((a, b) => a.min - b.min)
-  // 받은 부탁: 지금 친구가 보낸 것만, 취소된 것은 뺀다 (코디 부탁 정책: 친구를 끊으면 그 친구의 부탁이 사라지고, 취소한 부탁은 목록에서 숨긴다).
-  // 입을 날은 선택이라 날짜로 거르지 않는다 (예전에는 '입을 날 ≥ 오늘'로 걸러 입을 날 없는 부탁이 보이지 않았다). 마감은 '마감'으로 보여 준다
-  const toMe = asks.filter((a) => !a.mine && !a.canceled && friends.some((f) => f.user === a.user))
-  /** 친구 부탁의 오른쪽 상태: 내 조합이 골라짐 / 보냄 / 아직 안 고름 */
-  const askState = (a: Ask) => {
-    const i = a.props.findIndex((p) => p.mine)
-    return i < 0 ? 'todo' : a.chosen === i ? 'chosen' : 'sent'
-  }
-  const mine = asks.filter((a) => a.mine && !a.canceled)
-  /** 내 부탁에서 보여 줄 조합: 지금 친구가 보낸 것만 (정책: 친구를 끊으면 그 친구의 조합은 작성자에게도 보이지 않는다) */
-  const seenProps = (a: Ask) => a.props.filter((p) => friends.some((f) => f.user === p.user))
-  const status = (a: Ask) => { const c = a.chosen != null ? a.props[a.chosen] : null, n = seenProps(a).length
-    return c && seenProps(a).includes(c) ? `${who(c.user)}의 조합으로 결정` : n ? `제안 ${n}개 도착` : '제안을 기다리는 중' }
+  // 오늘의 친구들: 서버 글 목록 (나와 지금 친구 글, 최신순 20개씩)
+  const feed = useOotdFeed()
+  // 받은 부탁·보낸 부탁: 서버 목록 (12/4 코디 부탁 API #219). 지금 친구의 부탁만, 취소한 부탁은 빼고 서버가 준다
+  const toMe = useRequests('received').data ?? []
+  const mine = useRequests('sent').data ?? []
+  /** 받은 부탁의 오른쪽 상태. 목록의 proposalId는 '아직 안 보낸 내 제안 칸'이라, 있으면 아직 안 고른 것이다 (명세: 보낸 뒤에는 null) */
+  const askState = (a: RequestSummary) => (a.proposalId ? (a.closed ? 'closed' : 'todo') : 'sent')
+  /** 내 부탁의 상태 글: 채택함 / 도착한 조합 수 / 기다리는 중 */
+  const status = (a: RequestSummary) => (a.selectedProposalId ? '코디로 결정' : a.proposalCount ? `제안 ${a.proposalCount}개 도착` : '제안을 기다리는 중')
   /** 로그인해야 하는 버튼: 로그인 안 했으면 로그인 화면으로 보내고(끝나면 커뮤니티로 돌아옴) true */
   const needLogin = () => { if (loggedIn) return false; toLogin('/community'); return true }
   return (
@@ -98,24 +93,27 @@ export default function Community() {
           {toMe.length > 0 && (
             <div className="cm-block">
               <p className="cm-label">골라 달라는 부탁</p>
-              {toMe.map((a) => (
-                <button key={a.id} className="cm-row" onClick={() => nav(`/community/ask/${a.id}`)}>
-                  <Face name={who(a.user)} className="cm-av" />
-                  <span className="mid"><b>{a.q}</b><small>{[who(a.user), a.date && wearDayLabel(a.date), askLeftLabel(a, now)].filter(Boolean).join(' · ')}</small></span>
-                  {askState(a) === 'chosen' ? <span className="cm-pill"><CheckIc />코디로 결정</span>
-                    : askState(a) === 'sent' ? <span className="end">보냈어요</span> : <span className="end ink">골라 주기</span>}
-                </button>
-              ))}
+              {toMe.map((a) => {
+                const name = a.requesterNickName ?? who(a.requesterId)
+                return (
+                  <button key={a.requestId} className="cm-row" onClick={() => nav(`/community/ask/${a.requestId}`)}>
+                    <Face name={name} className="cm-av" />
+                    <span className="mid"><b>{a.title}</b><small>{[name, a.targetDate && wearDayLabel(a.targetDate), requestLeftLabel(a, now)].filter(Boolean).join(' · ')}</small></span>
+                    {askState(a) === 'sent' ? <span className="end">보냈어요</span> : askState(a) === 'closed' ? <span className="end">마감</span> : <span className="end ink">골라 주기</span>}
+                  </button>
+                )
+              })}
             </div>
           )}
           {mine.length > 0 && (
             <div className="cm-block tight">
               <p className="cm-label">내 부탁</p>
+              {/* 목록에는 후보 옷 사진이 없어(명세) 예전의 옷 사진 묶음 대신 결정 표시를 둔다 */}
               {mine.map((a) => (
-                <button key={a.id} className="cm-row" onClick={() => nav(`/community/ask/${a.id}`)}>
-                  <span className="cm-stack">{a.cands.filter((id) => !isHiddenCand(items, shared, id)).slice(0, 3).map((id) => <img key={id} src={clothOf(items, id)?.img} alt="" />)}</span>
-                  <span className="mid"><b>{a.q}</b><small>{[status(a), askLeftLabel(a, now)].filter(Boolean).join(' · ')}</small></span>
-                  <span className="end"><NextIc /></span>
+                <button key={a.requestId} className="cm-row" onClick={() => nav(`/community/ask/${a.requestId}`)}>
+                  <Face mine name={me.nick} className="cm-av me" />
+                  <span className="mid"><b>{a.title}</b><small>{[status(a), a.targetDate && wearDayLabel(a.targetDate), requestLeftLabel(a, now)].filter(Boolean).join(' · ')}</small></span>
+                  {a.selectedProposalId ? <span className="cm-pill"><CheckIc />결정</span> : <span className="end"><NextIc /></span>}
                 </button>
               ))}
             </div>
@@ -125,9 +123,14 @@ export default function Community() {
             <div className="pad">
               {/* 칸을 맞춘 2열 격자 (사진 비율과 제목 두 줄을 고정해 줄이 가지런하게, 예전 피드와 같은 모양) */}
               <div className="feed">
-                {feed.length ? feed.map((p) => <PostCard key={p.id} p={p} name={who(p.user)} liked={liked.has(p.id)} from="/community" />)
+                {!feed.posts ? (feed.isError
+                  ? <div className="empty span-all">{errorText(feed.error)}<br /><button className="btn mt8" onClick={() => void feed.refetch()}>다시 불러오기</button></div>
+                  : <p className="note span-all">불러오는 중이에요</p>)
+                : feed.posts.length ? feed.posts.map((p) => <PostCard key={p.postId} p={p} name={p.mine ? me.nick : p.authorNickName ?? '이름 없음'} from="/community" />)
                   : <div className="empty span-all">아직 친구들이 올린 코디가 없어요</div>}
               </div>
+              {/* 더 받을 글이 있으면 다음 20개 */}
+              {feed.hasMore && <button className="btn full mt16" disabled={feed.loadingMore} onClick={feed.loadMore}>{feed.loadingMore ? '불러오는 중' : '더 보기'}</button>}
             </div>
           </div>
         </>

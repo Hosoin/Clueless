@@ -2,8 +2,10 @@
 // - 주소: /community/friends/:user 또는 MY에서 연 /my/friends/:user (user는 상대 회원 id = 친구 API의 friendId, 12/3).
 //   친구 목록(GET /api/friends, queries/friends.ts의 useFriends)에 없으면(끊었거나 잘못된 주소) 같은 쪽 친구 화면으로 돌려보낸다.
 //   목록을 불러오는 중에는 돌려보내지 않고 기다린다
-// - 12/3 친구 API(#177) 연결: 이름과 '옷 N벌 공개'(sharedItemCount)는 서버 값이다. 친구가 공개한 옷 사진과 올린 코디(OOTD)는
-//   아직 API가 없어서 비워 두고 '아직 볼 수 없어요'만 보여 준다 (가짜 예시 옷·글로 채우지 않기로 함)
+// - 12/3 친구 API(#177) 연결: 이름과 '옷 N벌 공개'(sharedItemCount)는 서버 값이다. 친구가 공개한 옷 사진은
+//   아직 API가 없어서 비워 두고 '아직 볼 수 없어요'만 보여 준다 (가짜 예시 옷으로 채우지 않기로 함)
+// - 12/4 OOTD API 연결: OOTD 탭은 서버 글 목록(useOotdFeed)에서 이 친구 글(authorId = 친구 id)만 고른다.
+//   작성자로 거르는 API가 없어 받은 페이지(20개씩) 안에서 고르고, 더 받을 페이지가 있으면 [더 보기]
 // - '친구 끊기': 확인 창에서 한 번 더 묻고 서버에 끊는다(DELETE /api/friends/{friendId}). 끊으면 친구 목록을 다시 받아,
 //   이 친구가 목록에서 빠지면 아래 Navigate가 친구 화면으로 돌려보낸다
 import { useState } from 'react'
@@ -12,6 +14,8 @@ import { Back } from '../components/Icons'
 import { Face } from '../components/Face'
 import { errorText } from '../api/error'
 import { useFriends, useRemoveFriend } from '../queries/friends'
+import { useOotdFeed } from '../queries/ootd'
+import { PostCard } from '../components/PostCard'
 import { closeModal, openModal, toast } from '../ui'
 
 /**
@@ -39,6 +43,8 @@ export default function CommunityFriend() {
   // MY에서 열었으면 친구 화면 주소도 MY 쪽으로 (하단 탭이 MY에 머물게)
   const base = useLocation().pathname.startsWith('/my') ? '/my' : '/community'
   const friends = useFriends()
+  // 서버 글 목록. OOTD 탭에서 이 친구 글만 고른다
+  const feed = useOotdFeed()
   // 옷장 / OOTD 탭. 이 화면에서만 쓰고 다른 친구로 가면 다시 옷장부터 보여 주면 돼서 useState에 둔다
   const [tab, setTab] = useState<'closet' | 'ootd'>('closet')
   if (!friends.data) {
@@ -53,6 +59,8 @@ export default function CommunityFriend() {
   }
   const f = friends.data.find((x) => x.user === user)
   if (!f) return <Navigate to={`${base}/friends`} replace />
+  // 이 친구가 올린 글 (친구 id = 글의 authorId)
+  const posts = (feed.posts ?? []).filter((p) => p.authorId === f.user)
   return (
     <section className="screen on" id="s-friend">
       <button className="backrow" onClick={() => nav(-1)}><Back />뒤로</button>
@@ -66,11 +74,24 @@ export default function CommunityFriend() {
       </div>
       <div className="tabs cm-tabs">
         <button className={tab === 'closet' ? 'on' : ''} onClick={() => setTab('closet')}>옷장 {f.sharedCount}</button>
-        <button className={tab === 'ootd' ? 'on' : ''} onClick={() => setTab('ootd')}>OOTD</button>
+        <button className={tab === 'ootd' ? 'on' : ''} onClick={() => setTab('ootd')}>OOTD{feed.posts ? ` ${posts.length}${feed.hasMore ? '+' : ''}` : ''}</button>
       </div>
       <div className="pad">
-        {/* 친구의 공개 옷 목록·올린 코디 API가 아직 없어 비워 둔다 */}
-        <p className="empty">{tab === 'closet' ? '친구가 공개한 옷은 아직 볼 수 없어요' : '친구가 올린 코디는 아직 볼 수 없어요'}</p>
+        {tab === 'closet' ? (
+          /* 친구의 공개 옷 목록 API가 아직 없어 비워 둔다 */
+          <p className="empty">친구가 공개한 옷은 아직 볼 수 없어요</p>
+        ) : !feed.posts ? (feed.isError
+          ? <div className="empty">{errorText(feed.error)}<br /><button className="btn mt8" onClick={() => void feed.refetch()}>다시 불러오기</button></div>
+          : <p className="note">불러오는 중이에요</p>
+        ) : (
+          <>
+            <div className="feed">
+              {posts.length ? posts.map((p) => <PostCard key={p.postId} p={p} name={f.nick} from={`${base}/friends/${encodeURIComponent(f.user)}`} />)
+                : !feed.hasMore && <div className="empty span-all">아직 올린 코디가 없어요</div>}
+            </div>
+            {feed.hasMore && <button className="btn full mt16" disabled={feed.loadingMore} onClick={feed.loadMore}>{feed.loadingMore ? '불러오는 중' : '더 보기'}</button>}
+          </>
+        )}
       </div>
     </section>
   )

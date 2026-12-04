@@ -18,14 +18,9 @@ import { isFriendTag } from '../api/friends'
 import type { FriendLookup } from '../api/friends'
 import { errorText } from '../api/error'
 import { useAnswerFriendRequest, useCancelFriendRequest, useFriendRequests, useFriends, useLookupFriend, useMyFriendTag, useSendFriendRequest } from '../queries/friends'
-import { wagwa } from '../rules'
+import { agoLabel, wagwa } from '../rules'
 import { toast } from '../ui'
 
-/** 신청 시각(UTC)을 '방금'·'3시간 전'·'2일 전'처럼 짧게 */
-const agoText = (iso: string, now: number) => {
-  const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000))
-  return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`
-}
 
 /** 목록을 불러오는 중·실패했을 때 한 줄 안내 (실패하면 [다시 불러오기]) */
 function LoadNote({ query }: { query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown } }) {
@@ -90,7 +85,7 @@ export default function CommunityFriends() {
           {inList.map((r) => (
             <div key={r.relationId} className="cm-row static">
               <Face name={r.nickName ?? '?'} className="cm-av" />
-              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>{agoText(r.requestedAt, now)}</small></span>
+              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>{agoLabel(r.requestedAt, now)}</small></span>
               <span className="cm-acts">
                 <button disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'reject' }, { onSuccess: () => toast('요청을 거절했어요') })}>거절</button>
                 <button className="ink" disabled={busy} onClick={() => answer.mutate({ relationId: r.relationId, action: 'accept' }, { onSuccess: () => { const n = r.nickName ?? '친구'; toast(`${n}${wagwa(n)} 친구가 됐어요`) } })}>수락</button>
@@ -116,7 +111,7 @@ export default function CommunityFriends() {
           {outList.map((r) => (
             <div key={r.relationId} className="cm-row static">
               <Face name={r.nickName ?? '?'} className="cm-av" />
-              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>수락을 기다리는 중 · {agoText(r.requestedAt, now)}</small></span>
+              <span className="mid"><b>{r.nickName ?? '이름 없음'}</b><small>수락을 기다리는 중 · {agoLabel(r.requestedAt, now)}</small></span>
               <span className="cm-acts"><button disabled={busy} onClick={() => cancel.mutate(r.relationId, { onSuccess: () => toast('친구 요청을 취소했어요') })}>취소</button></span>
             </div>
           ))}
