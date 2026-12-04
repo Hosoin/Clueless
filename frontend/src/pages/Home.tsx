@@ -192,8 +192,10 @@ export default function Home() {
   // 내 옷 수: 홈에 들어오면 옷장 목록을 받는다(앱을 열 때 Layout.tsx가 미리 받아 두면 캐시를 그대로 씀). 로그인 전에는 부르지 않는다
   const loggedIn = useSessionStore((s) => s.loggedIn)
   const closetCount = useClosetCount(loggedIn)
-  // 서버의 오늘 추천 목록. 받으면 이 기기의 묶음(todayRecs.ts)을 맞춰 두므로, 받은 시각(synced)이 바뀌면 아래에서 묶음을 다시 읽는다
-  const synced = useTodayOutfits(loggedIn).dataUpdatedAt
+  // 서버의 오늘 추천 목록. 받으면 이 기기의 묶음(todayRecs.ts)을 맞춰 두므로, 받은 시각(synced)이 바뀌면 아래에서 묶음을 다시 읽는다.
+  // 서버가 센 남은 횟수(srvLeft)도 남은 횟수 계산에 같이 쓴다 (옷 0벌 추천은 카드에서 빠져도 횟수는 쓴 것이라)
+  const todayQ = useTodayOutfits(loggedIn)
+  const synced = todayQ.dataUpdatedAt, srvLeft = todayQ.data?.remaining
   // 추천을 받는 중인지 (하단 버튼·빈 카드의 '맞추는 중'용). busy는 고르기·저장까지 포함해 버튼 연타를 막는 데 쓴다
   const receiving = useRecommendBusy()
   const scrRef = useRef<HTMLElement>(null)
@@ -220,17 +222,25 @@ export default function Home() {
   const [day, setDay] = useState(() => loadTodayRecs(today))
   const [seenDay, setSeenDay] = useState({ srvRec, today, synced })
   if (seenDay.srvRec !== srvRec || seenDay.today !== today || seenDay.synced !== synced) {
-    // 날짜가 바뀌면 보던 칸도 처음으로 (어제 추천은 사라진다).
-    // 서버 목록이 왔을 때는 보던 칸을 그대로 둔다: 방금 받은 추천 뒤에 다시 받는 조회(useRecommend)가 끝날 때마다 처음 자리로 돌리면
-    // 방금 받은 코디 카드에서 '다음 코디' 빈 카드로 튕긴다. 홈에 막 들어왔을 때는 pos가 null이라 서버 목록 기준 들어온 자리가 된다
-    if (seenDay.today !== today) setPos(null)
-    setSeenDay({ srvRec, today, synced }); setDay(loadTodayRecs(today))
+    const next = loadTodayRecs(today)
+    if (seenDay.today !== today) setPos(null) // 날짜가 바뀌면 보던 칸도 처음으로 (어제 추천은 사라진다)
+    else if (seenDay.synced !== synced && pos !== null) {
+      // 서버 목록이 오면 앞에 다른 기기 추천이 끼어 번호가 밀린다. 번호를 그대로 두면 다른 카드가 보이므로(리뷰 #243-2:
+      // [b1, b2]에서 b2를 보다가 [b1, a1, a2, b2]가 오면 a1이 보였다) 보던 추천을 requestId로 찾아 새 번호로 옮긴다.
+      // 빈 카드('다음 코디')를 보고 있었으면 새 목록의 빈 카드 자리로. 처음 자리(null)로 돌리지 않는 것은, 추천 직후 다시 받는 조회가
+      // 끝날 때마다 방금 받은 카드에서 빈 카드로 튕기지 않게 하려고. 홈에 막 들어왔을 때는 pos가 null이라 서버 목록 기준 들어온 자리가 된다
+      const seen = day.recs[pos]?.requestId
+      const k = seen ? next.recs.findIndex((r) => r.requestId === seen) : next.recs.length
+      setPos(k < 0 ? null : k)
+    }
+    setSeenDay({ srvRec, today, synced }); setDay(next)
   }
   const got = day.recs.length
   const limited = recLimitDay === today // 서버가 오늘 5회를 다 썼다고 답했는지 (429)
-  /** 오늘 남은 추천 횟수. 받은 개수로 세고, 마지막 추천의 remaining(다른 기기에서 받은 것까지 반영)이 더 작으면 그 값.
+  /** 오늘 남은 추천 횟수. 받은 개수, 마지막 추천의 remaining(다른 기기에서 받은 것까지 반영), 서버 오늘 목록의 remaining 중 가장 작은 값.
+   *  서버 값을 같이 보는 것은 옷 0벌 추천이 카드에서 빠져 받은 개수가 실제 횟수보다 적을 수 있어서 (리뷰 #243-3).
    *  서버가 429로 답했거나 오늘 목록 조회가 0회라고 했으면 0 (queries/outfits.ts의 useTodayOutfits가 recLimitDay를 둠) */
-  const remaining = limited ? 0 : Math.max(0, Math.min(DAILY_RECS - got, day.recs[got - 1]?.remaining ?? DAILY_RECS))
+  const remaining = limited ? 0 : Math.max(0, Math.min(DAILY_RECS - got, day.recs[got - 1]?.remaining ?? DAILY_RECS, srvLeft ?? DAILY_RECS))
   /** 오늘 더 받을 수 없는지 (5개를 다 받았거나 서버가 0회라고 함) */
   const done = remaining <= 0
   /** 카드 줄의 칸 수: 받은 추천 + (더 받을 수 있거나 받는 중이면) '다음 코디' 빈 카드 하나 */

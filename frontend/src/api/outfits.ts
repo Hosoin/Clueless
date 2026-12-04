@@ -202,13 +202,16 @@ export async function recommendOutfit(location: RecommendLocation, style: Recomm
 /**
  * 오늘 받은 추천 목록 (GET /api/outfits/today를 화면용으로 바꾼 것).
  * - recs: 받은 순서(서버 recommendedAt 오름차순). Recommendation 모양에 맞추되, 조회 응답에 없는 값은 비워 둔다
- *   (roles {}, template·modelVersion ''). remaining은 '그 추천을 받은 뒤 남은 횟수'(limit - 순번)로 채운다.
- *   홈은 마지막 추천의 remaining을 남은 횟수로 읽으므로(Home.tsx) 서버의 remaining과 같은 값이 된다
+ *   (roles {}, template·modelVersion ''). remaining은 '그 추천을 받은 뒤 남은 횟수'(limit - 순번)로 채우되 서버 remaining보다 크지 않게 한다.
+ *   홈은 마지막 추천의 remaining을 남은 횟수로 읽는데(Home.tsx), 맨 뒤 추천들이 옷 0벌로 빠지면 순번만으로는 실제보다 많아져서다
+ *   (리뷰 #243-3: 서버 [r1, r2, r3(옷 0벌)]·remaining 2인데 '남은 3번'으로 보였다)
+ * - ids: 서버가 준 모든 추천의 requestId (옷 0벌이라 recs에서 뺀 것까지). 이 기기에만 있는 추천인지 가릴 때 쓴다(todayRecs.ts의 syncTodayRecs).
+ *   옷 0벌 추천을 빼고 가리면, 이 기기에 남은 같은 추천이 '서버에 없는 것'으로 다시 붙어 지운 옷과 함께 살아났다 (리뷰 #243-1)
  * - styles: requestId → 받을 때 고른 스타일 (서버 style, '추천'으로 받았으면 null)
  * - picked: 오늘 코디로 고른 추천(selected=true)의 requestId. 하루에 하나만 고를 수 있다(서버가 다른 것을 N으로 바꿈). 없으면 null
  * - remaining: 오늘 남은 추천 횟수 (서버 값. 옷을 지워 목록에서 빠진 추천도 횟수는 쓴 것으로 센다)
  */
-export type TodayOutfits = { remaining: number; recs: Recommendation[]; styles: Record<string, string | null>; picked: string | null }
+export type TodayOutfits = { remaining: number; recs: Recommendation[]; ids: string[]; styles: Record<string, string | null>; picked: string | null }
 
 /** 조회를 기다리는 시간(밀리초). 홈에 들어올 때 부르므로 오래 기다리지 않는다(실패하면 이 기기에 남은 추천을 그대로 보여 줌) */
 const TODAY_TIMEOUT_MS = 10_000
@@ -218,12 +221,13 @@ function toTodayOutfits(raw: unknown): TodayOutfits {
   if (!raw || typeof raw !== 'object') throw badResponse()
   const r = raw as Record<string, unknown>
   if (typeof r.limit !== 'number' || typeof r.remaining !== 'number' || !Array.isArray(r.recommendations)) throw badResponse()
-  const limit = r.limit
-  const recs: Recommendation[] = [], styles: Record<string, string | null> = {}
+  const limit = r.limit, remaining = Math.max(0, r.remaining)
+  const recs: Recommendation[] = [], ids: string[] = [], styles: Record<string, string | null> = {}
   let picked: string | null = null
   r.recommendations.forEach((v, i) => {
     const e = (v ?? {}) as Record<string, unknown>
     if (!isText(e.requestId)) throw badResponse()
+    ids.push(e.requestId)
     // 옷은 추천 응답과 칸이 같다. 다만 조회는 지금 옷장 값을 다시 읽어 주므로 색이 빈 옷이 있을 수 있어(목업 등) 색은 없으면 ''로 둔다.
     // id·종류가 없는 옷만 뺀다 (추천 전체를 버리면 다른 옷까지 안 보여서)
     const items = (Array.isArray(e.items) ? e.items : []).flatMap((x): RecommendItem[] => {
@@ -240,10 +244,10 @@ function toTodayOutfits(raw: unknown): TodayOutfits {
     styles[e.requestId] = textOrNull(e.style)
     recs.push({
       requestId: e.requestId, items, reasons: Array.isArray(e.reasons) ? e.reasons.filter(isText) : [],
-      remaining: Math.max(0, limit - (i + 1)), roles: {}, template: '', modelVersion: '',
+      remaining: Math.max(0, Math.min(limit - (i + 1), remaining)), roles: {}, template: '', modelVersion: '',
     })
   })
-  return { remaining: Math.max(0, r.remaining), recs, styles, picked }
+  return { remaining, recs, ids, styles, picked }
 }
 
 /**

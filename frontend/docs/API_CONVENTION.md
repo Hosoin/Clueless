@@ -93,7 +93,7 @@ DB 제약만으로는 막을 수 없어서 BE의 추천 API가 저장하기 전�
 **인덱스 (2026-11-30 확인)**
 
 - 지금 있는 인덱스는 두 테이블의 PK 인덱스(`outfit_recs_pkey`, `outfit_recs_items_pkey`)뿐입니다. 초안에 있던 사용자별 최신순 조회용 `(user_id, recommended_at DESC, request_id DESC)` 인덱스는 **만들어져 있지 않습니다.**
-- 프론트에는 지금 바꿀 것이 없습니다. 추천 이력은 아직 화면에서 불러오지 않기 때문입니다(홈은 이번에 받은 추천만 차례로 보여 줌).
+- 프론트가 불러오는 추천 이력은 오늘 것뿐입니다(`GET /api/outfits/today`, 12/4: 홈이 오늘 받은 추천을 서버 목록으로 맞춤). 지난 날의 이력은 아직 불러오지 않습니다.
 - 나중에 '지난 추천 보기'처럼 추천 이력을 목록으로 불러오게 되면, 순서는 최신 추천이 먼저(`recommended_at` 내림차순, 같은 시각이면 `request_id` 내림차순)로 받기를 제안합니다. 이력이 쌓이면 이 인덱스 없이는 느려질 수 있어 목록 API를 만들 때 BE에 인덱스를 같이 요청합니다(BE 확인 필요 28번).
 
 - **연결함:** 옷장(서버 옷)의 '추천에서 빼기'·'다시 추천받기'는 `updateItem(id, { excluded })`로 서버 `PATCH`의 `recommend_yn`(`"N"`/`"Y"`)에 저장합니다(`queries/items.ts`의 `useSetExcluded`). 홈이 쓰는 앱 안 옷(`useMockStore`의 `items`)의 `setItemExcluded`는 가짜 데이터라 그대로 앱 안에서만 바뀝니다. `recommend_yn` 수정은 BE 문서상 배포 전(DB 마이그레이션 `004` 필요)이라 개발 서버에 반영되기 전에는 `400`이 날 수 있습니다.

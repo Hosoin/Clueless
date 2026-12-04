@@ -24,15 +24,26 @@ const TODAY_KEY = ['outfits', 'today'] as const
  * 오늘 받은 추천을 서버에서 읽는다 (GET /api/outfits/today). 홈이 그려질 때 부른다(홈에 들어올 때마다 다시 받음).
  * - 받으면 이 기기의 묶음(todayRecs.ts)을 서버 목록에 맞추고, 홈은 dataUpdatedAt이 바뀐 것을 보고 묶음을 다시 읽는다 (Home.tsx)
  * - 서버가 남은 횟수 0이라고 하면 오늘은 추천 버튼을 막는다(429를 받은 것과 같게). 옷을 지워 목록에서 빠진 추천도 횟수는 썼기 때문
+ * - 서버가 고른 추천이 이 화면에서 고른 것(홈 저장소 recPicked)과 다르면 recPicked를 비운다. 다른 기기에서 다시 고른 경우
+ *   두 카드가 모두 '오늘 코디로 정했어요'로 보이지 않게 (리뷰 #243-6)
+ * - 맞추기는 응답이 '지금도 유효할 때'만 한다 (리뷰 #243-1·5):
+ *   · 받는 사이 취소된 조회(추천·고르기 뒤 무효화로 새 조회가 시작됨)의 응답은 버린다. signal을 읽어야 TanStack이 취소 때 signal을 끊어 준다
+ *   · 보낼 때와 받을 때 날짜가 다르면(자정을 넘김) 어제 목록이라 맞추지 않는다. 맞추면 어제 추천이 오늘 날짜로 남고 '모두 받음'으로 막혔다
+ *   · 이 기기에만 있는 추천은 조회를 보낸 뒤(sentAt) 받은 것만 남긴다 (todayRecs.ts의 syncTodayRecs)
  * - 실패하면 알림 없이 이 기기에 남은 묶음을 그대로 쓴다 (401은 client.ts가 로그인 화면으로 보냄)
  * - enabled: 로그인했을 때만. 가짜 추천(VITE_MOCK_RECOMMENDATION)이면 서버에 없는 추천이라 부르지 않는다
  */
 export const useTodayOutfits = (enabled: boolean) => useQuery({
   queryKey: TODAY_KEY,
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
+    const sentAt = Date.now(), day = todayDateKey()
     const t = await fetchTodayOutfits()
-    syncTodayRecs(t)
-    if (t.remaining <= 0) useHomeStore.getState().setRecLimitDay(todayDateKey())
+    if (signal.aborted) throw new DOMException('취소된 오늘 추천 조회', 'AbortError')
+    if (todayDateKey() !== day) return t
+    syncTodayRecs(t, sentAt, day)
+    const home = useHomeStore.getState()
+    if (t.remaining <= 0) home.setRecLimitDay(day)
+    if (t.picked && home.recPicked && home.recPicked !== t.picked) useHomeStore.setState({ recPicked: null })
     return t
   },
   enabled: enabled && !MOCK.recommendation,
