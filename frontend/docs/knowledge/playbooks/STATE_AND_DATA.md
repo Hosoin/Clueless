@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 서버에서 받은 것 | TanStack Query 캐시 (`src/queries/`) | 옷장, 캘린더, 저장한 코디, 친구, 날씨, 추천 |
 | 탭을 옮겨도 남을 화면 상태 | Zustand (`src/stores/`) | 탭·필터·정렬(`view.ts`), 홈 선택(`home.ts`), 로그인 정보(`session.ts`) |
-| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 커뮤니티 글·댓글·코디 부탁, 홈 코디 줄의 옷, 트렌드 코디의 입기·저장 |
+| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 친구에게 보여 줄 옷(`shared`, 공개 설정 API 없음), 홈 코디 줄의 옷, 트렌드 코디의 입기·저장. OOTD·코디 부탁은 12/4부터 서버 |
 | 한 컴포넌트 안에서만 | `useState` | 창 안에서 고치는 중인 값 |
 | 기기에 남길 것 | `localStorage` (`clueless.*` 키, 아래 표) | 다크 모드, 성별, 위치 |
 
@@ -23,6 +23,8 @@
 | 캘린더 | `calendarKeys`: `['calendar','month',YYYY-MM]`, `['calendar','day',YYYY-MM-DD]` | 캘린더 쓰기 뒤 `['calendar']` 전체와 `['items','list']`(입은 횟수·정렬이 바뀜) |
 | 저장한 코디 | `savedOutfitKeys.all = ['saved-outfits']` | 저장·삭제 뒤 |
 | 친구 | `friendKeys`: `['friends','list']`, 신청함 등 | 신청·수락·끊기 뒤 |
+| OOTD | `ootdKeys`: `['ootd','feed']`(무한 목록), `['ootd','post',id]`, `['ootd','comments',id]`(무한 목록). 내 회원 id `['me','id']` | 글 쓰기·고치기 뒤 그 글과 목록, 삭제 뒤 그 글 캐시 지우고 목록, 댓글 뒤 댓글·글·목록(댓글 수). 좋아요는 누르자마자 상세·목록을 바꾸고(실패하면 되돌림) 끝나면 다시 받음 |
+| 코디 부탁 | `requestKeys`: `['outfit-requests','box',sent|received]`, `['outfit-requests','detail',id]`, `['outfit-requests','comments',proposalId]`(무한 목록) | 쓰기(성공·실패 모두) 뒤 그 부탁 상세와 두 목록. 409(마감·그사이 바뀜)·404여도 다시 받아 읽기 전용 등 지금 상태로 바꿈. 취소는 상세 캐시를 건드리지 않고 목록만 |
 | 추천 | `useRecommend`·`useSelectOutfit` | 추천 뒤 `['items','list']`, 고른 뒤 `['calendar']`·`['items','list']` |
 | 날씨 | `weatherKey(grid)` | 위치가 바뀌면 키가 바뀜 |
 
@@ -66,5 +68,5 @@
 ## 가짜 데이터에서 서버로 옮길 때
 
 - 화면은 가짜인지 진짜인지 모르게 합니다. 같은 `api/` 함수가 `MOCK.*` 스위치에 따라 가짜 값을 돌려줍니다 ([`API_INTEGRATION.md`](API_INTEGRATION.md)).
-- 옮긴 뒤에는 `useMockStore`의 해당 값을 화면에서 쓰지 않고, 용어 사전(`frontend/CLAUDE.md`)에 "12/N부터 화면에서 쓰지 않음"을 적습니다 (친구가 그렇게 옮겨짐, 2026-12-03).
+- 옮긴 뒤에는 `useMockStore`의 해당 값을 화면에서 쓰지 않고, 용어 사전(`frontend/CLAUDE.md`)에 "12/N부터 화면에서 쓰지 않음"을 적습니다 (친구 2026-12-03, OOTD 글·댓글·코디 부탁 2026-12-04).
 - `seed.ts`(가짜 데이터) 수정과 `types.ts` 변경은 먼저 사용자에게 묻습니다.

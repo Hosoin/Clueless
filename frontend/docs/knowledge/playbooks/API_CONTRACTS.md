@@ -71,16 +71,51 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 - 친구 코드는 영문·숫자 8자리 (`/api/auth/me`의 `friendTag`). 형식이 틀리면 프론트가 보내기 전에 막습니다.
 - 친구가 볼 수 있는 옷은 서버 `share_yn`. 친구의 공개 옷 목록과 친구별 OOTD 목록(작성자로 거르기)은 아직 없습니다. OOTD 글 목록(`GET /api/community/posts`)은 `cursor`만 받습니다.
 
+## OOTD 글·좋아요·댓글 (`api/ootd.ts`, BE #201, 명세 'OOTD API 명세' 12/3)
+
+| 요청 | 프론트가 알아야 할 것 |
+| --- | --- |
+| `POST /api/community/posts` | multipart `caption`·`photo` **둘 다 필수** → 201 `{ postId }`. 사진 1장 5 MiB(5,242,880바이트), 실제 이미지가 아니면 415, 크면 413. **자동 재시도 금지**(하나 더 생김) |
+| `GET /api/community/posts?cursor=` | 나와 **지금** 친구의 글, 최신순 **20개 고정**. `{ posts, nextCursor }`, `nextCursor: null`이면 끝. 커서는 그대로 넘기기만 함. 작성자로 거르는 쿼리 없음 |
+| `GET /api/community/posts/{id}` | 상세. 볼 수 없거나 지운 글은 404 |
+| `GET /api/community/posts/{id}/image` | 이미지 자체(세션 쿠키). 응답의 `imageUrl` 상대 경로를 `<img src>`로 (`CLOSET_URL`을 붙임) |
+| `PATCH /api/community/posts/{id}` | multipart, `caption`·`photo` 중 바꾼 것만 → 204. 사진 빼기 없음. 글쓴이만 |
+| `DELETE /api/community/posts/{id}` | 204, 다시 지우면 404 |
+| `PUT`·`DELETE /api/community/posts/{id}/like` | 여러 번 보내도 204. 바뀐 수를 주지 않아 상세를 다시 받음. 친구를 끊으면 404 |
+| `GET /api/community/posts/{id}/comments?cursor=` | **오래된 순** 20개. 댓글마다 `canEdit`·`canDelete`(지금 보는 사람 기준) |
+| `POST /api/community/posts/{id}/comments` | `{ body }` 한 칸만 (다른 칸 400) → 201 `{ commentId }`. 100자, 공백만 400. **자동 재시도 금지** |
+| `PATCH`·`DELETE /api/community/comments/{id}` | 고치기는 댓글 쓴 사람만, 지우기는 댓글 쓴 사람 **또는 글쓴이**. 코디 부탁 제안 댓글도 같은 주소(다음 PR) |
+
+- 글자 수는 **코드 포인트** 기준(본문 500, 댓글 100). 서버는 앞뒤 공백을 지우지 않는다. 프론트는 `charCount`로 세고 공백만이면 보내기 전에 막는다.
+- 응답 시각은 UTC(소수 초 가능), `authorNickName`은 null일 수 있다. 실패는 본문 없이 상태 코드만(400·401·403·404·413·415·502·503).
+- 내 글인지 판단: 응답에 표시가 없어 `/api/auth/me`의 `id`와 `authorId`를 비교한다(`useMyId`).
+
+## 코디 부탁 (`api/outfitRequests.ts`, BE #219, 명세 'OUTFIT_REQUEST_API_FE.md' 12/4)
+
+| 요청 | 프론트가 알아야 할 것 |
+| --- | --- |
+| `POST /api/community/outfit-requests` | `{ title, targetDate, occasion?, note?, recipientIds, closetItemIds }` → 201 `{ requestId }`. 다른 칸 400. `targetDate` **필수**, 한국 날짜로 오늘 이후. 받는 사람은 지금 친구, 후보는 내 확정·공개(`share_yn='Y'`) 옷. 하나라도 안 맞으면 404(일부만 저장 안 함). 자동 재시도 금지 |
+| `PATCH /api/community/outfit-requests/{id}` | 바꿀 칸만(`{}`는 400). `occasion`·`note`는 null로 지움. `recipientIds` 보내면 400. **조합이 한 번이라도 제출됐으면 날짜·후보 변경 409**(숨겨진 조합 포함). 마감 뒤 409 |
+| `DELETE /api/community/outfit-requests/{id}` | 기록이 남는 취소. 마감 뒤 409, 다시 취소하면 404. 취소한 부탁은 모두에게 목록·상세 404 |
+| `GET /api/community/outfit-requests?box=sent\|received` | 페이지 없이 전부, 최근 순 `{ requests }`. 목록의 `proposalId`는 **아직 안 보낸** 내 칸일 때만(보냈으면 null) |
+| `GET /api/community/outfit-requests/{id}` | 요약 칸이 **최상위**에 펼쳐짐 + `items`(지금 공개 중인 후보만, `position` 순, 번호 빠질 수 있음) + `proposals`(제출된 것만, 보이는 옷 0개면 빠짐). 상세의 `proposalId`는 제출 뒤에도 옴 |
+| `GET .../items/{requestItemId}/image` | 경로 끝은 **`requestItemId`**(옷장 id 아님). `imageUrl`이 null이면 사진 없음 |
+| `PUT .../proposals/{proposalId}` | `{ requestItemIds, comment? }` → 204. 내 칸 id만. `comment`는 **처음 제출 때만** 첫 댓글로 남음. 채택된 조합은 구성 변경 409. 같은 요청 재전송은 안전 |
+| `PUT .../selection` | `{ proposalId }` → 204. 하나만, 다른 걸 고르면 바뀜. 해제 없음. 캘린더는 건드리지 않음(프론트가 따로 `PUT /api/calendar/{date}`) |
+| `GET`·`POST /api/community/proposals/{id}/comments` | OOTD 댓글과 같은 모양. 마감 뒤에는 읽기만(`canEdit`·`canDelete` false, 쓰기 409). 내 댓글만 수정·삭제(부탁한 사람도 남의 댓글 삭제 불가) |
+| `PATCH`·`DELETE /api/community/comments/{id}` | OOTD 댓글과 같은 주소. 코디 부탁 댓글에는 마감 409가 있음 |
+
+- 응답 id는 모두 문자열. `deadlineAt`은 UTC(입을 날 다음 날 0시 KST), 화면은 서버의 `closed`로 마감을 정한다(`requestLeftLabel`).
+- 실패는 본문 없이 상태 코드만. 409면 상세를 다시 받는다.
+- **막힌 점**: 옷을 친구에게 공개(`share_yn`)로 바꾸는 API가 없다(옷 PATCH가 받지 않고 목록·상세 응답에도 없음, PR #219 본문 "옷장 공개 전환은 별도 작업"). 그래서 실서버에서는 공개 옷이 없어 부탁 만들기가 404다. 프론트는 404를 '친구에게 공개한 옷만 후보로 쓸 수 있어요'로 안내한다. `[확인 필요]` 공개 설정 API 일정(#181)
+
 ## 프론트에 아직 연결하지 않은 것 (가짜 데이터)
 
 화면은 아직 `useMockStore`·`seed.ts`의 가짜 데이터를 씁니다.
 
 - **BE `main`에 머지됨, 프론트 미연결** (개발 서버 배포 여부 `[확인 필요]`)
-  - OOTD 글: 올리기·목록·상세·사진·수정·삭제·좋아요 (`OotdPostController`, BE #180 → #201)
-  - 댓글: 글 댓글과 조합 제안 댓글의 목록·쓰기·수정·삭제 (`OotdCommentController`)
-  - 코디 부탁: 만들기·수정·삭제·조합 제안·고르기·목록·상세·후보 옷 사진 (`OutfitRequestController`, BE #181 → #219)
-  - `backend/docs`에 명세 문서가 아직 없어, 연결할 때 컨트롤러와 BE PR 본문을 읽고 계약을 이 파일에 옮깁니다.
-- **BE API 없음**: 내 프로필 소개·사진. `[확인 필요]` BE 일정.
+  - 없음. OOTD·코디 부탁은 12/4 연결함 (위 표)
+- **BE API 없음**: 내 프로필 소개·사진, 옷 공개 설정(`share_yn`, '친구에게 보여 줄 옷' 화면 `CommunityShare.tsx`는 그래서 아직 가짜 데이터), 친구의 공개 옷 목록. `[확인 필요]` BE 일정.
 - **화면 쪽 가짜 데이터**: 홈 코디 줄의 옷은 서버 옷장이 아니라 가짜 옷입니다. 홈 트렌드 코디의 [이 코디로 입을래요]·[저장하기]도 가짜 입은 기록·저장한 코디에 남아서 캘린더(서버)에는 보이지 않습니다 (`Home.tsx`의 `TrendActs`).
 
 ## 열린 BE PR이 바꿀 것 (2026-12-04 기준)
