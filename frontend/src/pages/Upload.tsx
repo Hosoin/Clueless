@@ -1,5 +1,6 @@
 // 옷 등록: 사진을 여러 장 올리면 AI가 사진마다 종류·세부 종류·색·재질을 미리 골라 두고, 사용자는 한 벌씩 확인한다 (담당: B)
 // 흐름 (Figma 3. 옷 등록): 사진 올리기 → 확인 중 → 한 벌씩 확인 창(1/N … N/N) → 옷장
+// - 사진을 고르기 전 빈 화면에는 사진 찍는 방법(좋은 예·나쁜 예)을 보여 준다 (components/PhotoGuide.tsx, 12/4)
 // - 예전에는 사진마다 후보 3개를 고르게 했는데, 고르는 일이 사진 수만큼 늘어서 바꿨다.
 //   지금은 AI가 고른 값이 선택된 채로 창이 열리고, 사용자는 틀린 것만 눌러 바꾼 뒤 '다음 옷'을 누른다.
 // - 첫 사진의 분석이 끝나면 확인 창이 저절로 열린다. 다음 사진이 아직 분석 중이면 창 안에서 기다린다.
@@ -28,6 +29,7 @@ import { analyzeFailKind, analyzeItemPhoto, createItem } from '../api/items'
 import type { AnalyzeFailKind } from '../api/items'
 import { ApiError, errorText } from '../api/error'
 import { Back, CameraIc, RetryIc } from '../components/Icons'
+import { PhotoGuide } from '../components/PhotoGuide'
 // MATERIALS(재질 목록)는 재질 칸을 숨기는 동안 쓰지 않아 빼 두었다. 재질 칸을 다시 보이게 할 때 아래 주석과 함께 되살린다
 import { CATS, COLORS, /* MATERIALS, */ SUBS, photo } from '../data/seed'
 import type { Category } from '../data/types'
@@ -345,21 +347,26 @@ export default function Upload() {
   return (
     <section className="screen on" id="s-upload">
       <button className="backrow" onClick={() => nav('/closet')}><Back />옷장</button>
-      <div className="head pt4"><h1>Add <i>Items</i></h1></div>
       <div className="pad">
-        <div className="row2" style={{ marginTop: 20 }}>
-          <button className="btn solid" onClick={() => askPermission('photos', () => album.current?.click())}>앨범에서 고르기</button>
-          <button className="btn" onClick={async () => {
-            if (!navigator.mediaDevices?.getUserMedia) return askPermission('camera', () => shot.current?.click()) // https가 아니면 브라우저가 묻지 않으므로 앱이 먼저 물음
-            setCam(true)
-          }}>바로 찍기</button>
+        {/* 제목과 사진 올리기 버튼을 한 카드로 묶는다 (12/4 Stitch 시안 B). 아래 사진 찍는 방법 안내가 들어오면서
+            주된 행동(사진 고르기·찍기)이 안내에 묻히지 않게 카드로 앞에 세운다 */}
+        <div className="up-act">
+          <div className="up-act-h"><h1>Add <i>Items</i></h1><span>AI가 종류·색을 정리해요</span></div>
+          <div className="row2">
+            <button className="btn solid" onClick={() => askPermission('photos', () => album.current?.click())}>앨범에서 고르기</button>
+            <button className="btn" onClick={async () => {
+              if (!navigator.mediaDevices?.getUserMedia) return askPermission('camera', () => shot.current?.click()) // https가 아니면 브라우저가 묻지 않으므로 앱이 먼저 물음
+              setCam(true)
+            }}>바로 찍기</button>
+          </div>
         </div>
         <input type="file" ref={album} accept="image/*" multiple hidden onChange={(e) => { void startBatch(e.target.files); e.target.value = '' }} />
         <input type="file" ref={shot} accept="image/*" capture="environment" hidden onChange={(e) => { void startBatch(e.target.files); e.target.value = '' }} />
-        {/* 사진을 고르기 전에는 안내 문구만 보여 준다. '예시 사진으로 해 보기' 버튼은 앱 안의 가짜 옷 사진을 쓰는 것이라
+        {/* 사진을 고르기 전에는 사진 찍는 방법(좋은 예·나쁜 예, ML팀 예시 사진)을 보여 준다 (12/4. 전에는 '아직 고른 사진이 없어요' 한 줄).
+            '예시 사진으로 해 보기' 버튼은 앱 안의 가짜 옷 사진을 쓰는 것이라
             실제 사용자(빈 옷장)에게 맞지 않아 뺐다 (12/1 요청). startBatch(null)의 예시 사진 흐름은 코드에 남겨 둔다 */}
         {!batch.length ? (
-          <div className="empty" style={{ paddingTop: 56 }}>아직 고른 사진이 없어요</div>
+          <PhotoGuide />
         ) : (
           <>
             <div className="prog"><b>{batch.length}장 중 {done}장 정리했어요</b><span>{progressNote}</span></div>

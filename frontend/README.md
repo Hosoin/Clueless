@@ -34,7 +34,7 @@ npm run lint     # oxlint로 코드 검사
 | `src/api/` | 백엔드 요청 함수 (`client.ts` 공통 요청, `error.ts` 에러). 로그인(`auth.ts`), 옷(`items.ts`), 날씨(`weather.ts`), 코디 추천·선택(`outfits.ts`), 캘린더·저장한 코디(`calendar.ts`), 친구(`friends.ts`)는 백엔드와, 내 지역(`region.ts`)은 카카오 지도와 연결. 도메인별 계약은 `docs/knowledge/playbooks/API_CONTRACTS.md` |
 | `src/data/` | 가짜 데이터(`seed.ts`)와 타입. 백엔드 API가 생기면 가짜 데이터 대신 `src/queries/`의 훅으로 바꾼다 |
 | `src/styles/` | `proto.css`(프로토타입 스타일) 위에 `luxe.css`(지금 디자인)를 덮어씀 |
-| `src/assets/` | 옷 사진, 커뮤니티 사진 |
+| `src/assets/` | 옷 사진, 커뮤니티 사진, 옷 등록의 사진 찍는 방법 예시(`guide/`, ML팀 제공) |
 | `public/avatar.js` | 예전 아바타 그리기 (`window.renderAvatar`). 12/3부터 홈 아바타 보기가 서버 가상 피팅 사진을 써서 `index.html`에서 불러오지 않음. 파일 삭제는 정해지면 따로 |
 | `capacitor.config.ts` | Capacitor 앱 설정 |
 | `vite.config.ts` | Vite 설정 (Capacitor용으로 `base: './'`, 개발 서버의 `/api` → 백엔드 프록시, `/api/outfits`만 추천 서비스로) |
@@ -122,12 +122,13 @@ frontend/
 │  │  ├─ Face.tsx         프로필 동그라미
 │  │  ├─ PostCard.tsx     커뮤니티 글 카드 (커뮤니티 격자, 친구 프로필이 같이 씀)
 │  │  ├─ StyleGrid.tsx    좋아하는 스타일 고르기 격자 (첫 설정·설정에서 같이 씀)
+│  │  ├─ PhotoGuide.tsx   옷 사진 찍는 방법 (좋은 예·나쁜 예, 옷 등록 빈 화면)
 │  │  ├─ PullRefresh.tsx  당겨서 새로고침 (커뮤니티 첫 화면·친구 화면)
 │  │  ├─ ShareGrid.tsx    친구에게 보여 줄 옷 고르기 칸(ShareGrid)과 부탁 쓰기용 아래 창 내용(ShareSheet)
 │  │  ├─ Icons.tsx        선 아이콘
 │  │  └─ WriteSheet.tsx   내 글 수정 창의 내용(`Write`). 여는 함수는 sheets.tsx의 `writeSheet`
 │  ├─ styles/             proto.css(기본) 위에 luxe.css(확정 디자인)를 덮어씀. dark.css는 다크 모드일 때만 색 변수를 바꿈
-│  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 탭 무늬 이미지
+│  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 사진 찍는 방법 예시(guide, 360×480 WebP), 탭 무늬 이미지
 ├─ public/                빌드에 그대로 복사되는 파일 (avatar.js, 아이콘, 아바타 원본 이미지, 홈 화면 설치용 manifest.webmanifest·icons/)
 ├─ docs/                  LIBRARIES.md(사용 라이브러리), API_CONVENTION.md(백엔드 통신 규칙 초안), STATE_MANAGEMENT.md(상태관리 구조와 단계)
 │  └─ knowledge/          작업 전에 읽는 지식 베이스: INDEX.md(목차·읽을 때) + playbooks/(규칙·API 계약·결정·문제 해결)
