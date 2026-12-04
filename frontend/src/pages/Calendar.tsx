@@ -17,7 +17,7 @@ import { errorText } from '../api/error'
 import { Arrow } from '../components/Icons'
 import { useCalendarBusy, useCalendarDay, useCalendarMonth, useDeleteCalendarDay, useDeleteSavedOutfit, useSaveDayAsOutfit, useSavedOutfits, useSetCalendarDay } from '../queries/calendar'
 import { useIsDeletedItem, useItemsByCategory } from '../queries/items'
-import { agoOf, dateOf, dayLabel, dkey } from '../rules'
+import { NO_SAVE_MOCK, agoOf, dateOf, dayLabel, dkey } from '../rules'
 import { useClockStore } from '../stores/clock'
 import { useViewStore } from '../stores/view'
 import { closeAll, closeModal, openModal, openSheet, slideToEnd, toast } from '../ui'
@@ -146,8 +146,12 @@ function Day() {
             {/* 수정하기: 빠진 옷 더하기·안 입은 옷 빼기 창, 삭제하기: 그날 기록을 통째로 지움 */}
             <div className="row2"><button className="btn" disabled={busy} onClick={() => editDay(rec)}>수정하기</button>
               <button className="btn" disabled={busy} onClick={() => askDeleteDay(dk, '입은 기록을 지웠어요')}>삭제하기</button></div>
-            {/* 이 코디 저장하기: 그날 구성을 새 저장 코디로 (POST). 보낼 때마다 새 코디가 생겨서 저장 중에는 버튼을 막는다 */}
-            <button className="btn solid full mt8" disabled={busy} onClick={() => saveDay.mutate(dk, { onSuccess: () => toast('코디를 저장했어요. 저장한 코디에서 볼 수 있어요') })}>이 코디 저장하기</button></>
+            {/* 이 코디 저장하기: 그날 구성을 새 저장 코디로 (POST). 보낼 때마다 새 코디가 생겨서 저장 중에는 버튼을 막는다.
+                기본 옷만 남은 날(입은 기록 고치기에서 내 옷을 다 뺀 날)은 서버가 409로 거절하므로 보내기 전에 막고 안내한다 (12/3 정책, 홈과 같은 문구) */}
+            <button className="btn solid full mt8" disabled={busy} onClick={() => {
+              if (rec.items.every((p) => p.mock)) return toast(NO_SAVE_MOCK)
+              saveDay.mutate(dk, { onSuccess: () => toast('코디를 저장했어요. 저장한 코디에서 볼 수 있어요') })
+            }}>이 코디 저장하기</button></>
         : rec ? <><p className="k pink">입을 코디</p><PiecePair items={rec.items} caption={nameOf} />
             <div className="row2"><button className="btn" disabled={busy} onClick={() => planSheet(dk)}>다른 코디로 바꾸기</button>
               <DeleteDayButton date={dk} msg="계획을 지웠어요" /></div></>
@@ -251,11 +255,10 @@ function EditDay({ rec }: { rec: CalendarDetail }) {
   const closetByCat = useItemsByCategory()
   const busy = useCalendarBusy()
   const setDay = useSetCalendarDay(), del = useDeleteCalendarDay()
-  // 기본 옷(목업)은 서버가 내 옷 id만 받아서 보내지 않는다(고쳐도 그날의 기본 옷은 서버가 그대로 둔다). 그래서 빼기 버튼도 없다.
-  // 남은 내 옷이 없으면 그날 기록을 지운다 (서버는 빈 목록을 400으로 거절)
-  const mine = pieces.filter((p) => !p.mock)
-  const finish = () => mine.length
-    ? setDay.mutate({ date, input: { closetItemIds: mine.map((p) => p.id) } }, { onSuccess: () => { closeAll(); toast('입은 기록을 고쳤어요') } })
+  // 남길 옷 전체(기본 옷 'mock:…' 포함)를 서버에 보낸다 (BE #186: PUT이 기본 옷까지 보낸 목록으로 통째 교체).
+  // 기본 옷만 남은 경우도 서버가 허용하므로 pieces가 비었을 때만 그날 기록을 지운다 (서버는 빈 목록을 400으로 거절)
+  const finish = () => pieces.length
+    ? setDay.mutate({ date, input: { closetItemIds: pieces.map((p) => p.id) } }, { onSuccess: () => { closeAll(); toast('입은 기록을 고쳤어요') } })
     : del.mutate(date, { onSuccess: () => { closeAll(); toast('입은 기록을 지웠어요') } })
   const has = new Set(pieces.map((p) => p.id))
   const gone = useIsDeletedItem()
@@ -265,9 +268,8 @@ function EditDay({ rec }: { rec: CalendarDetail }) {
       <div className="list" style={{ marginBottom: 14 }}>
         {pieces.length ? pieces.map((p) => (
           <div className="erow" key={p.id}>{gone(p.id) ? <span className="ph gone" role="img" aria-label={GONE} title={GONE} /> : <span className="ph">{p.previewUrl && <img src={p.previewUrl} alt="" />}</span>}<p>{nameOf(p)}<span>{p.category}</span></p>
-            {!p.mock && <button className="btn" onClick={() => setPieces(pieces.filter((x) => x.id !== p.id))}>빼기</button>}</div>
-        )) : null}
-        {!mine.length && <p className="note" style={{ padding: '12px 0' }}>남은 내 옷이 없어요. 저장하면 이 기록이 지워져요</p>}
+            <button className="btn" onClick={() => setPieces(pieces.filter((x) => x.id !== p.id))}>빼기</button></div>
+        )) : <p className="note" style={{ padding: '12px 0' }}>남은 옷이 없어요. 저장하면 이 기록이 지워져요</p>}
       </div>
       <h4>빠뜨린 옷 더하기</h4>
       {!closetByCat.data ? <LoadNote query={closetByCat} />
