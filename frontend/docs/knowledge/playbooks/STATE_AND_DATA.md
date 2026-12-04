@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 서버에서 받은 것 | TanStack Query 캐시 (`src/queries/`) | 옷장, 캘린더, 저장한 코디, 친구, 날씨, 추천 |
 | 탭을 옮겨도 남을 화면 상태 | Zustand (`src/stores/`) | 탭·필터·정렬(`view.ts`), 홈 선택(`home.ts`), 로그인 정보(`session.ts`) |
-| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 친구에게 보여 줄 옷(`shared`, 공개 설정 API 없음), 홈 코디 줄의 옷, 트렌드 코디의 입기·저장. OOTD·코디 부탁은 12/4부터 서버 |
+| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 홈 코디 줄의 옷, 트렌드 코디의 입기·저장. OOTD·코디 부탁·옷 친구 공개(`shareYn`)는 12/4부터 서버 |
 | 한 컴포넌트 안에서만 | `useState` | 창 안에서 고치는 중인 값 |
 | 기기에 남길 것 | `localStorage` (`clueless.*` 키, 아래 표) | 다크 모드, 성별, 위치 |
 

@@ -28,6 +28,8 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | `POST /api/closet/analyze` | multipart `image` 1개, JPEG·PNG·WebP, 최대 10 MiB. 한 번에 200 응답 (BE가 ML을 최대 10초 기다리고 넘으면 504). `previewImg`는 5분 유효 주소. `sub_category`·`color`·`hex`는 `null`, `styles`는 `[]`일 수 있음. 422 = 옷을 알아보지 못함 |
 | `POST /api/closet/items/{id}/confirm` | 바꾼 값만 보냄, 204 |
 | `PATCH /api/closet/items/{id}` | 바꿀 칸만, 204. 추천 제외는 `recommend_yn: 'N'\|'Y'` (BE 문서상 "미배포 로컬", 개발 서버 반영 `[확인 필요]`) |
+| `PATCH /api/closet/items/{id}` `{ shareYn }` | 친구 공개 `"Y"`·`"N"`(**camelCase, 대문자만**. 소문자·null·공백 400). 다른 칸과 같이 보내도 됨, 빼면 그대로. confirm에는 못 넣음. **진행 중인 코디 부탁(입을 날이 KST 오늘 이후, 취소 안 됨)의 후보 옷은 실제 변경 시 409**(본문 없음, 같이 보낸 칸도 저장 안 됨, 같은 값 재전송은 괜찮음). 404 = 없음·남의 옷·미확정·숨김. 운영 배포됨(BE #229, `df3fb16`, 명세 'CLOSET_ITEM_SHARE_API_FE' 12/4) |
+| `GET /api/closet/items`·`/{id}`의 `shareYn` | 목록 각 항목과 상세에 `"Y"`·`"N"`. 프론트는 `isShared`(true/false, 칸이 없으면 null) |
 | `GET /api/closet/items` | `category`·`color`·`recommend_yn`·`sort` 모두 선택. `sort`: `least_recently_worn`·`recently_worn`·`most_worn`·`most_recommended`, 없으면 최근 넣은 순. 순서는 서버가 정함 |
 | `GET /api/closet/items/{id}` / `DELETE` | 상세 / 삭제. 지운 옷도 캘린더·저장 코디에는 남음 (프론트가 '옷장에서 삭제된 옷입니다.'로 표시) |
 | `GET /api/closet/preview?id=` | 확정한 옷 사진 (이미지 자체, 세션 쿠키 필요) |
@@ -69,7 +71,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 
 - `POST /api/friends/lookup`(조회지만 POST라 CSRF 필요), `POST /api/friend-requests` → 201 `{ relationId }`, `GET /api/friend-requests?direction=incoming|outgoing`, `PATCH /api/friend-requests/{relationId}` `{ action: 'accept'|'reject' }` → 204, `GET /api/friends`, `DELETE /api/friends/{friendId}`, `DELETE /api/friend-requests/{relationId}`.
 - 친구 코드는 영문·숫자 8자리 (`/api/auth/me`의 `friendTag`). 형식이 틀리면 프론트가 보내기 전에 막습니다.
-- 친구가 볼 수 있는 옷은 서버 `share_yn`. 친구의 공개 옷 목록과 친구별 OOTD 목록(작성자로 거르기)은 아직 없습니다. OOTD 글 목록(`GET /api/community/posts`)은 `cursor`만 받습니다.
+- 친구가 볼 수 있는 옷은 서버 `share_yn`(API 칸 이름은 `shareYn`, 위 옷장 표). 친구의 공개 옷 목록과 친구별 OOTD 목록(작성자로 거르기)은 아직 없습니다. OOTD 글 목록(`GET /api/community/posts`)은 `cursor`만 받습니다.
 
 ## OOTD 글·좋아요·댓글 (`api/ootd.ts`, BE #201)
 
@@ -113,7 +115,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 
 - 응답 id는 모두 문자열. `deadlineAt`은 UTC(입을 날 다음 날 0시 KST), 화면은 서버의 `closed`로 마감을 정한다(`requestLeftLabel`).
 - 실패는 본문 없이 상태 코드만. 409면 상세를 다시 받는다.
-- **막힌 점**: 옷을 친구에게 공개(`share_yn`)로 바꾸는 API가 없다(옷 PATCH가 받지 않고 목록·상세 응답에도 없음, PR #219 본문 "옷장 공개 전환은 별도 작업"). 그래서 실서버에서는 공개 옷이 없어 부탁 만들기가 404다. 프론트는 404를 '친구에게 공개한 옷만 후보로 쓸 수 있어요'로 안내한다. `[확인 필요]` 공개 설정 API 일정(#181)
+- 후보 옷은 친구에게 공개(`shareYn='Y'`)한 옷만 된다. 공개 설정은 '친구에게 보여 줄 옷' 화면과 옷 크게 보기 창에서 바꾼다(BE #229). 부탁 쓰기·고치기는 공개한 옷만 후보로 보여 준다. 서버가 `shareYn`을 주지 않으면(예전 서버) 거르지 않고, 그때 404는 '친구 관계와 후보 옷의 친구 공개 여부를 확인해 주세요'로 안내한다.
 
 ## 프론트에 아직 연결하지 않은 것 (가짜 데이터)
 
@@ -121,7 +123,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 
 - **BE `main`에 머지됨, 프론트 미연결** (개발 서버 배포 여부 `[확인 필요]`)
   - 없음. OOTD·코디 부탁은 12/4 연결함 (위 표)
-- **BE API 없음**: 내 프로필 소개·사진, 옷 공개 설정(`share_yn`, '친구에게 보여 줄 옷' 화면 `CommunityShare.tsx`는 그래서 아직 가짜 데이터), 친구의 공개 옷 목록. `[확인 필요]` BE 일정.
+- **BE API 없음**: 내 프로필 소개·사진, 친구의 공개 옷 목록, 비공개로 바꿀 때 캘린더·저장 코디 사용처 안내(#229 '후속 범위'). `[확인 필요]` BE 일정.
 - **화면 쪽 가짜 데이터**: 홈 코디 줄의 옷은 서버 옷장이 아니라 가짜 옷입니다. 홈 트렌드 코디의 [이 코디로 입을래요]·[저장하기]도 가짜 입은 기록·저장한 코디에 남아서 캘린더(서버)에는 보이지 않습니다 (`Home.tsx`의 `TrendActs`).
 
 ## 열린 BE PR이 바꿀 것 (2026-12-04 기준)
