@@ -54,7 +54,7 @@ import { useCalendarBusy, useSaveRecommendation } from '../queries/calendar'
 import { useClosetCount, useIsDeletedItem } from '../queries/items'
 import { useWeather } from '../queries/weather'
 import { useFittingRequesting, useFittingStatus, useRequestFitting } from '../queries/fitting'
-import { CANT_FIT, canFit } from '../api/fitting'
+import { fitProblem } from '../api/fitting'
 import { fittingPhotoModal } from '../sheets'
 import { resultKey, useFittingStore } from '../stores/fitting'
 import { useClockStore } from '../stores/clock'
@@ -560,7 +560,7 @@ const Figure = () => <svg className="fitfig" viewBox="0 0 48 64" aria-hidden="tr
  *     (같은 코디를 다시 맡기면 서버가 저장한 사진을 바로 주고 횟수를 쓰지 않는다)
  *  2) 이 추천을 만드는 중이면 '옷 사진 정리 중'(waitingFor TIDY) 또는 '입히는 중' + 다른 화면에 가도 된다는 안내.
  *     상태는 FittingWatcher와 같은 쿼리를 읽어서 요청이 늘지 않는다
- *  3) 입힐 수 없는 코디(하의·원피스 없음), 다른 코디를 만드는 중, 오늘 5번을 다 씀이면 이유만
+ *  3) 입힐 수 없는 코디(하의·원피스 없음·같이 있음, 상의 3벌·다른 종류 2벌 이상 — fitProblem), 다른 코디를 만드는 중, 오늘 5번을 다 씀이면 이유만
  *  4) [아바타에 입혀 보기]
  */
 function FittingStage({ rec }: { rec: Recommendation }) {
@@ -592,9 +592,10 @@ function FittingStage({ rec }: { rec: Recommendation }) {
       </div>
     )
   }
-  const why = !canFit(rec) ? CANT_FIT
-    : job ? '다른 코디를 입히는 중이에요. 끝나면 입혀 볼 수 있어요'
-    : limited ? '오늘 아바타 피팅 5번을 모두 썼어요' : null
+  // 입혀 볼 수 없는 코디(구성 조건, fitProblem)면 그 이유를 버튼 대신 보여 준다
+  const why = fitProblem(rec)
+    ?? (job ? '다른 코디를 입히는 중이에요. 끝나면 입혀 볼 수 있어요'
+    : limited ? '오늘 아바타 피팅 5번을 모두 썼어요' : null)
   return (
     <div className="astage fitwait">
       <Figure />

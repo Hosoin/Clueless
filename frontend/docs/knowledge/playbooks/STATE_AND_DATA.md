@@ -25,7 +25,7 @@
 | 친구 | `friendKeys`: `['friends','list']`, 신청함 등 | 신청·수락·끊기 뒤 |
 | 추천 | `useRecommend`·`useSelectOutfit` | 추천 뒤 `['items','list']`, 고른 뒤 `['calendar']`·`['items','list']` |
 | 날씨 | `weatherKey(grid)` | 위치가 바뀌면 키가 바뀜 |
-| 가상 피팅 | `fittingKeys.status(jobId)` = `['fitting','status',jobId]` | 무효화 없음. 끝날 때까지 `refetchInterval`로 다시 받고(3초 → 2분 뒤 15초 → 12분에 멈춤), 결과는 `useFittingStore`로 옮김 |
+| 가상 피팅 | `fittingKeys.status(jobId)` = `['fitting','status',jobId]` | 무효화 없음. 끝날 때까지 `refetchInterval`로 다시 받고(3초마다, 2분에 멈춤. 멈추기 전 `checkFittingNow`로 한 번 더 확인), 결과는 `useFittingStore`로 옮김 |
 
 절차 (새 쓰기 기능):
 1. `api/`에 요청 함수를 만듭니다.

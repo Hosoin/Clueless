@@ -3,11 +3,10 @@
 //   - 바로 DONE(같은 코디를 전에 만듦)이면 사진을 저장소에 넣고 끝
 //   - PENDING이면 작업(jobId)을 저장소에 넣는다. 그 뒤 확인은 앱 맨 바깥의 FittingWatcher가 한다 (화면을 옮겨도 계속 확인하려고)
 // - 확인(useFittingStatus): GET이라 query. 끝날 때까지 pollAfterMs(3초)마다 다시 받는다 (refetchInterval)
-//   - 맡긴 지 2분이 지나면 15초마다로 늦춘다. 명세는 'FE는 2분 넘으면 멈춤'이지만, 옷 사진 정리를 최대 5분 기다리는 경우가 있어
-//     2분에 멈추면 완성 알림을 못 준다 (이 차이는 BE에 알려 명세를 맞춘다)
-//   - 맡긴 지 12분(GIVE_UP_MS)이 지나면 확인을 멈춘다. 서버 작업자는 10분 넘은 작업을 FAILED로 끝내지만, 작업자가 꺼진 배포에서는
-//     PENDING에 머물러 15초마다 끝없이 확인하고 아바타 칸도 '다른 코디를 입히는 중'으로 막혔다 (리뷰 #220-3).
-//     멈추기·알림은 FittingWatcher가 한다
+//   - 맡긴 지 2분(GIVE_UP_MS)이 지나면 확인을 멈춘다 (명세 'FE는 2분 넘으면 멈춤'에 맞춤, 12/4 팀 결정).
+//     작업자가 꺼진 배포에서 PENDING에 머물러도 끝없이 확인하지 않고 아바타 칸도 막히지 않는다 (리뷰 #220-3).
+//     옷 사진 정리를 오래 기다려 2분 뒤에 끝나는 작업은 알림을 못 주지만, 사진은 서버에 남아 같은 코디를 다시 맡기면 횟수 없이 바로 받는다.
+//     멈추기 전 마지막 확인·작업 지우기·알림은 FittingWatcher가 한다
 //   - 앱이 화면에서 안 보이면(다른 앱으로 감·화면 꺼짐) 확인을 쉬고, 다시 보이면 바로 한 번 확인한다
 //     (refetchIntervalInBackground 기본값 false + 이 쿼리만 refetchOnWindowFocus 켬)
 import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
@@ -18,18 +17,15 @@ import type { Recommendation } from '../api/outfits'
 import { todayDateKey } from '../data/dates'
 import { useFittingStore } from '../stores/fitting'
 import { toast } from '../ui'
-import { isUnauthorized } from './client'
+import { isUnauthorized, queryClient } from './client'
 
 export const fittingKeys = {
   /** 작업 하나의 상태 */
   status: (jobId: string) => ['fitting', 'status', jobId] as const,
 }
 
-/** 맡긴 지 이 시간(밀리초)까지는 서버가 준 간격(3초)으로, 그 뒤에는 SLOW_POLL_MS로 확인한다 */
-const FAST_FOR_MS = 120_000
-const SLOW_POLL_MS = 15_000
-/** 맡긴 지 이 시간(밀리초)이 지나면 확인을 멈추고 작업을 지운다. 서버 만료 10분 + 여유 2분 */
-export const GIVE_UP_MS = 12 * 60_000
+/** 맡긴 지 이 시간(밀리초)이 지나면 확인을 멈추고 작업을 지운다 (명세: 2분) */
+export const GIVE_UP_MS = 2 * 60_000
 /** 돌려받은 작업이 방금 만든 것인지 가릴 때 봐주는 시계 차이(밀리초). 폰 시계가 서버보다 이만큼 늦어도 새 작업으로 본다 */
 const CLOCK_SLACK_MS = 10_000
 
@@ -94,6 +90,14 @@ export const useFittingStatus = (jobId: string | null, startedAt: number) => use
     if (e instanceof ApiError && (e.status === 404 || e.status === 401)) return false
     // 너무 오래 끝나지 않으면 확인을 멈춘다 (작업 지우기·알림은 FittingWatcher)
     if (Date.now() - startedAt >= GIVE_UP_MS) return false
-    return Date.now() - startedAt < FAST_FOR_MS ? (q.state.data?.pollAfterMs ?? 3000) : SLOW_POLL_MS
+    return q.state.data?.pollAfterMs ?? 3000
   },
 })
+
+/**
+ * 작업 상태를 지금 한 번 서버에 물어본다 (확인을 멈추기 직전의 마지막 확인, FittingWatcher).
+ * 결과는 useFittingStatus와 같은 쿼리 캐시에 들어가서, DONE·FAILED면 FittingWatcher의 처리 효과가 그대로 돈다.
+ * 같은 확인이 이미 가는 중이면(앱으로 돌아와 다시 확인 등) 새로 보내지 않고 그 응답을 기다린다
+ */
+export const checkFittingNow = (jobId: string) =>
+  queryClient.fetchQuery({ queryKey: fittingKeys.status(jobId), queryFn: () => getFittingStatus(jobId), staleTime: 0 })

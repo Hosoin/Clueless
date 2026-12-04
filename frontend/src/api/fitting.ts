@@ -6,7 +6,8 @@
 // 규칙 (명세)
 //  - 로그인 세션 쿠키가 필요하고, POST에만 CSRF 토큰을 붙인다(closetFetch가 붙임). GET은 세션만 본다
 //  - 하루 5장(한국 시간 자정 기준). 같은 코디 재사용과 실패는 세지 않는다. 사용자당 동시에 1개: 만드는 중이면 새로 만들지 않고 그 작업을 돌려준다
-//  - 옷은 1~5벌, 하의나 원피스가 꼭 있어야 한다. 추천의 기본 옷(id 'mock:…')도 그대로 보낼 수 있다
+//  - 옷은 1~5벌. 하의나 원피스 중 하나가 꼭 있어야 하고(둘을 같이는 못 보냄), 상의만 2벌까지, 나머지 종류는 1벌씩 (fitProblem이 앱에서 먼저 막음).
+//    추천의 기본 옷(id 'mock:…')도 그대로 보낼 수 있다
 //  - /api/outfits/** 는 추천 서비스(recommendation-service)로 간다. 개발 서버(vite.config.ts)·nginx·Caddy가 이미 그렇게 나눠 보낸다
 // VITE_MOCK_RECOMMENDATION=true면 서버를 부르지 않고 몇 초 뒤 끝나는 가짜 작업을 준다 (추천과 같은 스위치)
 import { ApiError } from './error'
@@ -14,6 +15,7 @@ import { MOCK, closetFetch, mock } from './client'
 import { previewSrc, sendWithCsrf } from './outfits'
 import type { Recommendation } from './outfits'
 import { todayDateKey } from '../data/dates'
+import { eun } from '../rules'
 
 /** 마네킹 성별. 사용자 성별(gender.ts)과 같은 값 */
 export type FittingAvatar = 'female' | 'male'
@@ -40,11 +42,9 @@ export type FittingStatus = {
 /** 작업이 끝났는지 (더 확인할 필요가 없는지) */
 export const isFinished = (s: FittingStatus | undefined) => s?.status === 'DONE' || s?.status === 'FAILED'
 
-/** 하의·원피스가 없어 앱에서 먼저 막을 때(canFit) 문구. 홈 아바타 칸의 안내도 같은 문구를 쓴다 */
-export const CANT_FIT = '하의나 원피스가 있는 코디만 입혀 볼 수 있어요'
 /** 명세 '피팅 오류'의 code별 안내 문구 */
 const FITTING_ERRORS: Record<string, string> = {
-  // 서버 400은 원인이 여럿이라(하의 2벌, 상의 3벌, 칸 겹침 등) 원인을 짚지 않는다. 하의·원피스 없음은 canFit이 먼저 막아 여기까지 오지 않는다
+  // 서버 400은 원인이 여럿이라 원인을 짚지 않는다. 구성 조건(하의·원피스, 벌 수)은 fitProblem이 먼저 막아 보통 여기까지 오지 않는다
   INVALID_REQUEST: '이 코디는 아바타에 입혀 볼 수 없어요',
   SEX_REQUIRED: '성별을 정하면 아바타에 입혀 볼 수 있어요. MY › 설정에서 골라 주세요',
   ITEM_NOT_FOUND: '코디에 든 옷을 찾지 못했어요. 옷장에서 지운 옷이 있는지 확인해 주세요',
@@ -107,9 +107,9 @@ function toStatus(raw: unknown): FittingStatus {
  * 추천 코디를 피팅 요청 옷 목록으로 바꾼다.
  * - slot: 추천 응답에는 칸이 없어서 옷 종류로 정한다. 상의 top, 덧입기 mid, 하의 bottom, 아우터는 코트·패딩이면 outer 아니면 jacket.
  *   원피스는 칸을 보내지 않는다(서버가 하의·원피스 칸은 보지 않음)
- * - 같은 칸이 두 벌 이상이면 그 옷들의 칸은 빼고 보내 ML이 종류(·role)로 정하게 한다. 덧입기·아우터는 서버가 같은 칸이면 400이고(예: 재킷 2벌),
- *   상의는 서버(BE #179)는 같은 칸을 받아 주지만 지금 배포된 ML(main의 fit_outfit)이 같은 칸 두 번이면 400이라 실패한다.
- *   같은 칸을 나눠 주는 ML #212(assign_slots) 전후 모두 동작하게 상의도 같이 뺀다 (리뷰 #220-2: 상의 레이어드+하의가 늘 실패하던 문제)
+ * - 상의가 2벌이면 두 상의의 칸은 빼고 보내 ML이 종류(·role)로 정하게 한다. 서버(BE #179)는 상의끼리 같은 칸을 받아 주지만 지금 배포된
+ *   ML(main의 fit_outfit)이 같은 칸 두 번이면 400이라 실패한다. 같은 칸을 나눠 주는 ML #212(assign_slots) 전후 모두 동작하게 뺀다
+ *   (리뷰 #220-2: 상의 레이어드+하의가 늘 실패하던 문제). 다른 종류는 fitProblem이 1벌씩만 허용해서 같은 칸이 생기지 않는다
  * - role: 추천 응답 roles[옷 id] 그대로 (이너·겉). 니트 위 걸친 셔츠처럼 종류만으로 안팎이 안 나뉘는 상의를 맞게 입힌다 (ML #212)
  */
 export function piecesOf(rec: Recommendation): FittingPiece[] {
@@ -124,13 +124,34 @@ export function piecesOf(rec: Recommendation): FittingPiece[] {
     const role = rec.roles[it.id]
     return { id: it.id, slot: slotOf(it), ...(role === '이너' || role === '겉' ? { role } : {}) }
   })
-  const count = (s?: FittingSlot) => pieces.filter((p) => p.slot === s).length
-  return pieces.map((p) => (p.slot && count(p.slot) > 1 ? { id: p.id, ...(p.role ? { role: p.role } : {}) } : p))
+  const tops = pieces.filter((p) => p.slot === 'top').length
+  return pieces.map((p) => (p.slot === 'top' && tops > 1 ? { id: p.id, ...(p.role ? { role: p.role } : {}) } : p))
 }
 
-/** 이 추천을 입혀 볼 수 있는지 (명세: 1~5벌, 하의나 원피스가 꼭 있어야 함). 앱에서 먼저 막아 횟수·요청을 아낀다 */
-export const canFit = (rec: Recommendation) =>
-  rec.items.length >= 1 && rec.items.length <= 5 && rec.items.some((it) => it.category === '하의' || it.category === '원피스')
+/** 종류별로 넣을 수 있는 최대 벌 수. 상의만 2벌(셔츠 위 니트 같은 레이어드), 나머지 종류는 1벌 (팀 결정, BE 400 조건보다 좁음) */
+const maxOf = (cat: string) => (cat === '상의' ? 2 : 1)
+
+/**
+ * 이 추천을 아바타에 입혀 볼 수 없는 이유. 입혀 볼 수 있으면 null.
+ * 앱에서 먼저 막아 서버 400(이유를 모르는 문구)·요청을 아낀다. 홈 아바타 칸은 이 문구를 버튼 대신 보여 준다.
+ * 검사 순서: 벌 수(1~5) → 같은 옷 두 번 → 하의·원피스 없음 → 하의·원피스 같이 → 종류별 벌 수(상의 2, 나머지 1)
+ */
+export function fitProblem(rec: Recommendation): string | null {
+  const items = rec.items
+  if (items.length < 1 || items.length > 5) return '옷이 1~5벌인 코디만 입혀 볼 수 있어요'
+  if (new Set(items.map((it) => it.id)).size !== items.length) return '같은 옷이 두 번 든 코디는 입혀 볼 수 없어요'
+  const count = new Map<string, number>()
+  for (const it of items) count.set(it.category, (count.get(it.category) ?? 0) + 1)
+  const bottoms = count.get('하의') ?? 0, dresses = count.get('원피스') ?? 0
+  if (!bottoms && !dresses) return '하의나 원피스가 있는 코디만 입혀 볼 수 있어요'
+  // 하의와 원피스는 둘 중 하나만 (마네킹에 아래옷을 두 번 입힐 수 없음)
+  if (bottoms && dresses) return '하의와 원피스는 함께 입혀 볼 수 없어요'
+  for (const [cat, n] of count) {
+    const max = maxOf(cat)
+    if (n > max) return `${cat}${eun(cat)} ${max}벌까지 입혀 볼 수 있어요`
+  }
+  return null
+}
 
 // ---- 가짜 데이터 (VITE_MOCK_RECOMMENDATION=true) ----
 // 서버 규칙 중 흉내 내는 것: 동시에 1개(만드는 중이면 그 작업을 돌려줌), 하루 5장(이 기기 날짜별 — 홈이 429를 기억하는 limitDay와 같은 기준, 넘으면 429),
@@ -138,7 +159,7 @@ export const canFit = (rec: Recommendation) =>
 // 사진 없는 옷의 422 NO_IMAGE는 흉내 내지 않는다: 가짜 추천 옷(outfits.ts의 MOCK_ITEMS)은 모두 사진이 없어서, 흉내 내면 가짜 피팅이 늘 실패한다
 /** 가짜 작업: 만든 시각. 2초 동안 옷 사진 정리 대기, 6초까지 만드는 중, 그 뒤 완성. 메모리에만 두어 새로고침하면 없는 작업(404)이 된다 */
 const mockJobs = new Map<string, number>()
-/** 가짜 하루 횟수: 센 날짜(한국 시간)와 그날 새로 맡긴 수 */
+/** 가짜 하루 횟수: 센 날짜(이 기기 날짜)와 그날 새로 맡긴 수 */
 let mockDay = '', mockUsed = 0
 /** 같은 코디 재사용: 옷 id 목록(정렬)+성별 → 그 코디로 만든 가짜 작업 id */
 const mockByCombo = new Map<string, string>()
@@ -161,7 +182,8 @@ function mockStatus(jobId: string): FittingStatus {
  * - 자동으로 다시 보내지 않는다 (다시 보내면 새 작업·횟수 소비가 될 수 있음)
  */
 export async function requestFitting(rec: Recommendation, avatar: FittingAvatar | null): Promise<FittingStatus> {
-  if (!canFit(rec)) throw new ApiError(400, 'INVALID_REQUEST', CANT_FIT)
+  const problem = fitProblem(rec)
+  if (problem) throw new ApiError(400, 'INVALID_REQUEST', problem)
   if (MOCK.recommendation) {
     const running = [...mockJobs].find(([id]) => !isFinished(mockStatus(id)))
     if (running) return mock(mockStatus(running[0]))
