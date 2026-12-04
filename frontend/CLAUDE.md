@@ -5,7 +5,7 @@
 - 앱: Clueless. 내 옷장의 옷으로 오늘의 코디를 추천하고, 입은 기록을 남기고, 커뮤니티에서 코디를 공유하는 모바일 앱입니다.
 - 스택: Vite + React + TypeScript, Capacitor (웹과 폰 앱을 같은 코드로 만듭니다)
 - 상태관리: 서버 데이터는 TanStack Query(`src/queries/`), 화면 상태는 Zustand(`src/stores/`). 자세한 것은 `docs/STATE_MANAGEMENT.md`
-- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구는 백엔드와 연결되어 있습니다(`src/api/`). 커뮤니티 글·오늘 코디 올리기·코디 부탁, 홈 코디 줄처럼 API가 아직 없는 것은 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터로 동작합니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도 가짜 데이터로 동작합니다(`docs/knowledge/playbooks/API_INTEGRATION.md`).
+- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구는 백엔드와 연결되어 있습니다(`src/api/`). 나머지 화면 데이터는 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터입니다. BE에 API가 있는데 프론트에 아직 연결하지 않은 것(커뮤니티 등)과 API가 없는 것은 `docs/knowledge/playbooks/API_CONTRACTS.md`의 "프론트에 아직 연결하지 않은 것"에 있습니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도(로그인 제외) 가짜 데이터로 동작합니다(`API_INTEGRATION.md`).
 - 폴더 구조·실행 명령·배포 절차는 `README.md`, 저장소 전체 구조는 루트 `README.md`에 있습니다. 매번 읽지 않고 필요할 때 엽니다.
 
 ## 지식 베이스 (작업 전후 필수)
@@ -30,9 +30,9 @@
 
 - 작업 브랜치는 `git switch -c FE/<type>/<설명> --no-track origin/frontend-dev`로 따고, `frontend-dev`로 PR을 올려 팀장이 승인하면 머지합니다. `--no-track` 없이 따면 추적 대상이 `frontend-dev`가 되어 PR 없이 올라갈 수 있습니다.
 - `frontend-dev`, `frontend`, `main`에는 직접 커밋하지 않습니다.
-- 커밋은 `<type>(<scope>): <subject>`(Conventional Commits, subject는 한국어 명사형)으로 쓰고, PR 제목은 맨 앞에 `[FE]`를 붙입니다. (예: `[FE] feat(upload): 후보 아래에 직접 선택 추가`)
+- 커밋은 `<type>(<scope>): <subject>`(Conventional Commits, subject는 한국어 명사형)으로 씁니다. scope는 화면 이름(`home`, `closet`, `calendar`, `community`, `post`, `my`, `settings`, `login`, `onboard`, `upload`, `withdraw`, 커뮤니티 안의 화면은 모두 `community`), `nav`(하단 탭·화면 이동), `frontend`(전체·문서·빌드) 중에서 고르고 새로 지어내지 않습니다.  PR 제목은 맨 앞에 `[FE]`를 붙입니다. (예: `[FE] feat(upload): 후보 아래에 직접 선택 추가`)
 - 푸시, PR 생성, 머지는 사용자가 요청했을 때만 합니다.
-- scope 목록과 PR·머지 방식은 `GIT_CONVENTION.md`, 실제 흐름·커밋 범위·배포는 `docs/knowledge/playbooks/GIT_AND_DEPLOY.md`를 브랜치를 따거나 커밋·PR하기 전에 읽습니다.
+- scope 목록과 PR·머지 방식은 `GIT_CONVENTION.md`, 실제 흐름·커밋 범위·배포는 `docs/knowledge/playbooks/GIT_AND_DEPLOY.md`를 브랜치를 따거나 커밋·PR·머지하기 전에 읽습니다. CI(`check`)가 실패한 PR은 머지하지 않습니다.
 
 ## 작업 원칙
 

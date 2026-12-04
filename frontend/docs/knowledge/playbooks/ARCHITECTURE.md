@@ -50,7 +50,10 @@ pages → components → queries/ · stores/ · actions.ts · ui.tsx · nav.ts �
 ## 새 화면 추가 절차
 
 1. `src/pages/PascalCase.tsx`를 만들고 맨 위에 `// 화면 이름: 설명 (담당: 이름)` 주석을 답니다.
-2. `src/App.tsx`에 `Route`를 더합니다.
+2. `src/App.tsx`의 `<Layout />` 안쪽에 `Route`를 더합니다 (그래야 폰 틀과 하단 탭이 붙음).
+   - 탭이 아닌 화면은 `components/Layout.tsx`의 `tabOf()`에 속한 탭을 적습니다 (예: 설정 → MY). 안 적으면 어떤 탭에도 불이 들어오지 않습니다.
+   - 로그인·첫 설정처럼 탭과 로고를 숨길 화면은 `loginOn` 조건에 더합니다.
+   - 탭을 늘리려면 `TABS`에 더합니다. 5개 기준 디자인이라 먼저 팀과 상의합니다.
 3. `GIT_CONVENTION.md`의 scope 표에 화면 이름을 더합니다.
 4. `frontend/README.md`의 폴더 트리에 한 줄 더합니다.
 5. 하단 탭을 다시 누를 때 되돌릴 상태가 있으면 `tabResets`를 따릅니다 ([`STATE_AND_DATA.md`](STATE_AND_DATA.md)).
