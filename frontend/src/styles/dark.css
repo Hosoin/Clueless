@@ -11,6 +11,8 @@
   --ivory:#1F1E1C; --paper:#2A2926; --ink:#F5F2ED; --muted:#DDD8D1; --soft:#B3ADA6; --line:#6E6A64;
   --ph:#34322E; --ph2:#2E2C29; --yellow:#F5F2ED; --pink:#F5F2ED; --frame:#000000;
   --danger:#EC8A8A;
+  --good:#7CC99A; --good-bg:#1F3A2A; --good-ink:#A8E0BF; /* 사진 찍는 방법의 좋은 예·나쁜 예: 어두운 바탕에서 읽히게 글자는 밝게, 알약 바탕은 어둡게 */
+  --bad-bg:#3D2321; --bad-ink:#F4B4B0; --bad-line:#6B3A36;
 }
 
 /* ---- 직접 쓴 색 (luxe.css) ---- */

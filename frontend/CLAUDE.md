@@ -127,6 +127,7 @@
 | | `ShareGrid`, `ShareSheet` (`ShareGrid.tsx`) | 친구에게 보여 줄 옷 고르기 칸(공개 토글·모두 선택). '친구에게 보여 줄 옷' 화면과, 부탁 쓰기에서 여는 아래 창(`sheets.tsx`의 `shareSheet`)이 같이 씀 |
 | | `TidyBadge`, `TidyRow`, `TidyNote` (`TidyBadge.tsx`) | 옷 사진 정리 상태 표시. 사진 칸 위 배지, 크게 보기의 '사진' 줄, 안내 문구 |
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
+| | `PhotoGuide` | 옷 사진 찍는 방법 (상의·하의·아우터의 좋은 예·나쁜 예). 옷 등록(`/upload`)의 사진 고르기 전 빈 화면 |
 | | `PullRefresh` | 당겨서 새로고침. 화면(`.screen`)의 맨 처음 자식으로 넣고 `onRefresh`를 준다 |
 | | `Icons.tsx` | 선 아이콘 (`Arrow`, `Heart`, `Back`, `Plus` 등) |
 | `src/sheets.tsx` | `writeSheet`, `askEditSheet`, `shareSheet` | 창 여는 함수: 내 OOTD 글 수정(`writeSheet`, 내용은 `components/WriteSheet.tsx`의 `Write`), 내 코디 부탁 고치기(`askEditSheet`, `AskEditSheet.tsx`의 `AskEdit`), 친구에게 보여 줄 옷 고르기(`shareSheet`, 부탁 쓰기에서 엶, `ShareGrid.tsx`의 `ShareSheet`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
@@ -137,7 +138,7 @@
 ## 스타일링
 
 - 새 스타일은 `src/styles/luxe.css`에 둡니다(`proto.css` 위에 덮어씀). `proto.css`는 기존 화면이 깨질 수 있어 꼭 필요할 때만 고칩니다.
-- 색은 CSS 변수만 씁니다: `--ink`(글자), `--ivory`(배경), `--paper`(카드), `--muted`, `--soft`(보조 글자), `--line`(선), `--ph`, `--ph2`(사진 자리). `--pink`, `--yellow`는 이름만 남은 것(값은 검정)이라 쓰지 않습니다. 글꼴은 본문 `--sans`, 제목·장식 `--serif`입니다.
+- 색은 CSS 변수만 씁니다: `--ink`(글자), `--ivory`(배경), `--paper`(카드), `--muted`, `--soft`(보조 글자), `--line`(선), `--ph`, `--ph2`(사진 자리), `--good`·`--good-bg`·`--good-ink`, `--bad-bg`·`--bad-ink`·`--bad-line`(사진 찍는 방법의 좋은 예·나쁜 예 표시, 글자와 같이 씀). `--pink`, `--yellow`는 이름만 남은 것(값은 검정)이라 쓰지 않습니다. 글꼴은 본문 `--sans`, 제목·장식 `--serif`입니다.
 - 다크 모드는 `dark.css`가 색 변수 값만 바꿔서 만듭니다. 색 코드를 직접 썼다면 `dark.css`에 그 색의 다크 값을 같이 더합니다.
 - 먼저 있는 클래스를 씁니다: 버튼 `btn`, `btn solid`, 버튼 두 개 나란히 `row2`, 탭 `tabs`, 선택 버튼 묶음 `seg`, 필터 `pill`, 구역 `sec`, 작은 제목 `eyebrow`, 보조 문구 `sub`, 빈 화면 `empty`.
 - 인라인 `style={{}}`은 한 곳짜리 미세 조정에만 씁니다. 화면 기준 폭은 390px이고 500px 이하에서는 폰 틀 없이 화면 전체를 씁니다.
