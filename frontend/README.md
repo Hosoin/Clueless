@@ -26,12 +26,12 @@ npm run lint     # oxlint로 코드 검사
 | `src/App.tsx` | 화면 주소 연결 |
 | `src/pages/` | 화면 하나 = 파일 하나 (홈, 옷장, 옷 등록, 캘린더, 커뮤니티와 그 안의 친구·코디 부탁 화면, 글 보기, MY, 설정, 회원 탈퇴, 로그인, 첫 설정) |
 | `src/components/` | 공통 부품 (폰 틀·하단 탭, 옷 사진 칸, 아이콘, 코디 올리기) |
-| `src/queries/` | 서버 데이터 (TanStack Query). 옷장·캘린더·저장한 코디·날씨·코디 추천·친구를 훅(`useItems` 등)으로 읽고 바꾼다 |
+| `src/queries/` | 서버 데이터 (TanStack Query). 옷장·캘린더·저장한 코디·날씨·코디 추천·친구·패션 트렌드를 훅(`useItems` 등)으로 읽고 바꾼다 |
 | `src/stores/` | 화면 상태 저장소 (Zustand). 탭·필터, 홈 선택, 로그인 상태, 열린 창, 아직 프론트에 연결하지 않은 가짜 데이터(`mock.ts`) |
 | `src/rules.ts`, `src/actions.ts` | 상태가 없는 규칙·계산(조사, 날짜 문구, 홈 줄 계산) / 여러 저장소를 함께 바꾸는 일(로그아웃 정리, 하단 탭 다시 누르기) |
 | `src/ui.tsx` | 알림·아래 창·가운데 창 (`toast`, `openSheet`, `openModal`) |
 | `src/nav.ts` | 창 안의 버튼에서 화면 옮기기 |
-| `src/api/` | 백엔드 요청 함수 (`client.ts` 공통 요청, `error.ts` 에러). 로그인(`auth.ts`), 옷(`items.ts`), 날씨(`weather.ts`), 코디 추천·선택(`outfits.ts`), 캘린더·저장한 코디(`calendar.ts`), 친구(`friends.ts`)는 백엔드와, 내 지역(`region.ts`)은 카카오 지도와 연결. 도메인별 계약은 `docs/knowledge/playbooks/API_CONTRACTS.md` |
+| `src/api/` | 백엔드 요청 함수 (`client.ts` 공통 요청, `error.ts` 에러). 로그인(`auth.ts`), 옷(`items.ts`), 날씨(`weather.ts`), 코디 추천·선택(`outfits.ts`), 캘린더·저장한 코디(`calendar.ts`), 친구(`friends.ts`), 패션 트렌드(`trends.ts`)는 백엔드와, 내 지역(`region.ts`)은 카카오 지도와 연결. 도메인별 계약은 `docs/knowledge/playbooks/API_CONTRACTS.md` |
 | `src/data/` | 가짜 데이터(`seed.ts`)와 타입. 백엔드 API가 생기면 가짜 데이터 대신 `src/queries/`의 훅으로 바꾼다 |
 | `src/styles/` | `proto.css`(프로토타입 스타일) 위에 `luxe.css`(지금 디자인)를 덮어씀 |
 | `src/assets/` | 옷 사진, 커뮤니티 사진, 옷 등록의 사진 찍는 방법 예시(`guide/`, ML팀 제공) |
@@ -64,6 +64,7 @@ frontend/
 │  │  ├─ ootd.ts          OOTD 글 목록(20개씩)·상세·좋아요·댓글, 올리기·고치기·삭제 (useOotdFeed 등), 내 회원 id(useMyId)
 │  │  ├─ outfitRequests.ts 코디 부탁 보낸·받은 목록·상세·조합 댓글, 만들기·고치기·취소·조합 보내기·채택 (useRequests 등)
 │  │  ├─ outfits.ts       코디 추천 받기·고르기 (useRecommend, useSelectOutfit)
+│  │  ├─ trends.ts        홈 패션 트렌드 순위(useFashionTrends): 5분마다·앱 복귀 때 다시 받기, 서버 만료 시각이 지나면 숨김(useTrendExpired)
 │  │  └─ weather.ts       내 지역 날씨 (useWeather)
 │  ├─ stores/             화면 상태 (Zustand 저장소)
 │  │  ├─ ui.ts            알림·창 (useUiStore)
@@ -84,6 +85,7 @@ frontend/
 │  │  ├─ ootd.ts          OOTD API(12/4, BE #201): 글 올리기(multipart)·목록·상세·고치기·삭제, 좋아요, 댓글 목록·쓰기·고치기·삭제
 │  │  ├─ outfitRequests.ts 코디 부탁 API(12/4, BE #219) 12개: 부탁 만들기·고치기·취소·목록·상세, 조합 보내기·채택, 조합 댓글
 │  │  ├─ error.ts         요청 실패 에러(ApiError)
+│  │  ├─ trends.ts        패션 트렌드(12/4, BE #234): GET /api/fashion/trends, 남성의류·여성의류 상승 순위와 서버 기준 만료 시점
 │  │  ├─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름, 날씨·추천용 기상청 격자(toGrid)
 │  │  └─ weather.ts       날씨 불러오기(fetchWeather): 기상청 격자로 GET /api/weather, 응답을 { now, low, high, sky }로
 │  ├─ data/

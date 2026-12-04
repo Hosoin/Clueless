@@ -5,7 +5,7 @@
 - 앱: Clueless. 내 옷장의 옷으로 오늘의 코디를 추천하고, 입은 기록을 남기고, 커뮤니티에서 코디를 공유하는 모바일 앱입니다.
 - 스택: Vite + React + TypeScript, Capacitor (웹과 폰 앱을 같은 코드로 만듭니다)
 - 상태관리: 서버 데이터는 TanStack Query(`src/queries/`), 화면 상태는 Zustand(`src/stores/`). 자세한 것은 `docs/STATE_MANAGEMENT.md`
-- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구·OOTD(글·좋아요·댓글, 12/4)·코디 부탁(부탁·조합·채택·조합 댓글, 12/4)·옷 친구 공개(12/4)는 백엔드와 연결되어 있습니다(`src/api/`). **12/4부터 새로 연결하는 API에는 가짜 데이터 분기를 만들지 않습니다** (`api/ootd.ts`는 서버만). 나머지 화면 데이터는 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터입니다. BE에 API가 있는데 프론트에 아직 연결하지 않은 것(커뮤니티 등)과 API가 없는 것은 `docs/knowledge/playbooks/API_CONTRACTS.md`의 "프론트에 아직 연결하지 않은 것"에 있습니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도(로그인 제외) 가짜 데이터로 동작합니다(`API_INTEGRATION.md`).
+- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구·OOTD(글·좋아요·댓글, 12/4)·코디 부탁(부탁·조합·채택·조합 댓글, 12/4)·패션 트렌드(홈 아래 순위, 12/4)·옷 친구 공개(12/4)는 백엔드와 연결되어 있습니다(`src/api/`). **12/4부터 새로 연결하는 API에는 가짜 데이터 분기를 만들지 않습니다** (`api/ootd.ts`는 서버만). 나머지 화면 데이터는 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터입니다. BE에 API가 있는데 프론트에 아직 연결하지 않은 것(커뮤니티 등)과 API가 없는 것은 `docs/knowledge/playbooks/API_CONTRACTS.md`의 "프론트에 아직 연결하지 않은 것"에 있습니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도(로그인 제외) 가짜 데이터로 동작합니다(`API_INTEGRATION.md`).
 - 폴더 구조·실행 명령·배포 절차는 `README.md`, 저장소 전체 구조는 루트 `README.md`에 있습니다. 매번 읽지 않고 필요할 때 엽니다.
 
 ## 지식 베이스 (작업 전후 필수)
@@ -77,7 +77,8 @@
 | 오래 안 입은 옷 | `forgotten` | 90일 넘게 안 입었거나 한 번도 안 입은 옷 |
 | 추천에서 뺀 옷 | `Item.ex` | 사용자가 추천 제외를 켠 옷 |
 | 메모 | `Item.memo`, `setItemMemo` | 사용자가 옷에 남기는 짧은 글(50자까지). 서버 옷의 `memo`와 같은 칸 |
-| 유행 | `Trend`, `TRENDS`, `trendOf` | 트렌드 키워드와 옷의 `tags`를 비교 |
+| 유행 | `TRENDS`, `trendOf` | 가짜 트렌드 키워드(`seed.ts`)와 옷의 `tags`를 비교. 추천 칸의 '요즘 유행' 점수·표시에만 씀 |
+| 패션 트렌드 | `Trend`(`Home.tsx`), `useFashionTrends`, `FashionTrends`, `TREND_CATEGORIES` | 홈 아래 남성의류·여성의류 카테고리별 상승 키워드 순위 (서버 `GET /api/fashion/trends`, BE #234, `api/trends.ts`·`queries/trends.ts`). 네이버 쇼핑인사이트 과거 클릭 지수로 계산한 자체 순위(예측·공식 순위 아님). `men`·`women`은 카테고리이지 클릭한 사람의 성별이 아님. 서버 만료 시각(`expiresAt`)이 지나면 열린 화면에서도 숨김 |
 | 글 (OOTD) | `OotdPost`, `OotdPostView`, `useOotdFeed`, `useOotdPost` | 커뮤니티에 올린 오늘 코디 글 (서버, `api/ootd.ts`·`queries/ootd.ts`, 12/4). `postId`(문자열), `authorId`, `caption`, `imageUrl`, `likeCount`, `commentCount`, `likedByMe`, 화면용 `mine`. 예전 가짜 데이터 `Post`(`types.ts`)는 12/4부터 화면에서 쓰지 않음 |
 | 따라 입기 | `setCombo` | 커뮤니티 글의 옷 조합을 홈 화면 줄에 맞춤 |
 | 친구 | `FriendView`, `useFriends` (`queries/friends.ts`) | 커뮤니티에서 서로 수락한 사람. 서버 친구 목록(`GET /api/friends`)을 화면용으로 바꾼 것: `user`(상대 회원 id = `friendId`, 글의 `Post.user`와 같은 칸), `nick`, `sharedCount`(친구가 공개한 옷 수). 커뮤니티 전체의 '누가 친구인지' 기준. 친구는 8자리 친구 코드(`friendTag`, `/api/auth/me`)로 찾음. `useMockStore`의 `friends`(`Friend`)는 12/3부터 화면에서 쓰지 않음 |
