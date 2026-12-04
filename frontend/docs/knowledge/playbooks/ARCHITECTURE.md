@@ -62,5 +62,4 @@ pages → components → queries/ · stores/ · actions.ts · ui.tsx · nav.ts �
 
 - `base: './'`(`vite.config.ts`)와 `HashRouter`를 바꾸지 않습니다.
 - 이미지를 `/`로 시작하는 절대 경로로 쓰지 않습니다. `import`하거나 `seed.ts`의 `photo`·`cpic`을 씁니다.
-- 아바타를 React로 옮기지 않습니다. `public/avatar.js`의 `window.renderAvatar`를 `Home.tsx`가 부릅니다.
 - 화면 파일에 모듈 변수로 상태를 두지 않습니다.

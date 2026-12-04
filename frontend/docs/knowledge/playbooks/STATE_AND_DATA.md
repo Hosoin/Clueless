@@ -12,7 +12,7 @@
 | 한 컴포넌트 안에서만 | `useState` | 창 안에서 고치는 중인 값 |
 | 기기에 남길 것 | `localStorage` (`clueless.*` 키, 아래 표) | 다크 모드, 성별, 위치 |
 
-- 서버 데이터를 저장소에 복사하지 않습니다. 예외는 서버 추천(`srvRec`)과 `/api/auth/me`를 옮긴 `useSessionStore`뿐입니다.
+- 서버 데이터를 저장소에 복사하지 않습니다. 예외는 서버 추천(`srvRec`), `/api/auth/me`를 옮긴 `useSessionStore`, 가상 피팅 작업·완성 사진(`useFittingStore`)입니다. 피팅은 서버에 '내가 맡긴 작업 목록' API가 없어 `jobId`를 잃으면 다시 찾을 수 없어서 저장소와 기기에 둡니다.
 - 화면에서 `fetch`나 `src/api/` 함수를 직접 불러 `useState`에 담지 않습니다. 쿼리 훅을 거칩니다.
 
 ## 쿼리 키와 무효화
@@ -28,6 +28,7 @@
 | 추천 | `useRecommend`·`useSelectOutfit` | 추천 뒤 `['items','list']`, 고른 뒤 `['calendar']`·`['items','list']` |
 | 날씨 | `weatherKey(grid)` | 위치가 바뀌면 키가 바뀜 |
 | 패션 트렌드 | `trendKeys.all` = `['fashion','trends']` | 무효화 없음. 홈이 보일 때·보이는 동안 5분마다·앱으로 돌아올 때(이 쿼리만 `refetchOnWindowFocus` 켬) 다시 받음. 같은 스냅샷이면 만료 시점을 이른 쪽으로 합침(`mergeTrends`). 만료는 `useTrendExpired`가 타이머로 판단. 고른 카테고리·키워드는 `useHomeStore`의 `trend` |
+| 가상 피팅 | `fittingKeys.status(jobId)` = `['fitting','status',jobId]` | 무효화 없음. 끝날 때까지 `refetchInterval`로 다시 받고(3초마다, 2분이 지나면 멈추고 작업은 남김. 그 뒤에는 창 포커스·처음 그릴 때·[다시 확인]으로 한 번씩), 결과는 `useFittingStore`로 옮김 |
 
 절차 (새 쓰기 기능):
 1. `api/`에 요청 함수를 만듭니다.
@@ -71,6 +72,7 @@
 | `clueless.avatarGender`, `clueless.place`, `clueless.locAsked` | 옛 이름. 앱이 켜질 때 옮기거나 지움 (`gender.ts`, `locate.tsx`) | - |
 | `clueless.todayRecs`, `clueless.recOwner` | `todayRecs.ts` | 다른 계정이 오면 지움 |
 | `clueless.mockRecs` | 가짜 추천 (`VITE_MOCK_RECOMMENDATION`) | - |
+| `clueless.fitting` | `stores/fitting.ts` (맡긴 피팅 작업, 완성 사진 주소 최근 10개, 오늘 5장 다 쓴 날) | `clearMe`가 `reset`으로 비움 |
 
 - `localStorage`는 사생활 보호 모드에서 막힐 수 있어 모든 접근을 `try/catch`로 감쌉니다.
 - 위도·경도는 저장하지 않습니다. 시/군/구 이름과 기상청 격자만 둡니다.

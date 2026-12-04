@@ -101,7 +101,7 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v !== ''
 /** 문자열이거나 null. 다른 모양이면 null로 본다 */
 const textOrNull = (v: unknown): string | null => isText(v) ? v : null
 /** 사진 상대 경로를 <img src>에 쓸 주소로. 같은 출처면 그대로 써도 세션 쿠키가 간다 (CLOSET_URL이 비어 있음) */
-const previewSrc = (v: unknown): string | null => !isText(v) ? null : /^https?:\/\//.test(v) ? v : `${CLOSET_URL}${v}`
+export const previewSrc = (v: unknown): string | null => !isText(v) ? null : /^https?:\/\//.test(v) ? v : `${CLOSET_URL}${v}`
 
 /** 추천 응답을 검사해 Recommendation으로 바꾼다. 꼭 있어야 할 값(requestId, 옷 1벌 이상, 옷의 id·종류·색, remaining)이 없으면 잘못된 응답 */
 function toRecommendation(raw: unknown): Recommendation {
@@ -169,8 +169,9 @@ function mockRecommend(style: RecommendStyle | null): Promise<Recommendation> {
   }, 600)
 }
 
-/** 쓰기 요청을 보내고, 403이면 /me로 CSRF 토큰을 새로 받아 한 번만 다시 보낸다. /me가 로그인 안 됨이면 401로 알린다 */
-async function sendWithCsrf(send: () => Promise<Response>): Promise<Response> {
+/** 쓰기 요청을 보내고, 403이면 /me로 CSRF 토큰을 새로 받아 한 번만 다시 보낸다. /me가 로그인 안 됨이면 401로 알린다.
+ *  가상 피팅 요청(api/fitting.ts)도 같은 규칙이라 내보내 같이 쓴다 */
+export async function sendWithCsrf(send: () => Promise<Response>): Promise<Response> {
   let res = await send()
   if (res.status === 403) {
     if (!(await fetchMe())) throw new ApiError(401, 'AUTH_REQUIRED', OUTFIT_ERRORS.AUTH_REQUIRED)
