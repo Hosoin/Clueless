@@ -61,6 +61,8 @@ frontend/
 │  │  ├─ friends.ts       친구 목록·받은/보낸 요청·내 친구 코드, 찾기·신청·수락/거절·취소·끊기
 │  │  ├─ community.ts     커뮤니티 데이터 키 모음(COMMUNITY_KEYS)과 한꺼번에 다시 받기(당겨서 refreshCommunity, 앱 복귀 refreshStaleCommunity)
 │  │  ├─ refetchOnReturn.ts 앱으로 돌아오면 다시 받기 (커뮤니티는 받은 지 30초 지났으면, 나머지는 5분 넘게 떠났을 때)
+│  │  ├─ ootd.ts          OOTD 글 목록(20개씩)·상세·좋아요·댓글, 올리기·고치기·삭제 (useOotdFeed 등), 내 회원 id(useMyId)
+│  │  ├─ outfitRequests.ts 코디 부탁 보낸·받은 목록·상세·조합 댓글, 만들기·고치기·취소·조합 보내기·채택 (useRequests 등)
 │  │  ├─ outfits.ts       코디 추천 받기·고르기 (useRecommend, useSelectOutfit)
 │  │  └─ weather.ts       내 지역 날씨 (useWeather)
 │  ├─ stores/             화면 상태 (Zustand 저장소)
@@ -79,6 +81,8 @@ frontend/
 │  │  ├─ outfits.ts       코디 추천(recommendOutfit)·추천 선택(selectOutfit). 홈이 부름
 │  │  ├─ calendar.ts      캘린더 월·하루 조회·등록·지우기, 저장한 코디 목록·저장·교체·지우기. 캘린더 화면이 부름 (교체는 쓰는 화면 없음)
 │  │  ├─ friends.ts       친구 API(12/3 #177): 코드로 찾기, 신청, 요청함, 수락·거절, 목록, 끊기, 신청 취소
+│  │  ├─ ootd.ts          OOTD API(12/4, BE #201): 글 올리기(multipart)·목록·상세·고치기·삭제, 좋아요, 댓글 목록·쓰기·고치기·삭제
+│  │  ├─ outfitRequests.ts 코디 부탁 API(12/4, BE #219) 12개: 부탁 만들기·고치기·취소·목록·상세, 조합 보내기·채택, 조합 댓글
 │  │  ├─ error.ts         요청 실패 에러(ApiError)
 │  │  ├─ region.ts        내 지역 불러오기(fetchRegion): 브라우저 위치 → 카카오 지도로 시/도·시/군/구 이름, 날씨·추천용 기상청 격자(toGrid)
 │  │  └─ weather.ts       날씨 불러오기(fetchWeather): 기상청 격자로 GET /api/weather, 응답을 { now, low, high, sky }로

@@ -4,6 +4,8 @@
 // - 닉네임 아래에 친구 코드와 [복사]: 친구가 커뮤니티 친구 화면에서 이 값으로 나를 찾는다.
 //   12/3 친구 API(#177)부터 서버가 발급한 8자리 코드(/api/auth/me의 friendTag). 예전에는 '닉네임#4자리 가짜 코드'였다
 // - 숫자: 친구(서버 친구 목록 수, 불러오기 전에는 '-'. 누르면 MY 탭 안에서 친구 화면 /my/friends, 12/2) · 내 OOTD. 아래는 내가 올린 코디 격자(하트 수), 누르면 글 보기
+// - 12/4 OOTD API 연결: 내 OOTD는 서버 글 목록(GET /api/community/posts, useOotdFeed)에서 내 글만 고른다. 작성자로 거르는 API가 없어
+//   받은 페이지(20개씩, 나와 친구 글 섞임) 안에서만 고르고, 더 받을 페이지가 있으면 숫자 뒤에 '+'와 아래에 [더 보기]를 둔다
 // - 친구에게 보낸 조합의 결과는 MY가 아니라 커뮤니티 첫 화면의 '골라 달라는 부탁' 상태로 본다
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -12,9 +14,10 @@ import { Face } from '../components/Face'
 import { JPEG_QUALITY, PROFILE_SIDE, resizeImage } from '../image'
 import { openPost, toLogin } from '../nav'
 import { updateMyProfile } from '../actions'
-import { useMockStore } from '../stores/mock'
+import { useOotdFeed } from '../queries/ootd'
 import { useFriends, useMyFriendTag } from '../queries/friends'
 import { useSessionStore } from '../stores/session'
+import { errorText } from '../api/error'
 import { askPermission, closeAll, openSheet, toast } from '../ui'
 
 /** 친구 코드를 클립보드에 복사한다. 브라우저가 막으면(권한·http 등) 코드를 알림으로 보여 줘 직접 적게 한다 */
@@ -25,14 +28,15 @@ async function copyCode(code: string) {
 /** MY 화면. 로그인하지 않았으면 로그인 안내 */
 export default function My() {
   const nav = useNavigate()
-  const posts = useMockStore((s) => s.posts)
+  // 서버 글 목록 (나와 친구 글, 최신순). 여기서 내 글만 고른다
+  const feed = useOotdFeed()
   // 친구 수(서버 친구 목록)와 내 친구 코드(/api/auth/me의 friendTag), 12/3 친구 API #177
   const friendCount = useFriends().data?.length
   const code = useMyFriendTag().data
   const loggedIn = useSessionStore((s) => s.loggedIn)
   const me = useSessionStore((s) => s.me)
-  // 내 OOTD: 최근에 올린 글부터 (min은 올린 지 몇 분)
-  const mine = posts.filter((p) => p.mine).sort((a, b) => a.min - b.min)
+  // 내 OOTD: 받은 글 중 내 글 (서버가 이미 최신순으로 준다)
+  const mine = (feed.posts ?? []).filter((p) => p.mine)
   return (
     <section className="screen on" id="s-my">
       <div className="head"><div className="h1row"><h1>My <i>Page</i></h1><button className="gear" onClick={() => nav('/settings')}><Gear />설정</button></div></div>
@@ -55,18 +59,24 @@ export default function My() {
           <button className="my-edit" onClick={() => openSheet(() => <Profile />)}>프로필 편집</button>
           <div className="my-stats">
             <button onClick={() => nav('/my/friends')}><b>{friendCount ?? '-'}</b><span>친구</span></button>
-            <div><b>{mine.length}</b><span>내 OOTD</span></div>
+            {/* 아직 받지 않은 페이지에 내 글이 더 있을 수 있으면 '+' */}
+            <div><b>{feed.posts ? `${mine.length}${feed.hasMore ? '+' : ''}` : '-'}</b><span>내 OOTD</span></div>
           </div>
           <p className="cm-label my-sec">내 OOTD</p>
-          {mine.length ? (
+          {!feed.posts ? (
+            <div className="pad">{feed.isError
+              ? <div className="empty">{errorText(feed.error)}<br /><button className="btn mt8" onClick={() => void feed.refetch()}>다시 불러오기</button></div>
+              : <p className="note">불러오는 중이에요</p>}</div>
+          ) : mine.length ? (
             <div className="pgrid my-grid">{mine.map((p) => (
-              <button key={p.id} aria-label={p.t} onClick={() => openPost(p.id, '/my')}>
-                <img src={p.img} alt="" style={{ objectPosition: p.pos }} /><span><Heart on={false} />{p.likes}</span>
+              <button key={p.postId} aria-label={p.caption} onClick={() => openPost(p.postId, '/my')}>
+                <img src={p.imageUrl} alt="" loading="lazy" style={{ objectPosition: '50% 40%' }} /><span><Heart on={p.likedByMe} />{p.likeCount}</span>
               </button>
             ))}</div>
-          ) : (
+          ) : !feed.hasMore && (
             <div className="empty">아직 올린 코디가 없어요<br /><button className="btn cta solid" onClick={() => nav('/community/ootd')}>오늘 코디 올리기</button></div>
           )}
+          {feed.posts && feed.hasMore && <div className="pad"><button className="btn full" disabled={feed.loadingMore} onClick={feed.loadMore}>{feed.loadingMore ? '불러오는 중' : '더 보기'}</button></div>}
         </>
       )}
     </section>

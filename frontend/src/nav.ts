@@ -1,6 +1,5 @@
 // 화면 밖의 함수(창 안의 버튼 등)에서도 화면을 옮길 수 있게 navigate를 보관
 import type { NavigateFunction } from 'react-router'
-import { useMockStore } from './stores/mock'
 import { useViewStore } from './stores/view'
 
 let navFn: NavigateFunction | null = null
@@ -12,9 +11,8 @@ export const go = (path: string) => navFn?.(path, window.history.state?.overlay 
 /** 로그인이 필요한 일: 로그인 화면으로 보내고, 끝나면 from으로 돌아옴 */
 export const toLogin = (from: string) => { useViewStore.getState().setLoginBack(from); go('/login') }
 
-/** 커뮤니티 글 열기 (from = 돌아갈 탭). 전에 답글을 달던 중이었으면 풀고 연다 */
-export const openPost = (id: number, from: string) => {
+/** OOTD 글 열기 (id = 서버 글 id 문자열, from = 글 보기에서 돌아갈 화면 주소). 12/4 서버 연결로 답글(가짜 데이터) 풀기는 뺐다 */
+export const openPost = (id: string, from: string) => {
   useViewStore.getState().setPostFrom(from)
-  useMockStore.getState().setReplyTo(id, null)
-  go(`/post/${id}`)
+  go(`/post/${encodeURIComponent(id)}`)
 }

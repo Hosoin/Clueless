@@ -5,7 +5,7 @@
 - 앱: Clueless. 내 옷장의 옷으로 오늘의 코디를 추천하고, 입은 기록을 남기고, 커뮤니티에서 코디를 공유하는 모바일 앱입니다.
 - 스택: Vite + React + TypeScript, Capacitor (웹과 폰 앱을 같은 코드로 만듭니다)
 - 상태관리: 서버 데이터는 TanStack Query(`src/queries/`), 화면 상태는 Zustand(`src/stores/`). 자세한 것은 `docs/STATE_MANAGEMENT.md`
-- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구는 백엔드와 연결되어 있습니다(`src/api/`). 나머지 화면 데이터는 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터입니다. BE에 API가 있는데 프론트에 아직 연결하지 않은 것(커뮤니티 등)과 API가 없는 것은 `docs/knowledge/playbooks/API_CONTRACTS.md`의 "프론트에 아직 연결하지 않은 것"에 있습니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도(로그인 제외) 가짜 데이터로 동작합니다(`API_INTEGRATION.md`).
+- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구·OOTD(글·좋아요·댓글, 12/4)·코디 부탁(부탁·조합·채택·조합 댓글, 12/4)은 백엔드와 연결되어 있습니다(`src/api/`). **12/4부터 새로 연결하는 API에는 가짜 데이터 분기를 만들지 않습니다** (`api/ootd.ts`는 서버만). 나머지 화면 데이터는 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터입니다. BE에 API가 있는데 프론트에 아직 연결하지 않은 것(커뮤니티 등)과 API가 없는 것은 `docs/knowledge/playbooks/API_CONTRACTS.md`의 "프론트에 아직 연결하지 않은 것"에 있습니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도(로그인 제외) 가짜 데이터로 동작합니다(`API_INTEGRATION.md`).
 - 폴더 구조·실행 명령·배포 절차는 `README.md`, 저장소 전체 구조는 루트 `README.md`에 있습니다. 매번 읽지 않고 필요할 때 엽니다.
 
 ## 지식 베이스 (작업 전후 필수)
@@ -78,14 +78,14 @@
 | 추천에서 뺀 옷 | `Item.ex` | 사용자가 추천 제외를 켠 옷 |
 | 메모 | `Item.memo`, `setItemMemo` | 사용자가 옷에 남기는 짧은 글(50자까지). 서버 옷의 `memo`와 같은 칸 |
 | 유행 | `Trend`, `TRENDS`, `trendOf` | 트렌드 키워드와 옷의 `tags`를 비교 |
-| 글 | `Post` | 커뮤니티에 올린 코디 글 |
+| 글 (OOTD) | `OotdPost`, `OotdPostView`, `useOotdFeed`, `useOotdPost` | 커뮤니티에 올린 오늘 코디 글 (서버, `api/ootd.ts`·`queries/ootd.ts`, 12/4). `postId`(문자열), `authorId`, `caption`, `imageUrl`, `likeCount`, `commentCount`, `likedByMe`, 화면용 `mine`. 예전 가짜 데이터 `Post`(`types.ts`)는 12/4부터 화면에서 쓰지 않음 |
 | 따라 입기 | `setCombo` | 커뮤니티 글의 옷 조합을 홈 화면 줄에 맞춤 |
 | 친구 | `FriendView`, `useFriends` (`queries/friends.ts`) | 커뮤니티에서 서로 수락한 사람. 서버 친구 목록(`GET /api/friends`)을 화면용으로 바꾼 것: `user`(상대 회원 id = `friendId`, 글의 `Post.user`와 같은 칸), `nick`, `sharedCount`(친구가 공개한 옷 수). 커뮤니티 전체의 '누가 친구인지' 기준. 친구는 8자리 친구 코드(`friendTag`, `/api/auth/me`)로 찾음. `useMockStore`의 `friends`(`Friend`)는 12/3부터 화면에서 쓰지 않음 |
 | 친구 요청 | `FriendRequest`, `useFriendRequests('incoming'·'outgoing')` | 받은 요청(수락·거절), 보낸 요청(취소). `relationId`(신청 id)로 처리. `useMockStore`의 `friendIn`·`friendOut`은 12/3부터 화면에서 쓰지 않음 |
 | 친구에게 보여 줄 옷 | `shared` | 내 옷 중 친구가 볼 수 있는 옷(서버 `closet_items.share_yn`). 친구가 돼도 자동으로 공개하지 않고, 새 옷도 비공개로 시작 |
-| 오늘 코디 올리기 (OOTD) | `CommunityOotd.tsx`, `createPost` | 착용 사진 한 장(필수)과 한 줄로 친구들에게 올리는 글. 입은 옷은 넣지 않음(서버 `ootd_posts`: 사진·본문) |
-| 코디 부탁 | `Ask`, `asks`, `createAsk` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글. 후보는 친구에게 보여 줄 옷(`shared`)에서만 고름. `mine`이면 내 부탁 |
-| 조합 제안 | `Proposal`, `proposeAsk`, `chooseProposal` | 친구가 후보 중 종류마다 하나씩 고른 옷. 덧입기·아우터는 안 골라도 됨(`OPTIONAL_CATS`). 내 부탁에서 [이걸로 입기]로 정함(`chosen`) |
+| 오늘 코디 올리기 (OOTD) | `CommunityOotd.tsx`, `useCreatePost` | 착용 사진 한 장(필수)과 한 줄로 친구들에게 올리는 글. 입은 옷은 넣지 않음(서버 `ootd_posts`: 사진·본문) |
+| 코디 부탁 | `RequestSummary`, `RequestDetail`, `useRequests('sent'·'received')`, `useRequest` | 후보 옷을 올려 친구에게 조합을 골라 달라고 하는 글 (서버, `api/outfitRequests.ts`·`queries/outfitRequests.ts`, 12/4). `requestId`, `title`, `targetDate`(필수, 마감 = 다음 날 0시), `closed`, `items`(후보 칸: `requestItemId` ≠ 옷장 `closetItemId`). 후보는 서버에서 친구에게 공개(`share_yn`)한 옷만. 예전 가짜 데이터 `Ask`는 12/4부터 화면에서 쓰지 않음 |
+| 조합 제안 | `RequestProposal`, `useSubmitProposal`, `useSelectProposal` | 친구가 후보 중 한 벌 이상 고른 옷(`requestItemIds`). 내 제안 칸 `proposalId`로 보내고 고침(처음 보낼 때 한마디가 첫 댓글). 내 부탁에서 [이걸로 입기]로 채택(`selectedProposalId`, 하나만, 바꿀 수 있음) |
 | 첫 설정 | `Onboard`, `ob` (`useSessionStore`) | 추천 방식(유행·취향), 스타일, 내 지역, 닉네임 고르기 |
 | 내 지역 | `region`, `grid` (`useSessionStore`), `fetchRegion`, `regionLabel`, `toGrid` | 위치 권한으로 불러온 시/도·시/군/구 (`api/region.ts`, 카카오 지도). 위도·경도는 저장하지 않음. 날씨·코디 추천 요청에는 같은 위치를 바꾼 기상청 격자(`Grid`, nx·ny)를 쓰고, 격자는 세션 저장소와 이 기기(localStorage `clueless.grid`, `locate.tsx`의 `loadGrid`)에 둠. 정하는 흐름은 `locate.tsx` |
 | 오늘 날씨 | `useWeather`, `fetchWeather` | 내 지역의 날씨(지금·최저·최고 기온, 하늘). 위쪽 날씨 칸과 겹쳐 입기 문구가 읽음. `GET /api/weather?nx&ny`(기상청 단기예보)로 받아 TanStack Query 캐시에 둠(`queries/weather.ts`), `VITE_MOCK_WEATHER=true`면 가짜 (`api/weather.ts`) |
@@ -99,14 +99,16 @@
 | `src/queries/` | `useItems`, `useCalendarMonth`, `useSavedOutfits`, `useWeather` 등 | 서버 데이터 읽기 (TanStack Query). 같은 쿼리 키면 요청은 한 번만 간다 (`docs/STATE_MANAGEMENT.md`) |
 | | `useFriends`, `useFriendRequests`, `useMyFriendTag` | 친구 목록·받은/보낸 요청·내 친구 코드 (`queries/friends.ts`). 친구 여부를 따지는 화면은 목록을 불러온 뒤에 판단한다 |
 | | `refreshCommunity`, `COMMUNITY_KEYS` | 커뮤니티 데이터를 한꺼번에 다시 받기 (`queries/community.ts`). 새 커뮤니티 API의 쿼리 키는 `COMMUNITY_KEYS`에 더한다 |
+| | `useMyId`, `useMyIdQuery` | 내 회원 id(`/api/auth/me`의 `id`). 내 글·내 부탁 판단. 내 id가 있어야 그릴 수 있는 화면은 `useMyIdQuery`로 실패도 보여 준다 (`queries/ootd.ts`) |
 | | `useDeleteItem`, `useUpdateItem`, `useSetExcluded`, `useSetCalendarDay`, `useRecommend` 등 | 서버 데이터 바꾸기 (`useMutation`). 성공하면 관련 캐시를 무효화해 다시 받는다 |
 | | `itemChangeFailed`, `EXCLUDE_TOAST` | 서버 옷 변경 실패 알림(404면 창 닫기), 추천 제외 알림 문구 (`queries/items.ts`) |
 | `src/stores/` | `useViewStore`, `useHomeStore`, `useSessionStore`, `useSettingsStore`, `useUploadStore`, `useClockStore`, `useUiStore` | 화면 상태 저장소 (Zustand). 필요한 값만 골라 읽는다: `useViewStore((s) => s.cTab)` |
-| | `useMockStore` | 아직 프론트에 연결하지 않은 가짜 데이터 (홈 코디 줄의 옷, 트렌드 코디의 입기·저장, 커뮤니티). 값을 바꾸는 함수(`toggleLike`, `addComment`, `saveLook` 등)도 여기 있다 |
+| | `useMockStore` | 아직 프론트에 연결하지 않은 가짜 데이터 (홈 코디 줄의 옷, 트렌드 코디의 입기·저장, 친구에게 보여 줄 옷 `shared`). 값을 바꾸는 함수(`saveLook` 등)도 여기 있다. 커뮤니티 글·댓글·코디 부탁(`posts`·`asks`, `toggleLike`·`addComment` 등)은 12/4부터 화면에서 쓰지 않음 |
 | | `useHomeCombo` | 홈 줄 계산 결과 (줄마다 놓일 옷, 실제 선택, 지금 코디) (`stores/home.ts`) |
 | `src/actions.ts` | `clearMe`, `resetTab`, `rollDay`, `wearToday`, `deleteSeedItem`, `setCombo`, `updateMyProfile` | 저장소 여러 곳을 함께 바꾸는 일 (로그아웃 정리, 하단 탭 다시 누르기, 입은 기록 + 홈 표시 등) |
 | `src/rules.ts` | `findItem`, `hexOf` | 옷 찾기, 옷 색 |
-| | `nameOf`, `clothOf` | 커뮤니티에 보일 이름(내 닉네임·친구 닉네임), 코디 부탁·친구 옷장의 옷(내 옷, 없으면 예시 옷 `exampleItem`) |
+| | `nameOf` | 커뮤니티에 보일 이름(내 닉네임·친구 닉네임). `clothOf`(가짜 예시 옷)는 12/4부터 화면에서 쓰지 않음 |
+| | `agoLabel`, `requestLeftLabel` | 서버 시각(UTC)을 '3분 전'·'2시간 전'으로, 코디 부탁 마감까지 남은 때('3일 남음'·'마감', 서버 `closed`·`deadlineAt` 기준) |
 | | `worn`, `wornNote`, `dayLabel`, `daysSince` | "어제 입음" 같은 날짜 문구, 오늘까지 며칠 지났는지 |
 | | `eun`, `iga`, `eulreul`, `wagwa`, `euro` | 받침에 맞는 조사(은/는, 이/가, 을/를, 과/와, 으로/로). `을(를)` 같은 표기를 쓰지 않습니다 |
 | | `matchText`, `fit`, `isPast` | 코디가 어울리는지 판단, 최근 입은 옷인지 |
@@ -118,11 +120,12 @@
 | `src/components/` | `Ph`, `lightbox`, `openClosetItem` (`lightbox.tsx`) | 옷 사진 칸, 사진 크게 보기 (가짜 옷 / 서버 옷). 창 내용은 `ClosetModals.tsx` |
 | | `PhPair`, `Thumbs` (`Ph.tsx`) | 코디 썸네일 줄(`.pair`), 작은 썸네일 묶음(`.thumbs`) |
 | | `Face` | 프로필 동그라미. `photo`를 주면 저장 전 사진을 미리 보여 줌 |
-| | `PostCard` | 커뮤니티 글 카드 (2열 격자의 한 칸). 커뮤니티 '오늘의 친구들'과 친구 프로필이 같이 씀 |
+| | `PostCard` | OOTD 글 카드 (2열 격자의 한 칸, 서버 글 `OotdPostView`). 커뮤니티 '오늘의 친구들'과 친구 프로필이 같이 씀 |
 | | `StyleGrid` | 좋아하는 스타일 고르기 격자 (3개까지) |
 | | `PullRefresh` | 당겨서 새로고침. 화면(`.screen`)의 맨 처음 자식으로 넣고 `onRefresh`를 준다 |
 | | `Icons.tsx` | 선 아이콘 (`Arrow`, `Heart`, `Back`, `Plus` 등) |
 | `src/sheets.tsx` | `writeSheet` | 내 글 수정 창 열기 (창 내용은 `components/WriteSheet.tsx`의 `Write`). 새 글은 커뮤니티 '오늘 코디 올리기'(`CommunityOotd.tsx`) |
+| `src/image.ts` | `resizeImage`, `shrinkPostPhoto` | 사진 줄이기 (옷: 1024px 정사각형, 프로필: 256px, OOTD: 비율 그대로 긴 변 1280px) |
 | `src/data/seed.ts` | `COLORS`, `MATERIALS`, `CATS`, `SUBS`, `TRENDS`, `STYLES` | 색·재질·종류·스타일 목록 |
 | `src/data/dates.ts` | `todayDateKey`, `toDateKey`, `dateKeyDaysAgo`, `daysBetweenDateKeys`, `formatDateKey` | `YYYY-MM-DD` 날짜 키 만들기, 두 날짜의 차이, '11월 20일' 같은 문구 |
 
