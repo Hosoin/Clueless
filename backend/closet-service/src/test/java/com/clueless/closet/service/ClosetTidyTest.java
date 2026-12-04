@@ -207,13 +207,18 @@ class ClosetTidyTest {
     void anItemSentBackByA429IsNotSentToMlAgainInTheSameTick() {
         var sentBack = new java.util.concurrent.CountDownLatch(1);
         when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
-        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false));
+        var claimingAgain = new java.util.concurrent.CountDownLatch(1);
+        when(ml.tidy(any(), any(), any())).thenAnswer(call -> {
+            claimingAgain.await(5, java.util.concurrent.TimeUnit.SECONDS); // 429는 다음 가져오기가 시작된 뒤에 온다 (쉬는지 확인을 지난 뒤)
+            return new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false);
+        });
         when(items.retryTidy(ITEM, TOKEN, true)).thenAnswer(call -> {
             sentBack.countDown();
             return true;
         });
         // 대기열에 이 옷뿐: 두 번째 가져오기는 429로 돌아온 같은 옷을 받는다
         when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB)).thenAnswer(call -> {
+            claimingAgain.countDown();
             sentBack.await(5, java.util.concurrent.TimeUnit.SECONDS);
             return Optional.of(JOB);
         });
