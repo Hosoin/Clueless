@@ -56,6 +56,28 @@ public class ClosetItemRepository {
                 .optional();
     }
 
+    // Conflicts with #181's FOR SHARE; check candidates in the next READ COMMITTED statement.
+    public Optional<String> lockShareYn(long userId, long itemId) {
+        return jdbc.sql("""
+                SELECT share_yn FROM public.closet_items
+                WHERE user_id = ? AND id = ? AND status = 'CONFIRMED' AND disp_yn = 'Y'
+                FOR NO KEY UPDATE
+                """)
+                .params(userId, itemId).query(String.class).optional();
+    }
+
+    public boolean hasActiveOutfitRequest(long itemId) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM public.outfit_request_items candidate
+                    JOIN public.outfit_requests req ON req.request_id = candidate.request_id
+                    WHERE candidate.closet_item_id = ? AND req.cancelled_at IS NULL
+                      AND req.target_date >= (statement_timestamp() AT TIME ZONE 'Asia/Seoul')::date
+                )
+                """)
+                .param(itemId).query(Boolean.class).single();
+    }
+
     public boolean edit(long userId, long itemId, boolean confirm, Map<EditField, Object> edits) {
         var params = Map.of("userId", userId, "id", itemId, "status", confirm ? "DRAFT" : "CONFIRMED");
         String where = " WHERE user_id = :userId AND id = :id AND status = :status AND disp_yn = 'Y'";
@@ -78,7 +100,7 @@ public class ClosetItemRepository {
     }
 
     public enum EditField {
-        NAME, CATEGORY, SUBCATEGORY, COLOR, STYLES, TAGS, MEMO, COLOR_HEX, RECOMMEND_YN,
+        NAME, CATEGORY, SUBCATEGORY, COLOR, STYLES, TAGS, MEMO, COLOR_HEX, RECOMMEND_YN, SHARE_YN,
         // 확정 때 서비스가 정하는 값 (요청 본문으로는 받지 않는다)
         IMAGE_BLOB, TIDY_STATUS;
 
@@ -119,7 +141,7 @@ public class ClosetItemRepository {
                     """;
         };
         String sql = """
-                SELECT item.id, item.name, NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image
+                SELECT item.id, item.name, item.share_yn, NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image
                 FROM public.closet_items item
                 %s
                 WHERE item.user_id = :userId AND item.status = 'CONFIRMED' AND item.disp_yn = 'Y'
@@ -147,16 +169,17 @@ public class ClosetItemRepository {
             case MOST_RECOMMENDED -> "COALESCE(recommendations.recommendation_count, 0) DESC, ";
         };
         return jdbc.sql(sql + " ORDER BY " + primaryOrder + "item.created_at DESC, item.id DESC").params(params)
-                .query((rs, row) -> new ListValues(rs.getLong("id"), rs.getString("name"), rs.getBoolean("has_image")))
+                .query((rs, row) -> new ListValues(rs.getLong("id"), rs.getString("name"), rs.getBoolean("has_image"),
+                        rs.getString("share_yn")))
                 .list();
     }
 
-    public record ListValues(long id, String name, boolean hasImage) { }
+    public record ListValues(long id, String name, boolean hasImage, String shareYn) { }
 
     public Optional<DetailValues> findDetail(long userId, long itemId) {
         return jdbc.sql("""
                 SELECT item.id, item.name, item.category, item.subcategory, item.color, item.color_hex,
-                       item.styles, item.tags, item.memo, item.recommend_yn,
+                       item.styles, item.tags, item.memo, item.recommend_yn, item.share_yn,
                        NULLIF(btrim(item.image_blob), '') IS NOT NULL AS has_image,
                        (SELECT %s
                         %s
@@ -168,7 +191,8 @@ public class ClosetItemRepository {
                 .query((rs, row) -> new DetailValues(rs.getLong("id"), rs.getString("name"), rs.getString("category"),
                         rs.getString("subcategory"), rs.getString("color"), rs.getString("color_hex"),
                         (String[]) rs.getArray("styles").getArray(), (String[]) rs.getArray("tags").getArray(),
-                        rs.getString("memo"), rs.getString("recommend_yn"), rs.getBoolean("has_image"), rs.getLong("wear_count")))
+                        rs.getString("memo"), rs.getString("recommend_yn"), rs.getString("share_yn"),
+                        rs.getBoolean("has_image"), rs.getLong("wear_count")))
                 .optional();
     }
 
@@ -184,7 +208,7 @@ public class ClosetItemRepository {
     }
 
     public record DetailValues(long id, String name, String category, String subcategory, String color, String colorHex,
-            String[] styles, String[] tags, String memo, String recommendYn, boolean hasImage, long wearCount) { }
+            String[] styles, String[] tags, String memo, String recommendYn, String shareYn, boolean hasImage, long wearCount) { }
 
     /** 옷장 화면 사진: AI 정리가 끝났으면 정리 사진, 아니면 원래 크롭. */
     public Optional<String> findImageBlob(long userId, long itemId) {
@@ -212,12 +236,13 @@ public class ClosetItemRepository {
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
                 RETURNING id, tidy_token, user_id, image_blob, category, subcategory, color,
-                          meta_json -> 'sleeve' ->> 'name' AS sleeve, meta_json -> 'print' ->> 'name' AS print
+                          meta_json -> 'sleeve' ->> 'name' AS sleeve, meta_json -> 'print' ->> 'name' AS print,
+                          meta_json -> 'color_name' ->> 'name' AS photo_color
                 """)
                 .param("max", maxAttempts).param("stale", staleSeconds)
                 .query((rs, row) -> new TidyJob(rs.getLong("id"), rs.getObject("tidy_token", UUID.class), rs.getLong("user_id"), rs.getString("image_blob"),
                         rs.getString("category"), rs.getString("subcategory"), rs.getString("color"),
-                        rs.getString("sleeve"), rs.getString("print")))
+                        rs.getString("sleeve"), rs.getString("print"), rs.getString("photo_color")))
                 .optional();
     }
 
@@ -258,5 +283,5 @@ public class ClosetItemRepository {
     }
 
     public record TidyJob(long id, UUID token, long userId, String imageBlob, String category, String subcategory, String color,
-            String sleeve, String print) { }
+            String sleeve, String print, String photoColor) { }
 }

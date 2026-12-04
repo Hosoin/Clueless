@@ -27,8 +27,11 @@ override=compose.closet-image.yaml
 candidate=$(mktemp "$override.tmp.XXXXXX")
 trap 'rm -f "$candidate"' 0
 trap 'exit 1' HUP INT TERM
+# Keep placeholders literal; Compose resolves them from the shell or backend/.env.
 # restart: VM을 껐다 켜도 옷장 서비스가 다시 올라오게 (추천 서비스 compose와 같은 값)
-printf 'services:\n  closet-service:\n    image: "%s"\n    restart: unless-stopped\n' "$image" > "$candidate"
+printf '%s\n' 'services:' '  closet-service:' "    image: \"$image\"" '    restart: unless-stopped' '    environment:' \
+    '      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}' \
+    '      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}' > "$candidate"
 
 compose -f "$candidate" config --quiet >/dev/null 2>&1 || fail 'Compose validation failed; existing override and containers were not changed.'
 container=$(compose -f "$candidate" ps --status running -q closet-service 2>/dev/null) || fail 'Cannot find the running closet-service container.'

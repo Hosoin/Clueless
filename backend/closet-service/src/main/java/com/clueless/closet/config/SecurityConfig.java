@@ -66,14 +66,32 @@ class SecurityConfig {
             @Value("${closet.security.google.client-id:}") String clientId,
             @Value("${closet.security.google.client-secret:}") String clientSecret,
             @Value("${closet.security.google.success-url}") String successUrl) {
-        var profilePatch = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/auth/me");
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var profilePatch = paths.matcher(HttpMethod.PATCH, "/api/auth/me");
+        var closetItemPatch = paths.matcher(HttpMethod.PATCH, "/api/closet/items/{id}");
+        var friendsApi = paths.matcher("/api/friends/**");
+        var friendRequestsApi = paths.matcher("/api/friend-requests/**");
+        var createOutfitRequest = paths.matcher(HttpMethod.POST, "/api/community/outfit-requests");
+        var patchOutfitRequest = paths.matcher(HttpMethod.PATCH, "/api/community/outfit-requests/{requestId}");
+        var cancelOutfitRequest = paths.matcher(HttpMethod.DELETE, "/api/community/outfit-requests/{requestId}");
+        var putProposal = paths.matcher(HttpMethod.PUT, "/api/community/outfit-requests/{requestId}/proposals/{proposalId}");
+        var putSelection = paths.matcher(HttpMethod.PUT, "/api/community/outfit-requests/{requestId}/selection");
+        var postProposalComment = paths.matcher(HttpMethod.POST, "/api/community/proposals/{proposalId}/comments");
+        var createPost = paths.matcher(HttpMethod.POST, "/api/community/posts");
+        var patchPost = paths.matcher(HttpMethod.PATCH, "/api/community/posts/{postId}");
+        var deletePost = paths.matcher(HttpMethod.DELETE, "/api/community/posts/{postId}");
+        var putLike = paths.matcher(HttpMethod.PUT, "/api/community/posts/{postId}/like");
+        var deleteLike = paths.matcher(HttpMethod.DELETE, "/api/community/posts/{postId}/like");
+        var postComment = paths.matcher(HttpMethod.POST, "/api/community/posts/{postId}/comments");
+        var patchComment = paths.matcher(HttpMethod.PATCH, "/api/community/comments/{commentId}");
+        var deleteComment = paths.matcher(HttpMethod.DELETE, "/api/community/comments/{commentId}");
         var trustResolver = new AuthenticationTrustResolverImpl();
         var unauthorized = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
         var forbidden = new AccessDeniedHandlerImpl();
         http.cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/test").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/weather").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/weather", "/api/fashion/trends").permitAll()
                         // API 문서(Swagger). SWAGGER_ENABLED=false(기본)면 이 경로에 응답할 것이 없어 404
                         .requestMatchers(HttpMethod.GET, "/swagger/closet/**").permitAll()
                         .anyRequest().authenticated())
@@ -85,8 +103,14 @@ class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler((request, response, denied) -> {
                             // CSRF runs before authorization, so distinguish a missing login here.
-                            if (profilePatch.matches(request) && !trustResolver.isAuthenticated(
-                                    SecurityContextHolder.getContext().getAuthentication())) {
+                            if ((profilePatch.matches(request) || closetItemPatch.matches(request)
+                                    || friendsApi.matches(request) || friendRequestsApi.matches(request)
+                                    || createOutfitRequest.matches(request) || patchOutfitRequest.matches(request) || cancelOutfitRequest.matches(request)
+                                    || putProposal.matches(request) || putSelection.matches(request) || postProposalComment.matches(request)
+                                    || createPost.matches(request) || patchPost.matches(request) || deletePost.matches(request)
+                                    || putLike.matches(request) || deleteLike.matches(request) || postComment.matches(request)
+                                    || patchComment.matches(request) || deleteComment.matches(request))
+                                    && !trustResolver.isAuthenticated(SecurityContextHolder.getContext().getAuthentication())) {
                                 unauthorized.commence(request, response, null);
                             } else {
                                 forbidden.handle(request, response, denied);

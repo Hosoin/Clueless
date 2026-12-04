@@ -37,6 +37,8 @@ file=$9
 shift 9
 grep -Fxq "    image: \"$MOCK_IMAGE\"" "$file"
 grep -Fxq '    restart: unless-stopped' "$file"
+grep -Fxq '      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}' "$file"
+grep -Fxq '      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}' "$file"
 case "$*" in
     'config --quiet')
         [ "$file" != "$override" ]

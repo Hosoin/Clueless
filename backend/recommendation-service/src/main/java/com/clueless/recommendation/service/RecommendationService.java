@@ -10,7 +10,14 @@ import tools.jackson.databind.JsonNode;
 public interface RecommendationService {
     Result recommend(long userId, String style, Supplier<JsonNode> forecast);
 
+    Today today(long userId);
+
     void select(long userId, UUID requestId);
+
+    record Today(int limit, int remaining, List<HistoryEntry> recommendations) { }
+
+    record HistoryEntry(UUID requestId, String recommendedAt, String style, boolean selected,
+            List<String> reasons, List<Item> items) { }
 
     record Result(UUID requestId, List<Item> items, List<String> reasons, int remaining, String template,
             Map<String, String> roles, String modelVersion) { }

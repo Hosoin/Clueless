@@ -387,7 +387,15 @@ class ClosetDraftPostgresTest {
         db.execute(Files.readString(SQL.resolve("migrations/002_drop_closet_items_status_default.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/003_closet_item_color_hex.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/004_closet_item_recommend_yn.sql")));
+        db.execute(Files.readString(SQL.resolve("migrations/005_outfit_recs.sql")));
+        db.execute(Files.readString(SQL.resolve("migrations/006_outfit_recs_selected_yn.sql")));
+        db.execute(Files.readString(SQL.resolve("migrations/007_saved_outfits_and_calendar.sql")));
+        db.execute(Files.readString(SQL.resolve("migrations/008_saved_outfit_id.sql")));
         db.execute(Files.readString(SQL.resolve("migrations/009_closet_item_tidy.sql")));
+        db.execute(Files.readString(SQL.resolve("migrations/010_outfit_recs_mockups.sql")));
+        db.execute(Files.readString(SQL.resolve("migrations/011_outfit_recs_history_details.sql")));
+        assertSavedMockupMigration(db, owner, id);
+        db.execute(Files.readString(SQL.resolve("migrations/013_community_outfit_requests.sql")));
         assertStatusRequired(db, owner);
         assertThat(db.queryForMap("""
                 SELECT status, disp_yn, name, memo, meta_json->>'legacy' AS legacy, user_id, color_hex, recommend_yn
@@ -404,6 +412,26 @@ class ClosetDraftPostgresTest {
         assertThat(db.queryForObject("SELECT color FROM public.closet_items WHERE id = ?", String.class, id))
                 .isEqualTo("와인");
         assertConstraints(db, id);
+    }
+
+    private static void assertSavedMockupMigration(JdbcTemplate db, long owner, long item) throws Exception {
+        String insert = "INSERT INTO public.saved_outfits (user_id) VALUES (?) RETURNING outfit_id";
+        long existing = db.queryForObject(insert, Long.class, owner);
+        db.update("INSERT INTO public.saved_outfit_items (saved_outfit_id, closet_item_id) VALUES (?, ?)", existing, item);
+        db.execute(Files.readString(SQL.resolve("migrations/012_saved_outfits_mockups.sql")));
+        long added = db.queryForObject(insert, Long.class, owner);
+        assertThat(db.queryForList("SELECT mockups::text FROM public.saved_outfits ORDER BY outfit_id", String.class))
+                .containsExactly("[]", "[]");
+        assertThatExceptionOfType(DataIntegrityViolationException.class)
+                .isThrownBy(() -> db.update("UPDATE public.saved_outfits SET mockups = NULL WHERE outfit_id = ?", added))
+                .withMessageContaining("\"mockups\"");
+        assertThat(db.queryForList("SELECT closet_item_id FROM public.saved_outfit_items WHERE saved_outfit_id = ?",
+                Long.class, existing)).containsExactly(item);
+        assertThatExceptionOfType(DataIntegrityViolationException.class)
+                .isThrownBy(() -> db.update("DELETE FROM public.closet_items WHERE id = ?", item));
+        db.update("DELETE FROM public.saved_outfits WHERE outfit_id = ?", existing);
+        assertThat(db.queryForList("SELECT closet_item_id FROM public.saved_outfit_items WHERE saved_outfit_id = ?",
+                Long.class, existing)).isEmpty();
     }
 
     private static void assertStatusRequired(JdbcTemplate db, long owner) {
