@@ -8,7 +8,7 @@
 - 이 문서는 규칙입니다. 지금 연결된 API와 계약, 아직 가짜 데이터인 것은 [`knowledge/playbooks/API_CONTRACTS.md`](knowledge/playbooks/API_CONTRACTS.md)에 있습니다.
 - 사용할 라이브러리는 [`LIBRARIES.md`](LIBRARIES.md)의 "검토한 라이브러리"를 참고하세요. 별도 라이브러리 없이 `fetch` 래퍼를 쓰는 것을 전제로 합니다.
 
-## 0. 현재 상태: 가짜 데이터로 동작 중
+## 0. 연동 시작 때 상태 (2026-11 기록)
 
 > 이 장은 연동을 시작할 무렵(2026-11)의 기록입니다. 지금 연결 상태는 [`knowledge/playbooks/API_CONTRACTS.md`](knowledge/playbooks/API_CONTRACTS.md)를 봅니다.
 

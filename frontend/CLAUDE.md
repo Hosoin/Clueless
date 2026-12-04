@@ -30,7 +30,7 @@
 
 - 작업 브랜치는 `git switch -c FE/<type>/<설명> --no-track origin/frontend-dev`로 따고, `frontend-dev`로 PR을 올려 팀장이 승인하면 머지합니다. `--no-track` 없이 따면 추적 대상이 `frontend-dev`가 되어 PR 없이 올라갈 수 있습니다.
 - `frontend-dev`, `frontend`, `main`에는 직접 커밋하지 않습니다.
-- 커밋은 `<type>(<scope>): <subject>`(Conventional Commits, subject는 한국어 명사형)으로 씁니다. scope는 화면 이름(`home`, `closet`, `calendar`, `community`, `post`, `my`, `settings`, `login`, `onboard`, `upload`, `withdraw`, 커뮤니티 안의 화면은 모두 `community`), `nav`(하단 탭·화면 이동), `frontend`(전체·문서·빌드) 중에서 고르고 새로 지어내지 않습니다.  PR 제목은 맨 앞에 `[FE]`를 붙입니다. (예: `[FE] feat(upload): 후보 아래에 직접 선택 추가`)
+- 커밋은 `<type>(<scope>): <subject>`(Conventional Commits, subject는 한국어 명사형)으로 씁니다. scope는 화면 이름(`home`, `closet`, `calendar`, `community`, `post`, `my`, `settings`, `login`, `onboard`, `upload`, `withdraw`, 커뮤니티 안의 화면은 모두 `community`), `nav`(하단 탭·화면 이동), `frontend`(전체·문서·빌드) 중에서 고르고 새로 지어내지 않습니다. PR 제목은 맨 앞에 `[FE]`를 붙입니다. (예: `[FE] feat(upload): 후보 아래에 직접 선택 추가`)
 - 푸시, PR 생성, 머지는 사용자가 요청했을 때만 합니다.
 - scope 목록과 PR·머지 방식은 `GIT_CONVENTION.md`, 실제 흐름·커밋 범위·배포는 `docs/knowledge/playbooks/GIT_AND_DEPLOY.md`를 브랜치를 따거나 커밋·PR·머지하기 전에 읽습니다. CI(`check`)가 실패한 PR은 머지하지 않습니다.
 
@@ -101,7 +101,7 @@
 | | `useDeleteItem`, `useUpdateItem`, `useSetExcluded`, `useSetCalendarDay`, `useRecommend` 등 | 서버 데이터 바꾸기 (`useMutation`). 성공하면 관련 캐시를 무효화해 다시 받는다 |
 | | `itemChangeFailed`, `EXCLUDE_TOAST` | 서버 옷 변경 실패 알림(404면 창 닫기), 추천 제외 알림 문구 (`queries/items.ts`) |
 | `src/stores/` | `useViewStore`, `useHomeStore`, `useSessionStore`, `useSettingsStore`, `useUploadStore`, `useClockStore`, `useUiStore` | 화면 상태 저장소 (Zustand). 필요한 값만 골라 읽는다: `useViewStore((s) => s.cTab)` |
-| | `useMockStore` | API가 아직 없는 가짜 데이터 (홈 코디 줄의 옷, 입은 기록, 커뮤니티). 값을 바꾸는 함수(`toggleLike`, `addComment`, `saveLook` 등)도 여기 있다 |
+| | `useMockStore` | 아직 프론트에 연결하지 않은 가짜 데이터 (홈 코디 줄의 옷, 트렌드 코디의 입기·저장, 커뮤니티). 값을 바꾸는 함수(`toggleLike`, `addComment`, `saveLook` 등)도 여기 있다 |
 | | `useHomeCombo` | 홈 줄 계산 결과 (줄마다 놓일 옷, 실제 선택, 지금 코디) (`stores/home.ts`) |
 | `src/actions.ts` | `clearMe`, `resetTab`, `rollDay`, `wearToday`, `deleteSeedItem`, `setCombo`, `updateMyProfile` | 저장소 여러 곳을 함께 바꾸는 일 (로그아웃 정리, 하단 탭 다시 누르기, 입은 기록 + 홈 표시 등) |
 | `src/rules.ts` | `findItem`, `hexOf` | 옷 찾기, 옷 색 |
