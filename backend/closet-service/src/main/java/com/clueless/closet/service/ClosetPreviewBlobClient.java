@@ -114,6 +114,11 @@ public class ClosetPreviewBlobClient {
                 && (isItemKey(userId, key) || key.startsWith(userId + "/drafts/") || DRAFT_KEY.matcher(key).matches());
     }
 
+    // Shared previews must be scoped to the owner; ownerless ML draft keys never qualify.
+    public static boolean isOwnedPreviewKey(long userId, String key) {
+        return isPreviewKey(userId, key) && !DRAFT_KEY.matcher(key).matches();
+    }
+
     private static boolean isItemKey(long userId, String key) {
         return key.startsWith("items/" + userId + "/") || key.startsWith(userId + "/items/");
     }
