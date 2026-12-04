@@ -64,7 +64,7 @@ class ClosetServiceApplicationTests {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
         assertThat(response.getHeaders().getDate()).isPositive();
-        assertThat(response.getBody()).isEqualTo("{\"status\":\"PREPARING\",\"asOf\":null,\"expiresAt\":null,\"rising\":[],\"falling\":[]}");
+        assertThat(response.getBody()).isEqualTo("{\"status\":\"PREPARING\",\"asOf\":null,\"expiresAt\":null,\"men\":{\"rising\":[]},\"women\":{\"rising\":[]}}");
         assertThatExceptionOfType(HttpClientErrorException.Unauthorized.class)
                 .isThrownBy(() -> client.post().uri("/api/fashion/trends").retrieve().toBodilessEntity());
     }

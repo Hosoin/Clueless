@@ -286,21 +286,27 @@ const trendMessages = {
   EXPIRED: '이전 데이터가 만료되어 랭킹을 표시할 수 없어요',
 } as const
 
-type TrendData = { status: Exclude<keyof typeof trendMessages, 'LOADING' | 'ERROR'>; asOf: string | null; expiresAt: string | null; rising: TrendEntry[]; falling: TrendEntry[] }
+const trendCategories = { men: '남성의류', women: '여성의류' } as const
+type TrendCategory = keyof typeof trendCategories
+type TrendData = {
+  status: Exclude<keyof typeof trendMessages, 'LOADING' | 'ERROR'>
+  asOf: string | null
+  expiresAt: string | null
+} & Record<TrendCategory, { rising: TrendEntry[] }>
 
 // 실제 클릭 추이 랭킹만 표시한다. 위의 프로토타입 코디는 이 API와 별개다.
 function Trend() {
   const [data, setData] = useState<TrendData | null>(null)
   const [failed, setFailed] = useState(false)
   const retry = useRef<() => void>(null)
-  const [direction, setDirection] = useState<'rising' | 'falling'>('rising')
+  const [category, setCategory] = useState<TrendCategory>('men')
   const [keyword, setKeyword] = useState<string | null>(null)
   useEffect(() => {
     let pending: AbortController | undefined
     let requestTimeout = 0, expiryTimeout = 0
     let expiry: { snapshot: number; wall: number; monotonic: number } | undefined
     const remaining = () => expiry ? Math.min(expiry.wall - Date.now(), expiry.monotonic - performance.now()) : 0
-    const expired = (current: TrendData): TrendData => ({ ...current, status: 'EXPIRED', rising: [], falling: [] })
+    const expired = (current: TrendData): TrendData => ({ ...current, status: 'EXPIRED', men: { rising: [] }, women: { rising: [] } })
     const expire = () => {
       if (expiry) expiry.monotonic = 0
       setData((current) => current?.status === 'READY' || current?.status === 'STALE' ? expired(current) : current)
@@ -359,14 +365,13 @@ function Trend() {
 
   const status = data?.status ?? (failed ? 'ERROR' : 'LOADING')
   const showRanking = status === 'READY' || status === 'STALE'
-  const entries = showRanking ? data?.[direction] ?? [] : []
+  const entries = showRanking ? data?.[category]?.rising ?? [] : []
   const selected = entries.find((entry) => entry.keyword === keyword) ?? entries[0]
-  const isRising = direction === 'rising'
   return (
     <>
       <div className="tdiv" id="h-trend">
         <p className="eyebrow">패션 클릭 추이</p><h2>Fashion <i>Trends</i></h2>
-        <p className="lead">최근 완료된 7일과 그 직전 7일의 평균 클릭 추이를 비교해요</p>
+        <p className="lead">최근 완료된 7일과 그 직전 7일의 평균 클릭 추이를 비교한 카테고리별 상승 순위예요</p>
       </div>
       <div className="pad">
         <p className="note">출처: 네이버 쇼핑인사이트 · 과거 데이터로 계산한 자체 순위이며 예측이나 네이버 공식 순위가 아니에요</p>
@@ -377,9 +382,9 @@ function Trend() {
         )}
         {showRanking && <>
           <div className="seg" id="t-seg">
-            {(['rising', 'falling'] as const).map((tab) => (
-              <button key={tab} className={direction === tab ? 'on' : ''} aria-pressed={direction === tab}
-                onClick={() => { setDirection(tab); setKeyword(null) }}>{tab === 'rising' ? '상승 랭킹' : '하락 랭킹'}</button>
+            {(Object.keys(trendCategories) as TrendCategory[]).map((tab) => (
+              <button key={tab} className={category === tab ? 'on' : ''} aria-pressed={category === tab}
+                onClick={() => { setCategory(tab); setKeyword(null) }}>{trendCategories[tab]}</button>
             ))}
           </div>
           <div className="list" style={{ marginTop: 16 }}>
@@ -387,12 +392,12 @@ function Trend() {
               <button key={entry.keyword} className={`li trow ${entry === selected ? 'sel' : ''}`} aria-pressed={entry === selected}
                 onClick={() => setKeyword(entry.keyword)}>
                 <p className="num">0{rank + 1}</p><p className="name">{entry.keyword}</p>
-                <p className={isRising ? 'up' : 'down'}>{isRising ? '+' : '−'}{Math.abs(entry.changePercent).toLocaleString('ko-KR')}%</p>
+                <p className="up">+{entry.changePercent.toLocaleString('ko-KR')}%</p>
               </button>
             ))}
-            {!entries.length && <p className="empty">{isRising ? '상승' : '하락'}한 키워드가 없어요</p>}
+            {!entries.length && <p className="empty">상승한 키워드가 없어요</p>}
           </div>
-          {selected && <TrendCloset key={`${direction}:${selected.keyword}`} keyword={selected.keyword} isRising={isRising} />}
+          {selected && <TrendCloset key={`${category}:${selected.keyword}`} keyword={selected.keyword} />}
         </>}
       </div>
     </>
@@ -400,7 +405,7 @@ function Trend() {
 }
 
 // 선택한 키워드와 내 옷장 태그가 맞을 때 기존 코디 액션을 그대로 사용한다.
-function TrendCloset({ keyword, isRising }: { keyword: string; isRising: boolean }) {
+function TrendCloset({ keyword }: { keyword: string }) {
   useApp()
   const resultRef = useRef<HTMLDivElement>(null)
   const [showResult, setShowResult] = useState(false)
@@ -417,7 +422,7 @@ function TrendCloset({ keyword, isRising }: { keyword: string; isRising: boolean
       <div className="grid3" style={{ marginTop: 12 }}>
         {mine.slice(0, 3).map((x) => <div key={x.id}><Ph item={x} label={x.name} style={{ height: 104 }} /><p className="cap">{x.name}</p></div>)}
       </div>
-      {mine.length > 0 && isRising && !showResult && <button className="btn solid full" style={{ marginTop: 16 }} onClick={() => setShowResult(true)}>이 {short}로 코디 받기</button>}
+      {mine.length > 0 && !showResult && <button className="btn solid full" style={{ marginTop: 16 }} onClick={() => setShowResult(true)}>이 {short}로 코디 받기</button>}
       {showResult && look && (
         <div className="so" style={{ marginTop: 16 }} ref={resultRef}>
           <div className="meta"><p className="nm">{keyword}로 맞춘 예시 코디</p><button className="link" style={{ minHeight: 32 }} onClick={() => setShowResult(false)}>닫기</button></div>

@@ -105,11 +105,11 @@ class NaverShoppingInsightClientTest {
         });
         server.start();
         try (var client = client(server, Duration.ofSeconds(3))) {
-            assertThat(client.fetch(START, END, List.of("니트", "카디건")).path("results").isArray()).isTrue();
+            assertThat(client.fetch("50000169", START, END, List.of("니트", "카디건")).path("results").isArray()).isTrue();
             assertThat(hits.get()).isEqualTo(2);
             assertThat(requestHeaders.get()).containsExactly("POST", "fake-id", "fake-secret", "application/json");
             assertThat(JSON.readTree(request.get())).isEqualTo(JSON.readTree("""
-                    {"startDate":"2026-11-17","endDate":"2026-11-30","timeUnit":"date","category":"50000000",
+                    {"startDate":"2026-11-17","endDate":"2026-11-30","timeUnit":"date","category":"50000169",
                     "keyword":[{"name":"니트","param":["니트"]},{"name":"카디건","param":["카디건"]}]}
                     """));
         } finally {
@@ -134,7 +134,7 @@ class NaverShoppingInsightClientTest {
         server.createContext("/redirected", exchange -> { redirected.incrementAndGet(); exchange.close(); });
         server.start();
         try (var client = client(server, Duration.ofSeconds(3))) {
-            assertThatThrownBy(() -> client.fetch(START, END, List.of("니트")))
+            assertThatThrownBy(() -> client.fetch("50000169", START, END, List.of("니트")))
                     .isInstanceOf(IllegalStateException.class).hasMessage("Shopping Insight request failed");
             assertThat(hits.get()).isEqualTo(status == 500 ? 2 : 1);
             assertThat(redirected.get()).isZero();
@@ -162,7 +162,7 @@ class NaverShoppingInsightClientTest {
         });
         server.start();
         try (var client = client(server, Duration.ofMillis(500))) {
-            assertThatThrownBy(() -> client.fetch(START, END, List.of("니트"))).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> client.fetch("50000169", START, END, List.of("니트"))).isInstanceOf(IllegalStateException.class);
             assertThat(headersSent.getCount()).isZero();
         } finally {
             release.countDown();
