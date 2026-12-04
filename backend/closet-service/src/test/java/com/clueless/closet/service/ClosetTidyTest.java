@@ -189,6 +189,18 @@ class ClosetTidyTest {
     }
 
     @Test
+    void anItemAlreadyClaimedIsStillTidiedWhenTheNextClaimFails() {
+        when(items.claimTidy(anyInt(), anyInt())).thenReturn(Optional.of(JOB))
+                .thenThrow(new org.springframework.dao.QueryTimeoutException("down"));
+        when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
+        when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.OK, WEBP, false));
+
+        worker.tick(); // 두 번째 가져오기 실패가 스케줄러로 새지 않고
+
+        verify(items).finishTidy(ITEM, TOKEN, false, null); // 첫 옷은 RUNNING으로 묶이지 않고 끝까지 처리됨
+    }
+
+    @Test
     void draftSweepDeletesOnlyOldDraftsAndSurvivesDatabaseErrors() {
         worker.sweepDrafts();
         verify(items).deleteStaleDrafts(ClosetTidyWorker.DRAFT_KEEP_DAYS);

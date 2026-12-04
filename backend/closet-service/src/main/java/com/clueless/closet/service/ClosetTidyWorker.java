@@ -1,6 +1,5 @@
 package com.clueless.closet.service;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.concurrent.Executors;
 
@@ -52,17 +51,16 @@ public class ClosetTidyWorker {
         }
         try {
             items.failExhaustedTidy(MAX_ATTEMPTS, STALE_SECONDS);
-            var jobs = new ArrayList<TidyJob>();
-            for (int i = 0; i < CONCURRENCY; i++) {
-                var job = items.claimTidy(MAX_ATTEMPTS, STALE_SECONDS);
-                if (job.isEmpty()) {
-                    break;
-                }
-                jobs.add(job.get());
-            }
-            // 닫을 때 모두 끝나길 기다린다 → 다음 주기는 이 묶음이 끝난 뒤 (동시에 CONCURRENCY벌을 넘지 않음)
+            // 닫을 때 모두 끝나길 기다린다 → 다음 주기는 이 묶음이 끝난 뒤 (동시에 CONCURRENCY벌을 넘지 않음).
+            // 가져온 옷은 바로 시작한다: 다음 옷을 가져오다 DB 오류가 나도 이미 RUNNING이 된 옷은 끝까지 처리된다
             try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-                jobs.forEach(job -> pool.submit(() -> processSafely(job)));
+                for (int i = 0; i < CONCURRENCY; i++) {
+                    var job = items.claimTidy(MAX_ATTEMPTS, STALE_SECONDS);
+                    if (job.isEmpty()) {
+                        break;
+                    }
+                    pool.submit(() -> processSafely(job.get()));
+                }
             }
         } catch (RuntimeException ex) {
             log.warn("tidy tick failed: {}", ex.getClass().getSimpleName()); // DB·저장소 오류. 다음 주기에 다시
@@ -77,7 +75,8 @@ public class ClosetTidyWorker {
         }
     }
 
-    /** 확정하지 않은 임시 등록(DRAFT)은 사진이 1일 뒤 지워져 쓸 수 없다 → 한 시간마다 오래된 것을 지운다. */
+    /** 확정하지 않은 임시 등록(DRAFT)은 사진이 1일 뒤 지워져 쓸 수 없다 → 한 시간마다 오래된 것을 지운다.
+     * 정리 작업자와 같은 스위치(TIDY_WORKER_ENABLED=true)를 쓴다: DB마다 작업자를 켠 서버가 한 대는 있어야 지워진다 (로컬 실행은 팀 DB를 지우지 않게 꺼 둠). */
     @Scheduled(initialDelay = 60_000, fixedDelay = 3_600_000)
     public void sweepDrafts() {
         try {
