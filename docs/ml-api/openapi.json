@@ -106,7 +106,7 @@
     "/v1/garments/tidy": {
       "post": {
         "summary": "Tidy Garment",
-        "description": "크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진 + 아바타용 투명 PNG. 20초 안팎, 1장 약 $0.023.\n백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기.",
+        "description": "크롭(closet-images의 확정 사진) + 분류값 → 옷장 화면용 정리 사진. 20초 안팎, 1장 약 $0.023.\n백엔드가 등록 확정 뒤 뒤에서(비동기) 부른다. 429는 잠시 뒤 다시, 502·503은 크롭 그대로 쓰기.",
         "operationId": "tidy_garment_v1_garments_tidy_post",
         "parameters": [
           {
@@ -738,6 +738,21 @@
               }
             ],
             "title": "Slot"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "이너",
+                  "겉"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           },
           "category": {
             "type": "string",
@@ -1636,10 +1651,6 @@
             "type": "string",
             "title": "Image Webp Base64"
           },
-          "avatar_png_base64": {
-            "type": "string",
-            "title": "Avatar Png Base64"
-          },
           "passed": {
             "type": "boolean",
             "title": "Passed"
@@ -1668,7 +1679,6 @@
         "type": "object",
         "required": [
           "image_webp_base64",
-          "avatar_png_base64",
           "passed",
           "similarity",
           "color_shift",
