@@ -50,7 +50,8 @@ public class ClosetItemServiceImpl implements ClosetItemService {
         };
         var summaries = items.findList(userId, category, standardColor == null ? List.of() : standardColor.storedLabels(),
                         recommendYn, order).stream()
-                .map(row -> new ItemSummary(Long.toString(row.id()), row.name(), previewUrl(row.id(), row.hasImage()), row.shareYn()))
+                .map(row -> new ItemSummary(Long.toString(row.id()), row.name(), previewUrl(row.id(), row.hasImage()), row.shareYn(),
+                        row.tidyStatus()))
                 .toList();
         return new ItemList(summaries.size(), summaries);
     }
@@ -60,7 +61,7 @@ public class ClosetItemServiceImpl implements ClosetItemService {
         var row = items.findDetail(userId, itemId).orElseThrow(ClosetItemServiceImpl::notFound);
         return new ItemDetail(Long.toString(row.id()), row.name(), row.category(), row.subcategory(), row.color(), row.colorHex(),
                 row.styles(), row.tags(), row.memo(), row.recommendYn(), row.shareYn(),
-                previewUrl(row.id(), row.hasImage()), row.wearCount());
+                previewUrl(row.id(), row.hasImage()), row.wearCount(), row.tidyStatus());
     }
 
     private static String previewUrl(long id, boolean hasImage) {
