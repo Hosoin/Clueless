@@ -255,6 +255,17 @@ def median_color(clf, image: Image.Image) -> np.ndarray | None:
     return np.median(px, axis=0) if len(px) else None
 
 
+def recolor_wanted(clf, crop: Image.Image, color: str | None, photo_color: str | None) -> tuple[bool, np.ndarray | None]:
+    """(사용자가 색을 바꿨는지, 사진의 옷 색). 프롬프트(그 색으로 그리기)와 judge(그 색 기준)가 같은 답을 쓰게 한 곳에서 정한다.
+    분석이 붙인 이름만 다르고 사진의 옷 색은 이미 사용자 색이면(네이비로 읽힌 검은 옷, 12/3 실사용 9벌) 바꿀 색이 없다 → False."""
+    from ml.vocab import FRONT_COLORS, nearest_front_color
+
+    if not (photo_color and color in FRONT_COLORS and color != photo_color):
+        return False, None
+    src = median_color(clf, crop)
+    return not (src is not None and nearest_front_color(src) == color), src
+
+
 def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | None,
           photo_color: str | None = None) -> tuple[bool, float, float, bool]:
     """품질 검사 → (통과, 유사도, 색 차이, 사용자가 색을 바꿨는지).
@@ -264,17 +275,15 @@ def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | No
     - 색: 결과 색이 원본 사진 색보다 사용자 색(앱 견본)에 더 가까우면 통과
     - 모양: 색이 바뀌면 FashionCLIP 유사도가 낮아지므로 흑백으로 바꿔 비교 (다른 옷을 지어내면 흑백이어도 낮음)
     같거나 photo_color가 없으면 지금처럼 원본 크롭과 비교 (유사도 ≥ MIN_SIMILARITY, 색 차이 ≤ MAX_COLOR_SHIFT)."""
-    from ml.vocab import FRONT_COLORS, _lab, nearest_front_color
+    from ml.vocab import FRONT_COLORS, _lab
 
     shift = color_shift(clf, crop, garment_on_white)
-    override = bool(photo_color and color in FRONT_COLORS and color != photo_color)
-    src = median_color(clf, crop) if override else None
-    # 분석이 붙인 이름만 다르고 사진의 옷 색은 이미 사용자 색이면(네이비로 읽힌 검은 옷, 12/3 실사용 9벌) 바꿀 색이 없다 → 보통 기준
-    if src is not None and nearest_front_color(src) == color:
-        override = False
+    override, src = recolor_wanted(clf, crop, color, photo_color)
     if not override:
         sim = similarity(clf, crop, garment_on_white)
-        return passed(sim, shift), sim, shift, False
+        # 이름만 달랐던 옷(src를 잼): 결과에서 옷을 못 찾으면 color_shift가 0이라 통과해 버리므로 실패로
+        found = src is None or median_color(clf, garment_on_white) is not None
+        return passed(sim, shift) and found, sim, shift, False
     gray = lambda im: im.convert("L").convert("RGB")  # noqa: E731
     sim = similarity(clf, gray(crop), gray(garment_on_white))
     out = median_color(clf, garment_on_white)
