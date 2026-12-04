@@ -342,6 +342,15 @@ class ClosetDraftPostgresTest {
         assertThat(items.claimTidy(3, 600)).isEmpty();
         assertThat(items.findImageBlob(owner, id)).contains(promoted(owner, id));
         db.update("UPDATE public.closet_items SET tidy_status = 'DONE', tidy_blob = ? WHERE id = ?", tidy, id);
+
+        // 오래된 임시 등록만 지운다: 새 임시 등록·확정한 옷은 오래돼도 남는다
+        long fresh = items.insertDraft(owner, "새 임시", "상의", null, "검정", "#000000", List.of(), "{}", BLOB);
+        long stale = items.insertDraft(owner, "오래된 임시", "상의", null, "검정", "#000000", List.of(), "{}", BLOB);
+        db.update("UPDATE public.closet_items SET created_at = clock_timestamp() - interval '3 days' WHERE id IN (?, ?)", stale, id);
+        int before = db.queryForObject("SELECT count(*) FROM public.closet_items WHERE status = 'DRAFT' AND created_at < clock_timestamp() - interval '2 days'", Integer.class);
+        assertThat(items.deleteStaleDrafts(2)).isEqualTo(before);
+        assertThat(db.queryForList("SELECT id FROM public.closet_items WHERE id IN (?, ?, ?)", Long.class, fresh, stale, id))
+                .containsExactlyInAnyOrder(fresh, id);
     }
 
     private static int status(Runnable action) {
