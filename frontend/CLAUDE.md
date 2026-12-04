@@ -104,7 +104,7 @@
 | | `refreshCommunity`, `COMMUNITY_KEYS` | 커뮤니티 데이터를 한꺼번에 다시 받기 (`queries/community.ts`). 새 커뮤니티 API의 쿼리 키는 `COMMUNITY_KEYS`에 더한다 |
 | | `useMyId`, `useMyIdQuery` | 내 회원 id(`/api/auth/me`의 `id`). 내 글·내 부탁 판단. 내 id가 있어야 그릴 수 있는 화면은 `useMyIdQuery`로 실패도 보여 준다 (`queries/ootd.ts`) |
 | | `useLiveItem`, `TIDY_POLL_MS` | 옷 크게 보기의 상세. 사진 정리 중이면 6초마다 다시 받고, 같은 옷이 3분 넘게 정리 중이거나 다시 받기가 실패하면 멈춤(`tidyPoll`) (`queries/items.ts`, `useItems`도 같은 규칙) |
-| | `useDeleteItem`, `useUpdateItem`, `useSetExcluded`, `useSetCalendarDay`, `useRecommend` 등 | 서버 데이터 바꾸기 (`useMutation`). 성공하면 관련 캐시를 무효화해 다시 받는다 |
+| | `useDeleteItem`, `useUpdateItem`, `useSetExcluded`, `useSetCalendarDay`, `useUpdateSavedOutfit`, `useRecommend` 등 | 서버 데이터 바꾸기 (`useMutation`). 성공하면 관련 캐시를 무효화해 다시 받는다 |
 | | `itemChangeFailed`, `EXCLUDE_TOAST` | 서버 옷 변경 실패 알림(404면 창 닫기), 추천 제외 알림 문구 (`queries/items.ts`) |
 | `src/stores/` | `useViewStore`, `useHomeStore`, `useSessionStore`, `useSettingsStore`, `useUploadStore`, `useClockStore`, `useUiStore` | 화면 상태 저장소 (Zustand). 필요한 값만 골라 읽는다: `useViewStore((s) => s.cTab)` |
 | | `useMockStore` | 아직 프론트에 연결하지 않은 가짜 데이터 (홈 코디 줄의 옷, 트렌드 코디의 입기·저장). 값을 바꾸는 함수(`saveLook` 등)도 여기 있다. 커뮤니티 글·댓글·코디 부탁(`posts`·`asks`, `toggleLike`·`addComment` 등)은 12/4부터 화면에서 쓰지 않음 |

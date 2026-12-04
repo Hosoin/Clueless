@@ -75,6 +75,28 @@ export const useSaveRecommendation = () => useMutation({
     toast(errorText(e))
   },
 })
+/**
+ * 저장한 코디의 내 옷 구성을 바꾼다 (PUT /api/saved-outfits/{id} { closetItemIds }, 12/4). 기본 옷·저장한 날은 그대로다.
+ * 성공하면 저장 목록을 다시 받는다. 404(코디가 이미 없음·쓸 수 없는 옷)·409(같은 구성의 저장한 코디가 이미 있음)여도
+ * 다시 받아 지금 서버 상태로 맞춘다(그사이 다른 기기에서 지웠을 수 있음. 그러면 고치기 창이 스스로 닫힘). 문구는 api/calendar.ts의 savedEditError.
+ * 404는 옷 때문일 수도 있어(방금 더한 옷을 다른 기기에서 지움 등) 옷장 목록·종류별 목록도 다시 받는다. 그래야 고치기 창의
+ * 지운 옷 표시(useIsDeletedItem)와 '옷 더하기' 목록이 바뀌어 어떤 옷을 빼야 하는지 보인다.
+ * 캘린더 날짜에 이미 넣어 둔 이 코디는 바뀌지 않는다(넣을 때 옷 구성을 복사함)
+ */
+export const useUpdateSavedOutfit = () => useMutation({
+  mutationKey: ['calendar-write', 'update-saved'],
+  mutationFn: ({ savedOutfitId, closetItemIds }: { savedOutfitId: string; closetItemIds: string[] }) => cal.updateSavedOutfit(savedOutfitId, closetItemIds),
+  onSuccess: invalidateSaved,
+  onError: (e: unknown) => {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 409)) invalidateSaved()
+    // queries/items.ts의 itemKeys.lists·byCategory와 같은 키다. items.ts가 이 파일을 불러와서 서로 불러오지 않게 키를 그대로 적었다 (invalidateCalendar와 같은 이유)
+    if (e instanceof ApiError && e.status === 404) {
+      void queryClient.invalidateQueries({ queryKey: ['items', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: ['items', 'by-category'] })
+    }
+    notify(e)
+  },
+})
 /** 저장한 코디를 지운다 (DELETE). 그 코디를 넣어 둔 캘린더 날짜는 그대로 남는다 */
 export const useDeleteSavedOutfit = () => useMutation({
   mutationKey: ['calendar-write', 'delete-saved'],
