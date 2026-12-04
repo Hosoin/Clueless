@@ -18,7 +18,7 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | --- | --- |
 | `GET /oauth2/authorization/google` | `fetch`가 아니라 화면 이동. 성공하면 BE가 신규 `#/onboard`, 기존 회원 `#/`로 돌려보냄 |
 | `GET /api/auth/me` | `{ id, userName, nickName, email, preferredStyles, friendTag }` + 응답 헤더 CSRF 토큰. `preferredStyles`가 비었으면 첫 설정 전으로 봄. **성별은 돌려주지 않음** |
-| `PATCH /api/auth/me` | `{ sex: 'MALE'\|'FEMALE', nickName?, preferredStyles? }`. **`sex` 필수** (빠지면 400, 2026-12-02) |
+| `PATCH /api/auth/me` | `{ sex: 'MALE'\|'FEMALE', nickName?, preferredStyles? }`. **`sex` 필수** (빠지면 400, 2026-12-02). `nickName`은 앞뒤 공백을 뺀 2~12자. 부르는 곳: 첫 설정, 설정의 스타일·성별, MY 프로필 편집의 닉네임(바뀌었을 때만, 12/4). 사진·소개는 서버 칸이 없어 세션 저장소(메모리)에만, 새로고침하면 사라짐. 서버는 PATCH마다 `sex`를 받은 값으로 덮어써서, 다른 기기에서 바꾼 성별이 이 기기의 예전 값으로 돌아갈 수 있음 [확인 필요: BE와 정할 것] |
 | `POST /api/auth/logout` | 204, CSRF 필요 |
 
 ## 옷장 (`api/items.ts`)
