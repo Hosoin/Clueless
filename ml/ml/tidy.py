@@ -255,25 +255,38 @@ def median_color(clf, image: Image.Image) -> np.ndarray | None:
     return np.median(px, axis=0) if len(px) else None
 
 
+def recolor_wanted(clf, crop: Image.Image, color: str | None, photo_color: str | None) -> tuple[bool, np.ndarray | None]:
+    """(사용자가 색을 바꿨는지, 사진의 옷 색). 프롬프트(그 색으로 그리기)와 judge(그 색 기준)가 같은 답을 쓰게 한 곳에서 정한다.
+    분석이 붙인 이름만 다르고 사진의 옷 색은 이미 사용자 색이면(네이비로 읽힌 검은 옷, 12/3 실사용 9벌) 바꿀 색이 없다 → False."""
+    from ml.vocab import FRONT_COLORS, nearest_front_color
+
+    if not (photo_color and color in FRONT_COLORS and color != photo_color):
+        return False, None
+    src = median_color(clf, crop)
+    return not (src is not None and nearest_front_color(src) == color), src
+
+
 def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | None,
           photo_color: str | None = None) -> tuple[bool, float, float, bool]:
     """품질 검사 → (통과, 유사도, 색 차이, 사용자가 색을 바꿨는지).
 
     photo_color: 분석이 사진에서 고른 색(백엔드가 meta_json.color_name에서 보냄), color: 사용자가 확인 카드에서 고른 색.
-    둘이 다르면 사용자가 색을 바꾼 것이고, 정리 프롬프트가 사용자 색으로 그리므로
+    둘이 다르고 사진의 옷 색(중앙값)도 사용자 색이 아니면 사용자가 색을 바꾼 것이고, 정리 프롬프트가 사용자 색으로 그리므로
     - 색: 결과 색이 원본 사진 색보다 사용자 색(앱 견본)에 더 가까우면 통과
     - 모양: 색이 바뀌면 FashionCLIP 유사도가 낮아지므로 흑백으로 바꿔 비교 (다른 옷을 지어내면 흑백이어도 낮음)
     같거나 photo_color가 없으면 지금처럼 원본 크롭과 비교 (유사도 ≥ MIN_SIMILARITY, 색 차이 ≤ MAX_COLOR_SHIFT)."""
     from ml.vocab import FRONT_COLORS, _lab
 
     shift = color_shift(clf, crop, garment_on_white)
-    override = bool(photo_color and color in FRONT_COLORS and color != photo_color)
+    override, src = recolor_wanted(clf, crop, color, photo_color)
     if not override:
         sim = similarity(clf, crop, garment_on_white)
-        return passed(sim, shift), sim, shift, False
+        # 이름만 달랐던 옷(src를 잼): 결과에서 옷을 못 찾으면 color_shift가 0이라 통과해 버리므로 실패로
+        found = src is None or median_color(clf, garment_on_white) is not None
+        return passed(sim, shift) and found, sim, shift, False
     gray = lambda im: im.convert("L").convert("RGB")  # noqa: E731
     sim = similarity(clf, gray(crop), gray(garment_on_white))
-    src, out = median_color(clf, crop), median_color(clf, garment_on_white)
+    out = median_color(clf, garment_on_white)
     hex_ = FRONT_COLORS[color]
     target = _lab([int(hex_[i:i + 2], 16) for i in (1, 3, 5)])
     # 원본이나 결과에서 옷 색을 못 재면 사용자 색으로 바뀌었는지 알 수 없으니 실패
@@ -283,13 +296,14 @@ def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | No
 
 def fail_reasons(ok: bool, sim: float, shift: float, recolored: bool) -> list[str]:
     """품질 검사 실패 이유 (로그용, 통과면 빈 목록). similarity: 모양이 원본과 다름(다른 옷을 지어냄),
-    color: 색이 원본과 다름, recolor: 사용자가 고른 색으로 바뀌지 않음 (judge의 기준과 같게)."""
+    color: 색이 원본과 다름, recolor: 사용자가 고른 색으로 바뀌지 않음, no_garment: 결과에서 옷을 못 찾음 (judge의 기준과 같게)."""
     if ok:
         return []
     out = ["similarity"] if sim < MIN_SIMILARITY else []
     if recolored:
         return out or ["recolor"]
-    return out + (["color"] if shift > MAX_COLOR_SHIFT else [])
+    out += ["color"] if shift > MAX_COLOR_SHIFT else []
+    return out or ["no_garment"]  # 모양·색 수치는 통과인데 실패 = judge가 결과에서 옷을 못 찾은 경우뿐
 
 
 def similarity(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:

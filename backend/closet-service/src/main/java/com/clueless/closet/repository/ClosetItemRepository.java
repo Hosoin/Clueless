@@ -281,6 +281,12 @@ public class ClosetItemRepository {
                 .update() == 1;
     }
 
+    /** 확정하지 않고 days일 넘게 남은 임시 등록을 지운다 (캘린더·코디는 확정된 옷만 가리키므로 걸리는 행이 없다). */
+    public int deleteStaleDrafts(int days) {
+        return jdbc.sql("DELETE FROM public.closet_items WHERE status = 'DRAFT' AND created_at < clock_timestamp() - make_interval(days => ?)")
+                .param(days).update();
+    }
+
     public record TidyJob(long id, UUID token, long userId, String imageBlob, String category, String subcategory, String color,
             String sleeve, String print, String photoColor) { }
 }
