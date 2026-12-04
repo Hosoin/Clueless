@@ -29,20 +29,30 @@ public class OotdCommentRepository {
     }
 
     public Optional<List<Comment>> list(long viewer, long postId, Cursor cursor, int limit) {
-        var query = jdbc.sql("""
-                SELECT page.*, p.author_id = :viewer AS owns_post
-                FROM public.ootd_posts p LEFT JOIN LATERAL (
+        return readPage(jdbc.sql("""
+                SELECT page.*, true AS writable, p.author_id = :viewer AS can_moderate
+                FROM public.ootd_posts p
+                """ + pageJoin("c.post_id = p.post_id AND " + ACTIVE_COMMENT, cursor)
+                + "WHERE p.post_id = :id AND " + VISIBLE + "ORDER BY page.created_at, page.comment_id"),
+                viewer, postId, cursor, limit);
+    }
+
+    static String pageJoin(String match, Cursor cursor) {
+        return """
+                LEFT JOIN LATERAL (
                     SELECT c.comment_id, c.author_id, u.nick_name, c.body, c.created_at, c.updated_at
                     FROM public.community_comments c JOIN public.user_info u ON u.id = c.author_id
-                    WHERE c.post_id = p.post_id AND
-                """ + ACTIVE_COMMENT + "\n"
+                    WHERE
+                """ + match + "\n"
                 + (cursor == null ? "" : "AND (c.created_at, c.comment_id) > (:afterTime, :afterId)\n")
                 + """
                     ORDER BY c.created_at, c.comment_id LIMIT :limit
                 ) page ON true
-                WHERE p.post_id = :id AND
-                """ + VISIBLE + "ORDER BY page.created_at, page.comment_id")
-                .param("viewer", viewer).param("id", postId).param("limit", limit);
+                """;
+    }
+
+    static Optional<List<Comment>> readPage(JdbcClient.StatementSpec query, long viewer, long targetId, Cursor cursor, int limit) {
+        query.param("viewer", viewer).param("id", targetId).param("limit", limit);
         if (cursor != null) {
             query.param("afterTime", cursor.createdAt().atOffset(ZoneOffset.UTC)).param("afterId", cursor.id());
         }
@@ -55,10 +65,11 @@ public class OotdCommentRepository {
                 long id = rs.getLong("comment_id");
                 if (!rs.wasNull()) {
                     long author = rs.getLong("author_id");
+                    boolean writable = rs.getBoolean("writable");
                     comments.add(new Comment(id, author, rs.getString("nick_name"), rs.getString("body"),
                             rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                            rs.getObject("updated_at", OffsetDateTime.class).toInstant(), author == viewer,
-                            author == viewer || rs.getBoolean("owns_post")));
+                            rs.getObject("updated_at", OffsetDateTime.class).toInstant(), writable && author == viewer,
+                            writable && (author == viewer || rs.getBoolean("can_moderate"))));
                 }
             } while (rs.next());
             return Optional.of(comments);
