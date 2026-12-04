@@ -27,7 +27,10 @@ override=compose.closet-image.yaml
 candidate=$(mktemp "$override.tmp.XXXXXX")
 trap 'rm -f "$candidate"' 0
 trap 'exit 1' HUP INT TERM
-printf 'services:\n  closet-service:\n    image: "%s"\n' "$image" > "$candidate"
+# Keep placeholders literal; Compose resolves them from the shell or backend/.env.
+printf '%s\n' 'services:' '  closet-service:' "    image: \"$image\"" '    environment:' \
+    '      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}' \
+    '      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}' > "$candidate"
 
 compose -f "$candidate" config --quiet >/dev/null 2>&1 || fail 'Compose validation failed; existing override and containers were not changed.'
 container=$(compose -f "$candidate" ps --status running -q closet-service 2>/dev/null) || fail 'Cannot find the running closet-service container.'

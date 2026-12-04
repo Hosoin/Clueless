@@ -21,7 +21,9 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
         "spring.datasource.url=jdbc:postgresql://localhost:1/binding_test",
         "spring.datasource.username=binding_test", "spring.datasource.password=synthetic",
         "DB_CA_CERT=synthetic CA.pem",
-        "GOOGLE_CLIENT_ID=", "GOOGLE_CLIENT_SECRET="
+        "GOOGLE_CLIENT_ID=", "GOOGLE_CLIENT_SECRET=",
+        "naver.shopping-insight.enabled=true",
+        "naver.shopping-insight.client-id=", "naver.shopping-insight.client-secret="
 })
 class ClosetServiceApplicationTests {
 
@@ -53,6 +55,18 @@ class ClosetServiceApplicationTests {
         assertThat(response.getHeaders().getContentType())
                 .isEqualTo(new MediaType("text", "plain", StandardCharsets.UTF_8));
         assertThat(response.getBody()).isEqualTo("closet-service 테스트 요청");
+    }
+
+    @Test
+    void fashionTrendsArePublicReadOnlyAndPreparingWithoutCredentials() {
+        var client = RestClient.create("http://localhost:" + port);
+        var response = client.get().uri("/api/fashion/trends").retrieve().toEntity(String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(response.getHeaders().getDate()).isPositive();
+        assertThat(response.getBody()).isEqualTo("{\"status\":\"PREPARING\",\"asOf\":null,\"expiresAt\":null,\"rising\":[],\"falling\":[]}");
+        assertThatExceptionOfType(HttpClientErrorException.Unauthorized.class)
+                .isThrownBy(() -> client.post().uri("/api/fashion/trends").retrieve().toBodilessEntity());
     }
 
     @Test
