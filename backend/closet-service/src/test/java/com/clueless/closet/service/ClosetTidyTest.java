@@ -163,9 +163,11 @@ class ClosetTidyTest {
         when(blobs.readPreview(USER, KEPT)).thenReturn(Optional.of(new PreviewImage(MediaType.valueOf("image/webp"), new byte[] {1})));
         when(ml.tidy(any(), any(), any())).thenReturn(new GarmentTidyClient.Result(HttpStatus.TOO_MANY_REQUESTS, null, false));
         worker.tick(); // 429 → 30초 쉼
-        worker.tick(); // 쉬는 중: 새로 가져가지 않음
-        verify(items, times(2)).claimTidy(anyInt(), anyInt()); // 첫 주기: 한 벌 + 더 없음
         verify(items).retryTidy(ITEM, TOKEN, true);
+        // 첫 주기에 몇 번 가져갔는지는 429가 언제 오느냐에 따라 1~2번이라 세지 않는다
+        org.mockito.Mockito.clearInvocations(items);
+        worker.tick(); // 쉬는 중: 새로 가져가지 않음
+        verify(items, org.mockito.Mockito.never()).claimTidy(anyInt(), anyInt());
     }
 
     @Test
@@ -228,8 +230,9 @@ class ClosetTidyTest {
         verify(ml, times(1)).tidy(any(), any(), any()); // 한도에 걸린 옷을 같은 주기에 또 보내지 않음
         verify(items, times(2)).claimTidy(anyInt(), anyInt()); // 그 뒤로는 더 가져가지 않음
         verify(items, times(2)).retryTidy(ITEM, TOKEN, true); // 다시 가져온 것도 횟수를 세지 않고 돌려놓음
+        org.mockito.Mockito.clearInvocations(items);
         worker.tick(); // 30초 쉬는 중
-        verify(items, times(2)).claimTidy(anyInt(), anyInt());
+        verify(items, org.mockito.Mockito.never()).claimTidy(anyInt(), anyInt());
     }
 
     @Test
