@@ -10,7 +10,7 @@
 //  - 열린 화면에서도 만료 시점이 지나면 순위를 숨긴다 (useTrendExpired). 만료 뒤 다시 받기가 실패해도 이전 순위를 다시 보여 주지 않는다
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { fetchFashionTrends, remainingMs } from '../api/trends'
+import { fetchFashionTrends, parseInstant, remainingMs } from '../api/trends'
 import type { FashionTrends, TrendDeadline } from '../api/trends'
 import { queryClient } from './client'
 
@@ -19,7 +19,7 @@ export const trendKeys = { all: ['fashion', 'trends'] as const }
 /** 보이는 동안 다시 받는 간격(밀리초). 명세: 5분 */
 const TRENDS_POLL_MS = 5 * 60_000
 
-const expiresMs = (t: FashionTrends) => (t.expiresAt ? Date.parse(t.expiresAt) : NaN)
+const expiresMs = (t: FashionTrends) => (t.expiresAt ? parseInstant(t.expiresAt) : NaN)
 
 /**
  * 새로 받은 값과 캐시의 이전 값을 합친다 (위 '만료' 설명).

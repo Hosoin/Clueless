@@ -39,7 +39,7 @@ type HomeData = {
   recLimitDay: string | null
   /** 옷 고르기 창의 정렬: 잘 어울리는 순 / 오래 안 입은 순 (창을 다시 열어도 유지) */
   pkSort: 'fit' | 'old'
-  /** 홈 아래 패션 트렌드(서버 순위, queries/trends.ts): 고른 카테고리(남성의류·여성의류), 고른 키워드(null이면 1위), 트렌드 코디를 펼쳤는지.
+  /** 홈 아래 패션 트렌드(서버 순위, queries/trends.ts): 고른 카테고리(남성의류·여성의류), 고른 키워드(null이면 1위), 트렌드 코디를 펼쳤는지(코디 받기 때 키워드도 저장하고, 그 키워드일 때만 펼침).
    *  키워드는 순위가 다시 와도 이름으로 찾는다(번호로 두면 순위가 바뀔 때 다른 키워드가 골라짐) */
   trend: { category: TrendCategory; keyword: string | null; result: boolean }
 }

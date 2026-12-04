@@ -934,3 +934,5 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 /* 아래 창 안의 공개 설정 칸(ShareGrid, 부탁 쓰기에서 엶): 창 자체에 좌우 여백(24px)이 있어 탭·격자의 여백(22px)을 뺀다.
    빼지 않으면 제목·버튼과 탭·격자의 왼쪽 줄이 어긋나고 격자가 좁아졌다 (#231 재리뷰 3번). 다른 아래 창에는 영향 없음 */
 .sheet .share-grid .cm-tabs.left,.sheet .share-grid .pad{padding-left:0;padding-right:0}
+/* 홈 패션 트렌드 상승률: 소수 둘째 자리(+40.51%)까지 와서 proto.css의 고정 폭 34px을 넘는다. 폭을 글자에 맞추고 줄바꿈하지 않는다 */
+.trow .up{width:auto;min-width:34px;white-space:nowrap}

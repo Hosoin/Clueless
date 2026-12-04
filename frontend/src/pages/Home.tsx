@@ -695,6 +695,8 @@ function Trend() {
         {data && q.isError && <p className="note" role="status">최신 정보를 불러오지 못해 받아 둔 내용을 보여 드려요</p>}
         {!showRanking && <>
           <p className="empty" role="status">{TREND_TEXT[status as keyof typeof TREND_TEXT]}</p>
+          {/* 처음 받기 실패: 연결 실패·시간 초과·서버 오류를 구분해 한 줄 더 알린다(errorText). 같은 문구면 겹치지 않게 뺀다 */}
+          {status === 'ERROR' && errorText(q.error) !== '트렌드 순위를 불러오지 못했어요' && <p className="note" role="status">{errorText(q.error)}</p>}
           {status === 'ERROR' && <button className="btn full" disabled={q.isFetching} onClick={() => void q.refetch()}>{q.isFetching ? '불러오는 중' : '다시 시도'}</button>}
         </>}
         {showRanking && <>
@@ -730,7 +732,9 @@ function Trend() {
 function TrendCloset({ keyword }: { keyword: string }) {
   const items = useMockStore((s) => s.items)
   const recentDays = useSettingsStore((s) => s.recentDays)
-  const result = useHomeStore((s) => s.trend.result), setTrend = useHomeStore((s) => s.setTrend)
+  // 코디를 펼친 키워드(trend.keyword)가 지금 키워드와 같을 때만 펼친다. 키워드를 고르지 않은 채(1위) 펼쳤는데
+  // 5분마다 다시 받아 1위가 바뀌면, 누르지도 않은 새 1위 코디가 펼쳐진 채로 바뀌던 문제를 막는다 (리뷰 #238-3)
+  const result = useHomeStore((s) => s.trend.result && s.trend.keyword === keyword), setTrend = useHomeStore((s) => s.setTrend)
   const resultRef = useRef<HTMLDivElement>(null)
   const mine = items.filter((i) => i.tags.includes(keyword))
   const short = keyword.split(' ').pop() ?? keyword // 마지막 낱말 (예: 체크 셔츠 → 셔츠)
@@ -764,7 +768,7 @@ function TrendCloset({ keyword }: { keyword: string }) {
         {mine.length ? mine.slice(0, 3).map((x) => <div key={x.id}><Ph item={x} label={x.name} style={{ height: 104 }} /><p className="cap">{x.name}</p></div>)
           : <div className="empty span-all" style={{ padding: '20px 0' }}>비슷한 옷이 생기면 이 키워드로 코디를 맞춰 볼게요</div>}
       </div>
-      {mine.length > 0 && !result && <button className="btn solid full mt16" onClick={() => setTrend({ result: true })}>이 {short}{euro(short)} 코디 받기</button>}
+      {mine.length > 0 && !result && <button className="btn solid full mt16" onClick={() => setTrend({ keyword, result: true })}>이 {short}{euro(short)} 코디 받기</button>}
       {result && look && (
         <div className="so mt16" ref={resultRef}>
           <div className="meta"><p className="nm">{keyword}{euro(keyword)} 맞춘 코디</p><button className="link" style={{ minHeight: 32 }} onClick={() => setTrend({ result: false })}>닫기</button></div>

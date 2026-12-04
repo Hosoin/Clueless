@@ -57,6 +57,9 @@ function toEntries(v: unknown): TrendEntry[] {
   })
 }
 
+/** ISO 시각을 밀리초로. 서버는 소수 9자리(나노초)까지 보내는데, 일부 브라우저(예전 Safari·iOS WebView)는 소수 3자리를 넘으면 못 읽어서 3자리로 자른다 */
+export const parseInstant = (s: string) => Date.parse(s.replace(/(\.\d{3})\d+/, '$1'))
+
 /** 만료 시점을 계산한다. serverNow: 서버가 응답한 시각(밀리초), rtt: 왕복 시간(밀리초). 남은 시간이 0 이하면 이미 만료(마감이 지금) */
 function deadlineOf(expiresAt: number, serverNow: number, rtt: number): TrendDeadline {
   const left = expiresAt - serverNow - rtt
@@ -70,13 +73,15 @@ export const remainingMs = (d: TrendDeadline) => Math.min(d.wall - Date.now(), d
  * 패션 상승 트렌드를 불러온다.
  * - 결과: FashionTrends. READY·STALE이 아니면 men·women은 서버가 준 대로(보통 빈 배열)
  * - 만료 시점: 서버 Date 헤더로 '서버의 지금'을 잡고, Date가 초 단위라 생기는 오차(최대 1초)와 왕복 시간을 빼서 짧게 잡는다.
- *   Date 헤더를 못 읽으면(배포에서 다른 주소라 브라우저가 숨김 등 [확인 필요: 배포 CORS]) 기기 시계를 '서버의 지금'으로 쓴다
+ *   웹 배포는 nginx `location /api`를 거치는 같은 출처라 Date(nginx가 붙인 값)를 늘 읽는다. 출처가 다른 Capacitor 앱(VITE_CLOSET_API_URL)은
+ *   서버가 `Access-Control-Expose-Headers: Date`를 주지 않으면 못 읽어서, 그때는 기기 시계를 '서버의 지금'으로 쓴다 [확인 필요: 앱에서 Date 노출]
  * - 실패: 서버에 닿지 못함·5초 초과(ApiError 0), 200이 아닌 응답, 모양이 다른 응답(502 BAD_RESPONSE)
  */
 export async function fetchFashionTrends(): Promise<FashionTrends> {
   const sentMono = performance.now()
   const res = await closetFetch('/api/fashion/trends', { timeoutMs: TRENDS_TIMEOUT_MS, headers: { Accept: 'application/json' } })
-  if (!res.ok) throw new ApiError(res.status, 'TRENDS_FAILED', '트렌드 순위를 불러오지 못했어요')
+  // 명세된 오류 코드가 없어 상태 코드로 둔다 (API_INTEGRATION: 표에 없는 코드는 HTTP_<status>)
+  if (!res.ok) throw new ApiError(res.status, `HTTP_${res.status}`, '트렌드 순위를 불러오지 못했어요')
   let raw: unknown
   try { raw = await res.json() } catch { throw badResponse() }
   const rtt = performance.now() - sentMono
@@ -87,7 +92,7 @@ export async function fetchFashionTrends(): Promise<FashionTrends> {
   const asOf = textOrNull(r.asOf), expiresAt = textOrNull(r.expiresAt)
   const men = toEntries(r.men), women = toEntries(r.women)
   let deadline: TrendDeadline | null = null
-  const expiresMs = expiresAt ? Date.parse(expiresAt) : NaN
+  const expiresMs = expiresAt ? parseInstant(expiresAt) : NaN
   if ((status === 'READY' || status === 'STALE') && Number.isFinite(expiresMs)) {
     const dateMs = Date.parse(res.headers.get('Date') ?? '')
     // Date 헤더는 초 단위로 잘려 와서 실제 서버 시각은 최대 1초 늦을 수 있다. 수명이 늘지 않게 1초를 더해 '서버의 지금'을 늦게 잡는다

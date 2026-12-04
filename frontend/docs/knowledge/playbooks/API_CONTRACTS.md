@@ -69,15 +69,16 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 
 ## 패션 트렌드 (`api/trends.ts`, BE #234)
 
-- `GET /api/fashion/trends` (closet-service, 공개 조회: 로그인·CSRF 없음, 쿼리·본문 없음). 원문은 BE가 전달한 `FASHION_TRENDS_API_FE.md`(2026-12-04)와 `backend/docs/FE_API_HANDOFF.md` §17. BE는 12/4 운영 배포됨, **FE는 이 연결로 처음 붙임**.
+- `GET /api/fashion/trends` (closet-service, 공개 조회: 로그인·CSRF 없음, 쿼리·본문 없음). 원문은 BE가 전달한 `FASHION_TRENDS_API_FE.md`(2026-12-04)와 `backend/docs/FE_API_HANDOFF.md` §17. BE 전달 문서는 12/4 closet-service 운영 배포(14:05 KST 200·`READY` 확인)라고 하지만 저장소의 `FE_API_HANDOFF.md` §17은 아직 '운영 미배포'로 남아 있음 `[확인 필요: 문서 갱신]`. 12/4 운영 주소 GET이 200을 줌(FE 확인). **FE는 이 연결로 처음 붙임**.
 - 응답(모든 서버 상태가 HTTP 200, `Cache-Control: no-store`): `{ status, asOf: 'YYYY-MM-DD'|null, expiresAt: ISO UTC|null, men: { rising: [{ keyword, changePercent }] }, women: { rising: [...] } }`. 카테고리별 상승률 내림차순 최대 6개, 0개도 정상.
 - **Breaking change**: 예전 최상위 `rising`·`falling`은 없어짐. 그 모양이 오면 잘못된 응답(502)으로 봄.
 - `men`·`women`은 네이버 쇼핑 남성의류·여성의류 **카테고리**이고 클릭한 사람의 성별이 아님. 탭 이름은 '남성의류'·'여성의류'.
 - 상태: `DISABLED`(미제공), `PREPARING`(준비 중), `READY`(순위), `STALE`(이전 기준 순위. 자정~06:00 갱신 전에도 생김), `EXPIRED`(순위 숨김). `LOADING`·`ERROR`는 FE 화면 상태.
 - 순위는 네이버 쇼핑인사이트의 과거 클릭 지수로 계산한 **자체 상승 순위**(최근 완료 7일 vs 직전 7일). 예측·판매량·네이버 공식 순위가 아니라는 문구와 출처·`asOf`를 함께 보여 줌.
-- 만료: `expiresAt`까지 남은 시간을 HTTP `Date`(초 단위라 1초 더함)와 왕복 시간으로 계산하고, 기기 시계·`performance.now` 중 이른 쪽이 지나면 열린 화면에서도 순위를 숨김. 받은 때부터 24시간을 다시 주지 않고, 실패·같은 스냅샷으로 만료를 늘리지 않음. `Date`를 못 읽으면 기기 시계를 씀 `[확인 필요: 배포에서 CORS로 Date 헤더가 읽히는지]`.
+- 만료: `expiresAt`까지 남은 시간을 HTTP `Date`(초 단위라 1초 더함)와 왕복 시간으로 계산하고, 기기 시계·`performance.now` 중 이른 쪽이 지나면 열린 화면에서도 순위를 숨김. 받은 때부터 24시간을 다시 주지 않고, 실패·같은 스냅샷으로 만료를 늘리지 않음. 웹 배포는 nginx `location /api`를 거치는 같은 출처라 `Date`(nginx가 붙인 값)를 늘 읽음. 출처가 다른 Capacitor 앱(`VITE_CLOSET_API_URL`)만 서버가 `Access-Control-Expose-Headers: Date`를 줘야 읽고, 못 읽으면 기기 시계를 씀 `[확인 필요: 앱에서 Date 노출]`. `expiresAt`은 소수 9자리라 3자리로 잘라 읽음(예전 Safari 대비).
 - 다시 받기: 홈이 보일 때, 보이는 동안 5분마다, 앱으로 돌아올 때. 시간 제한 5초. 서버 캐시 재조회일 뿐 강제 갱신이 아님.
-- 남은 확인(BE 명세): 배포 경로·CORS·`Date` 접근, 실제 06:00 갱신, 네이버 데이터 이용 조건.
+- 오류: 명세된 오류 코드가 없어 200이 아니면 `HTTP_<status>`로 둠. 화면은 '순위를 불러오지 못했어요'에 연결 실패·서버 오류 문구(`errorText`)를 덧붙임.
+- 남은 확인(BE 명세): Capacitor 앱의 `Date` 접근, 실제 06:00 갱신, 네이버 데이터 이용 조건.
 
 ## 친구 (`api/friends.ts`, BE #177)
 
