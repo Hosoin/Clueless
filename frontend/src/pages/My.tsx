@@ -7,6 +7,8 @@
 // - 12/4 OOTD API 연결: 내 OOTD는 서버 글 목록(GET /api/community/posts, useOotdFeed)에서 내 글만 고른다. 작성자로 거르는 API가 없어
 //   받은 페이지(20개씩, 나와 친구 글 섞임) 안에서만 고르고, 더 받을 페이지가 있으면 숫자 뒤에 '+'와 아래에 [더 보기]를 둔다
 // - 친구에게 보낸 조합의 결과는 MY가 아니라 커뮤니티 첫 화면의 '골라 달라는 부탁' 상태로 본다
+// - 12/4 프로필 편집의 닉네임을 서버에 저장한다(PATCH /api/auth/me의 nickName, api/auth.ts의 updateProfile).
+//   예전에는 이 기기 저장소만 바꿔서, 새로고침하거나 다른 기기·친구 화면에서는 예전 닉네임이 보였다. 사진·소개는 서버에 칸이 없어 이 기기에만 남는다
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Gear, Heart } from '../components/Icons'
@@ -14,7 +16,10 @@ import { Face } from '../components/Face'
 import { JPEG_QUALITY, PROFILE_SIDE, resizeImage } from '../image'
 import { openPost, toLogin } from '../nav'
 import { updateMyProfile } from '../actions'
+import { updateProfile } from '../api/auth'
+import { loadGender, toServerSex } from '../gender'
 import { useOotdFeed } from '../queries/ootd'
+import { refreshCommunity } from '../queries/community'
 import { useFriends, useMyFriendTag } from '../queries/friends'
 import { useSessionStore } from '../stores/session'
 import { errorText } from '../api/error'
@@ -84,6 +89,11 @@ export default function My() {
 }
 
 /** 프로필 편집 창: 사진·닉네임·소개. 저장을 눌러야 세션 저장소의 내 프로필에 넣는다 (actions.ts updateMyProfile).
+ *  닉네임을 바꿨으면 먼저 서버에 저장하고(updateProfile), 성공해야 이 기기에도 넣고 창을 닫는다. 실패하면 창을 열어 둔 채 이유를 보여 준다.
+ *  - 서버는 저장할 때마다 성별(sex)을 꼭 받는다. 이 기기에 고른 성별(gender.ts)을 보내고, 없으면 보내지 않고 설정에서 고르라고 안내한다
+ *    (설정의 좋아하는 스타일 저장과 같은 방식, Settings.tsx의 StylePick)
+ *  - 닉네임이 그대로면 서버를 부르지 않는다 (사진·소개는 서버에 칸이 없어 이 기기에만 저장)
+ *  - 서버 로그인이 아니면(가짜 로그인·둘러보기) updateProfile이 바로 끝나 지금처럼 이 기기에만 저장된다
  *  고치는 동안은 창 안의 useState에만 두고, 처음 값은 창을 열 때의 내 프로필이다.
  *  @아이디 칸은 12/2에 뺐다: 친구는 '닉네임#코드'로 찾고, 아이디(handle)는 내 글을 가리키는 값으로만 남아 그대로 둔다.
  *  닉네임 옆 #코드는 바뀌지 않는 값이라 칸 밖에 글자로만 보여 준다 */
@@ -93,6 +103,26 @@ function Profile() {
   const file = useRef<HTMLInputElement>(null)
   const [nick, setNick] = useState(me.nick), [bio, setBio] = useState(me.bio)
   const [err, setErr] = useState('')
+  const [saving, setSaving] = useState(false) // 서버 저장 중인지 (연타로 요청이 여러 번 가지 않게)
+  const save = async () => {
+    const n = nick.trim()
+    // 서버 규칙과 같게 앞뒤 공백을 뺀 2~12자 (입력칸 maxLength 12, 짧으면 서버가 400)
+    if (n.length < 2) return setErr('닉네임은 2자 이상이에요')
+    if (n !== me.nick) {
+      const gender = loadGender()
+      if (!gender) { closeAll(); return toast("성별을 먼저 골라 주세요. 설정의 '내 정보 › 성별'에서 고를 수 있어요") }
+      setSaving(true)
+      try {
+        await updateProfile({ sex: toServerSex(gender), nickName: n })
+      } catch (e) {
+        setSaving(false); return setErr(errorText(e))
+      }
+      // 내 글·코디 부탁·댓글에 서버가 넣어 준 닉네임(예전 값)이 캐시에 남아 있으니 커뮤니티 데이터를 다시 받는다. 기다리지 않는다
+      void refreshCommunity()
+    }
+    updateMyProfile({ nick: n, handle: me.handle, bio: bio.trim(), photo })
+    closeAll(); toast('프로필을 바꿨어요')
+  }
   return (
     <>
       <h3>프로필 편집</h3><p>친구에게 보이는 정보예요</p>
@@ -117,12 +147,7 @@ function Profile() {
         <span className="my-nick"><input maxLength={12} value={nick} onChange={(e) => setNick(e.target.value)} /></span>
         <em>{err || '닉네임을 바꿔도 친구 코드는 그대로예요'}</em></label>
       <label className="field2"><span>소개</span><textarea maxLength={60} value={bio} onChange={(e) => setBio(e.target.value)} /></label>
-      <button className="btn solid full" onClick={() => {
-        const n = nick.trim()
-        if (n.length < 2) return setErr('닉네임은 2자 이상이에요')
-        updateMyProfile({ nick: n, handle: me.handle, bio: bio.trim(), photo })
-        closeAll(); toast('프로필을 바꿨어요')
-      }}>저장</button>
+      <button className="btn solid full" disabled={saving} onClick={() => { void save() }}>{saving ? '저장하는 중' : '저장'}</button>
     </>
   )
 }
