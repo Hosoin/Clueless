@@ -57,6 +57,8 @@ class SecurityConfig {
                 registry.addMapping("/api/auth/me").allowedOrigins("http://localhost:5173")
                         .allowedMethods("GET", "PATCH").allowedHeaders("Content-Type", "X-CSRF-TOKEN")
                         .allowCredentials(true).exposedHeaders("X-CSRF-TOKEN");
+                registry.addMapping("/api/notifications/stream").allowedOrigins("http://localhost:5173")
+                        .allowedMethods("GET").allowCredentials(true);
             }
         };
     }
