@@ -27,11 +27,11 @@ npm run lint     # oxlint로 코드 검사
 | `src/pages/` | 화면 하나 = 파일 하나 (홈, 옷장, 옷 등록, 캘린더, 커뮤니티와 그 안의 친구·코디 부탁 화면, 글 보기, MY, 설정, 회원 탈퇴, 로그인, 첫 설정) |
 | `src/components/` | 공통 부품 (폰 틀·하단 탭, 옷 사진 칸, 아이콘, 코디 올리기) |
 | `src/queries/` | 서버 데이터 (TanStack Query). 옷장·캘린더·저장한 코디·날씨·코디 추천·친구를 훅(`useItems` 등)으로 읽고 바꾼다 |
-| `src/stores/` | 화면 상태 저장소 (Zustand). 탭·필터, 홈 선택, 로그인 상태, 열린 창, 아직 API가 없는 가짜 데이터(`mock.ts`) |
+| `src/stores/` | 화면 상태 저장소 (Zustand). 탭·필터, 홈 선택, 로그인 상태, 열린 창, 아직 프론트에 연결하지 않은 가짜 데이터(`mock.ts`) |
 | `src/rules.ts`, `src/actions.ts` | 상태가 없는 규칙·계산(조사, 날짜 문구, 홈 줄 계산) / 여러 저장소를 함께 바꾸는 일(로그아웃 정리, 하단 탭 다시 누르기) |
 | `src/ui.tsx` | 알림·아래 창·가운데 창 (`toast`, `openSheet`, `openModal`) |
 | `src/nav.ts` | 창 안의 버튼에서 화면 옮기기 |
-| `src/api/` | 백엔드 요청 함수. 지금은 로그인(`/api/auth/me`, 로그아웃, Google 로그인 시작)과 옷(사진 분석, 확정 저장, 옷장 목록·상세·삭제·이름·메모 수정·추천 제외 변경)이 있다. 코디 추천·선택(`outfits.ts`, 홈의 [코디 추천받기]·[이 코디로 입을래요])과 캘린더·저장한 코디(`calendar.ts`, 캘린더 화면)도 있다 |
+| `src/api/` | 백엔드 요청 함수 (`client.ts` 공통 요청, `error.ts` 에러). 로그인(`auth.ts`), 옷(`items.ts`), 날씨(`weather.ts`), 코디 추천·선택(`outfits.ts`), 캘린더·저장한 코디(`calendar.ts`), 친구(`friends.ts`)는 백엔드와, 내 지역(`region.ts`)은 카카오 지도와 연결. 도메인별 계약은 `docs/knowledge/playbooks/API_CONTRACTS.md` |
 | `src/data/` | 가짜 데이터(`seed.ts`)와 타입. 백엔드 API가 생기면 가짜 데이터 대신 `src/queries/`의 훅으로 바꾼다 |
 | `src/styles/` | `proto.css`(프로토타입 스타일) 위에 `luxe.css`(지금 디자인)를 덮어씀 |
 | `src/assets/` | 옷 사진, 커뮤니티 사진 |
@@ -59,6 +59,8 @@ frontend/
 │  │  ├─ items.ts         옷장 목록·상세(useItems), 수정·추천 제외·삭제(useUpdateItem 등)
 │  │  ├─ calendar.ts      달·하루·저장한 코디, 캘린더 쓰기 요청
 │  │  ├─ friends.ts       친구 목록·받은/보낸 요청·내 친구 코드, 찾기·신청·수락/거절·취소·끊기
+│  │  ├─ community.ts     커뮤니티 데이터 키 모음(COMMUNITY_KEYS)과 한꺼번에 다시 받기(당겨서 refreshCommunity, 앱 복귀 refreshStaleCommunity)
+│  │  ├─ refetchOnReturn.ts 앱으로 돌아오면 다시 받기 (커뮤니티는 받은 지 30초 지났으면, 나머지는 5분 넘게 떠났을 때)
 │  │  ├─ outfits.ts       코디 추천 받기·고르기 (useRecommend, useSelectOutfit)
 │  │  └─ weather.ts       내 지역 날씨 (useWeather)
 │  ├─ stores/             화면 상태 (Zustand 저장소)
@@ -69,7 +71,7 @@ frontend/
 │  │  ├─ session.ts       로그인 여부, 첫 설정, 내 프로필·취향, 내 지역 (useSessionStore)
 │  │  ├─ home.ts          홈에서 고른 옷·보기·스타일·서버 추천 (useHomeStore, useHomeCombo)
 │  │  ├─ upload.ts        옷 등록 사진 묶음과 진행 (useUploadStore)
-│  │  └─ mock.ts          아직 API가 없는 가짜 데이터: 홈 코디 줄의 옷, 입은 기록, 커뮤니티 (useMockStore)
+│  │  └─ mock.ts          아직 프론트에 연결하지 않은 가짜 데이터: 홈 코디 줄의 옷, 트렌드 코디의 입기·저장, 커뮤니티 (useMockStore)
 │  ├─ api/                백엔드(closet-service) 요청 함수
 │  │  ├─ client.ts        공통 요청(closetFetch): 세션 쿠키 같이 보내기, CSRF 토큰 붙이기
 │  │  ├─ auth.ts          로그인 확인(fetchMe), 내 정보 저장(updateProfile), 로그아웃(logout), Google 로그인 주소(GOOGLE_LOGIN_URL)
@@ -111,12 +113,14 @@ frontend/
 │  │  ├─ Face.tsx         프로필 동그라미
 │  │  ├─ PostCard.tsx     커뮤니티 글 카드 (커뮤니티 격자, 친구 프로필이 같이 씀)
 │  │  ├─ StyleGrid.tsx    좋아하는 스타일 고르기 격자 (첫 설정·설정에서 같이 씀)
+│  │  ├─ PullRefresh.tsx  당겨서 새로고침 (커뮤니티 첫 화면·친구 화면)
 │  │  ├─ Icons.tsx        선 아이콘
 │  │  └─ WriteSheet.tsx   내 글 수정 창의 내용(`Write`). 여는 함수는 sheets.tsx의 `writeSheet`
 │  ├─ styles/             proto.css(기본) 위에 luxe.css(확정 디자인)를 덮어씀. dark.css는 다크 모드일 때만 색 변수를 바꿈
 │  └─ assets/             옷 사진(clothes), 커뮤니티 사진(community), 탭 무늬 이미지
 ├─ public/                빌드에 그대로 복사되는 파일 (avatar.js, 아이콘, 아바타 원본 이미지, 홈 화면 설치용 manifest.webmanifest·icons/)
 ├─ docs/                  LIBRARIES.md(사용 라이브러리), API_CONVENTION.md(백엔드 통신 규칙 초안), STATE_MANAGEMENT.md(상태관리 구조와 단계)
+│  └─ knowledge/          작업 전에 읽는 지식 베이스: INDEX.md(목차·읽을 때) + playbooks/(규칙·API 계약·결정·문제 해결)
 ├─ nginx/                 Docker 이미지의 nginx 설정 템플릿 (정적 파일 서빙, /api 전달)
 ├─ Dockerfile             웹 배포용 이미지 (아래 Docker로 띄우기)
 ├─ CLAUDE.md              작업 규칙, 용어 사전, 재사용 목록
@@ -151,7 +155,7 @@ stores/의 저장소 (useViewStore, useHomeStore …) ──고른 값만──�
 6. 화면 이동은 컴포넌트 안에서는 `useNavigate()`, 창 안의 버튼처럼 컴포넌트 밖에서는 `nav.ts`의 `go`를 씁니다.
 
 - 저장은 메모리뿐입니다. 새로고침하면 서버 데이터는 다시 받고, 화면 상태와 가짜 데이터는 처음 상태로 돌아갑니다. (기기에 남기는 것은 다크 모드 `clueless.theme`, 성별 `clueless.gender`, 위치 기록·격자뿐입니다)
-- **로그인과 옷장(목록·상세·삭제·이름·메모 수정·추천 제외 변경)·옷 등록(분석·확정 저장)·날씨(위쪽 날씨 칸)를 뺀 모든 데이터는 아직 `seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082) 두 서비스입니다. `closet-service`에는 옷 사진 분석·확정·수정·사진 보기 API가 배포되어 있고, 옷 목록·상세 조회는 개발 서버에서 확인되었고 삭제는 로컬에서만 확인되었습니다(개발 서버 미확인. API 명세: [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)). 프론트는 옷장 화면에 목록·상세·삭제와 이름·메모 수정·추천 제외 변경을, 옷 등록 화면에 분석·확정 저장을 연결했고, 추천 API는 아직 없습니다. 추천 제외 변경(`PATCH`의 `recommend_yn`)은 BE 문서상 배포 전이라 개발 서버 반영 여부를 BE와 확인해야 합니다. 로그인과 옷장·옷 등록만 `closet-service`와 연결되어 있습니다. (아래 [로그인](#로그인-백엔드-연결))
+- **로그인·옷(등록·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구는 서버와 연결되어 있고, 나머지(커뮤니티 글·코디 부탁, 홈 코디 줄 등)는 아직 `useMockStore`·`seed.ts`의 가짜 데이터입니다.** 백엔드는 `closet-service`(8081)와 `recommendation-service`(8082, 코디 추천·선택) 두 서비스입니다. 도메인별 계약과 BE에는 있지만 아직 연결하지 않은 API는 [`docs/knowledge/playbooks/API_CONTRACTS.md`](docs/knowledge/playbooks/API_CONTRACTS.md), BE 원문 명세는 [`backend/docs/FE_API_HANDOFF.md`](../backend/docs/FE_API_HANDOFF.md)(옷장·캘린더 등)와 [`backend/docs/OUTFIT_API.md`](../backend/docs/OUTFIT_API.md)(추천·선택)에 있습니다.
 - API가 열리면 서비스별로 `seed.ts`가 하던 일을 `src/api/`의 요청 함수가 대신합니다. 그때까지는 같은 함수가 가짜 데이터를 돌려주는 방식으로 넘어갑니다. 자세한 방법은 [`docs/API_CONVENTION.md`](docs/API_CONVENTION.md)를 참고하세요.
 - 화면 구성에만 쓰는 보기 상태(`kView`, `cTab` 등)는 `useViewStore`에 있어서, 탭을 옮겨 다녀도 유지됩니다.
 - 날짜는 `YYYY-MM-DD` 문자열로 저장하고 "며칠 전" 같은 문구는 그릴 때 계산합니다 (`data/dates.ts`). 홈에서 고른 옷은 옷 id(`useHomeStore`의 `pick`)로 기억합니다.
@@ -221,7 +225,7 @@ stores/의 저장소 (useViewStore, useHomeStore …) ──고른 값만──�
 
 - **VM 접속 키 파일**과 **VM 사용자 이름**: 팀장에게 받습니다. 키 파일은 이 저장소 폴더 안에 두지 마세요. (저장소가 공개라서 실수로 올라가면 누구나 VM에 들어올 수 있습니다)
 - **터미널**: Windows는 시작 메뉴에서 `PowerShell`을 엽니다. Mac은 `터미널` 앱을 엽니다.
-- 배포하는 코드는 GitHub의 **`frontend` 브랜치**입니다. 새 기능이 `frontend` 브랜치에 머지된 뒤에 배포해야 화면에 반영됩니다.
+- 배포하는 코드는 GitHub의 **`frontend-dev` 브랜치**입니다. 새 기능이 `frontend-dev` 브랜치에 머지된 뒤에 배포해야 화면에 반영됩니다.
 
 ### ① VM에 접속하기
 
@@ -241,7 +245,7 @@ ssh -i <키 파일 경로> <사용자 이름>@20.41.112.42
 **처음 배포하는 경우** (VM에 `~/clueless-frontend/Clueless` 폴더가 없을 때만):
 
 ```bash
-git clone -b frontend https://github.com/Hosoin/Clueless.git ~/clueless-frontend/Clueless
+git clone -b frontend-dev https://github.com/Hosoin/Clueless.git ~/clueless-frontend/Clueless
 ```
 
 **두 번째부터** (폴더가 이미 있을 때):
@@ -252,6 +256,7 @@ git branch
 git pull
 ```
 
+- `git branch`에서 `* frontend-dev`가 보여야 합니다. 예전처럼 `* frontend`가 보이면 `git switch frontend-dev`를 한 번 치고 `git pull`합니다.
 - `git pull`이 끝나고 `Already up to date.`가 나오면 이미 최신입니다. 새 변경이 있으면 바뀐 파일 목록이 나옵니다.
 - 이 폴더는 **배포 전용**입니다. 여기서 파일을 고치지 마세요. 고치면 다음 `git pull`이 실패합니다.
 - 다른 팀(백엔드·ML)도 같은 VM을 쓰므로, 프론트 배포는 꼭 이 폴더(~/clueless-frontend/Clueless)에서 합니다. 다른 팀의 폴더에서는 명령을 치지 않습니다.
@@ -424,12 +429,12 @@ docker run --rm -p 5173:80 -e API_UPSTREAM=http://host.docker.internal:8081 -e R
 
 **프론트 배포 순서**
 
-명령과 확인 방법은 위의 [배포하기 (VM에 올리기, 따라 하기)](#배포하기-vm에-올리기-따라-하기)에 있습니다. 요약하면 VM의 배포 전용 폴더(`~/clueless-frontend/Clueless`, 저장소 루트)에서 `frontend` 브랜치를 `git pull` → `docker build --build-arg VITE_CLOSET_LOGIN_URL=...` → `docker run --network clueless-closet-dev_default -p 80:80` 순서입니다.
+명령과 확인 방법은 위의 [배포하기 (VM에 올리기, 따라 하기)](#배포하기-vm에-올리기-따라-하기)에 있습니다. 요약하면 VM의 배포 전용 폴더(`~/clueless-frontend/Clueless`, 저장소 루트)에서 `frontend-dev` 브랜치를 `git pull` → `docker build --build-arg VITE_CLOSET_LOGIN_URL=...` → `docker run --network clueless-closet-dev_default -p 80:80` 순서입니다.
 
 - VM에는 Docker가 설치되어 있고 접속 계정이 `docker` 그룹에 들어 있어야 합니다. VM은 x86_64, 메모리 15GB라 VM 안에서 빌드해도 충분합니다.
 - 백엔드 네트워크는 BE가 백엔드를 띄울 때 만들어집니다. 프론트가 직접 만들지 않습니다. BE가 compose를 내렸다 올려 네트워크가 새로 생기면 프론트도 ⑤를 다시 합니다.
-- 다른 팀도 같은 VM과 계정을 쓰므로 프론트는 `~/clueless-frontend/Clueless`에서만 배포합니다. 이 폴더에서 누가 다른 브랜치로 `git switch`를 하면 배포되는 프론트 소스가 바뀌므로, `frontend` 브랜치에 그대로 둡니다.
-- VM에는 **`frontend` 브랜치**(스테이징)를 배포합니다. `frontend-dev`에 머지된 변경은 `frontend-dev → frontend` PR이 머지된 뒤에 VM에 반영됩니다.
+- 다른 팀도 같은 VM과 계정을 쓰므로 프론트는 `~/clueless-frontend/Clueless`에서만 배포합니다. 이 폴더에서 누가 다른 브랜치로 `git switch`를 하면 배포되는 프론트 소스가 바뀌므로, `frontend-dev` 브랜치에 그대로 둡니다.
+- VM에는 **`frontend-dev` 브랜치**를 배포합니다 (2026-12-04부터). `frontend-dev`에 머지된 변경은 다음 배포 때 VM에 반영됩니다. `frontend` 브랜치는 당분간 쓰지 않습니다.
 - 빌드를 여러 번 하면 이전 이미지가 쌓입니다. 가끔 `docker image prune -f`로 정리합니다.
 - Azure NSG 인바운드에서 **80(TCP)만** 허용합니다. 8081(백엔드), 8000(ML), 5432(DB)는 외부에 열지 않습니다.
 - VM에서는 80 포트로 엽니다. 위의 "포트를 5173으로 여는 이유"는 내 PC에서 띄울 때의 이야기입니다.

@@ -1,0 +1,79 @@
+# 상태와 데이터
+
+구조와 이유 전문은 `frontend/docs/STATE_MANAGEMENT.md`에 있습니다. 2026-12-01에 TanStack Query(서버 데이터)와 Zustand(화면 상태)로 바꿨습니다.
+
+## 어디에 둘지 (규칙)
+
+| 데이터 | 둘 곳 | 예 |
+| --- | --- | --- |
+| 서버에서 받은 것 | TanStack Query 캐시 (`src/queries/`) | 옷장, 캘린더, 저장한 코디, 친구, 날씨, 추천 |
+| 탭을 옮겨도 남을 화면 상태 | Zustand (`src/stores/`) | 탭·필터·정렬(`view.ts`), 홈 선택(`home.ts`), 로그인 정보(`session.ts`) |
+| 아직 프론트에 연결하지 않은 데이터 | `useMockStore` (`stores/mock.ts`) | 커뮤니티 글·댓글·코디 부탁, 홈 코디 줄의 옷, 트렌드 코디의 입기·저장 |
+| 한 컴포넌트 안에서만 | `useState` | 창 안에서 고치는 중인 값 |
+| 기기에 남길 것 | `localStorage` (`clueless.*` 키, 아래 표) | 다크 모드, 성별, 위치 |
+
+- 서버 데이터를 저장소에 복사하지 않습니다. 예외는 서버 추천(`srvRec`)과 `/api/auth/me`를 옮긴 `useSessionStore`뿐입니다.
+- 화면에서 `fetch`나 `src/api/` 함수를 직접 불러 `useState`에 담지 않습니다. 쿼리 훅을 거칩니다.
+
+## 쿼리 키와 무효화
+
+| 도메인 | 키 (`src/queries/`) | 바꾼 뒤 무효화 |
+| --- | --- | --- |
+| 옷장 | `itemKeys`: `['items']`, `['items','list',filter]`, `['items','by-category']`, `['items','detail',id]` | 옷을 바꾸면 `invalidateItems()` (옷장 + 캘린더 + 저장한 코디까지) |
+| 캘린더 | `calendarKeys`: `['calendar','month',YYYY-MM]`, `['calendar','day',YYYY-MM-DD]` | 캘린더 쓰기 뒤 `['calendar']` 전체와 `['items','list']`(입은 횟수·정렬이 바뀜) |
+| 저장한 코디 | `savedOutfitKeys.all = ['saved-outfits']` | 저장·삭제 뒤 |
+| 친구 | `friendKeys`: `['friends','list']`, 신청함 등 | 신청·수락·끊기 뒤 |
+| 추천 | `useRecommend`·`useSelectOutfit` | 추천 뒤 `['items','list']`, 고른 뒤 `['calendar']`·`['items','list']` |
+| 날씨 | `weatherKey(grid)` | 위치가 바뀌면 키가 바뀜 |
+
+절차 (새 쓰기 기능):
+1. `api/`에 요청 함수를 만듭니다.
+2. `queries/`에 `useMutation` 훅을 만들고 `onSuccess`에서 **그 데이터를 보여 주는 모든 키**를 무효화합니다. 옷 이름·사진은 캘린더와 저장한 코디에도 보이니 같이 무효화합니다.
+3. 409처럼 "이미 그렇다"는 실패는 `onError`에서 캐시를 다시 받고 안내합니다 (예: `useSaveRecommendation`의 '이미 저장한 코디예요').
+4. 진행 중 버튼을 막으려면 busy 훅(`useCalendarBusy`, `useOutfitsBusy`, `useRecommendBusy`)을 씁니다.
+
+기본 규칙 (`queries/client.ts`): `staleTime` 30초, 창 포커스 때 다시 받지 않음, 다시 시도는 연결 실패·5xx만 1번, mutation은 다시 시도 없음, 401이면 한곳에서 로그인 화면으로.
+
+### 다른 사람이 바꾸는 데이터 다시 받기 (2026-12-04)
+
+- 커뮤니티 데이터(친구 목록·받은/보낸 요청, 앞으로 글·댓글·코디 부탁)는 다른 사람이 바꿔서, 내가 바꿀 때 무효화하는 규칙만으로는 새것이 안 보인다.
+- 그래서 `queries/community.ts`의 `COMMUNITY_KEYS`에 커뮤니티 쿼리 키를 모으고, `refreshCommunity()`로 한꺼번에 다시 받는다. **새 커뮤니티 API를 붙이면 그 키를 `COMMUNITY_KEYS`에 더한다.**
+- 앱으로 돌아오면 다시 받기 (`queries/refetchOnReturn.ts`, `Layout`에서 한 번 켬): 문서가 다시 보이면(`visibilitychange`) 커뮤니티는 받은 지 `STALE_MS`(30초)가 지난 것만 `refreshStaleCommunity()`, 나머지는 **5분 넘게** 떠나 있었을 때만 `invalidateQueries()`. 지금 보이는 쿼리만 바로 받고 나머지는 열 때 받는다.
+- 30초가 지났는지는 `query.isStaleByTime(STALE_MS)`로 시계로 잽니다. `refetchQueries({ stale: true })`는 화면이 저장해 둔 값(타이머가 돌아야 바뀜)을 읽어서, 폰이 잠겼다 돌아오면 다시 받지 않을 수 있습니다 (#224 재리뷰).
+- 당겨서 새로고침 (`components/PullRefresh.tsx`): 커뮤니티 첫 화면·친구 화면. [`UI_AND_STYLING.md`](UI_AND_STYLING.md)
+- 실시간 알림(SSE)은 BE가 아직 없다. 붙여도 연결이 끊긴 동안 놓친 것을 채우려고 '돌아오면 다시 받기'는 남긴다.
+
+## Zustand 규칙
+
+- 필요한 값만 골라 읽습니다: `useViewStore((s) => s.cTab)`. 객체·배열을 만들어 돌려주는 selector는 `useShallow`로 감쌉니다.
+- 값은 늘 새 객체·새 배열로 바꿉니다. 같은 객체를 고치면 다시 그려지지 않습니다.
+- 화면은 저장소 값을 직접 고치지 않고 저장소의 함수를 부릅니다.
+- 그리는 도중에 저장소 값을 바꾸지 않습니다 (2026-11-26 정리). 예외: 하단 탭을 다시 눌렀을 때 `tabResets` 값이 바뀌었는지 비교해 `useState`를 되돌리는 패턴(`Closet.tsx`, `Home.tsx`).
+- 모듈을 불러올 때 타이머·이벤트를 시작하지 않습니다. `useEffect`에서 시작하고 정리 함수에서 멈춥니다.
+- 저장소의 상태 구조를 바꾸기 전에는 사용자에게 묻습니다.
+
+## 로그아웃·계정 바뀜
+
+- `actions.ts`의 `clearMe`가 `queryClient.clear()`와 모든 저장소 `reset()`, 위치 상태·창 상태 초기화를 합니다. **새 저장소를 만들면 `reset()`을 만들고 여기에 더합니다.**
+- 오늘 받은 추천(`todayRecs.ts`)은 기기에 계정·날짜별로 남기고, 다른 계정이 들어오면 지웁니다 (`clueless.recOwner`).
+
+## 기기에 남기는 값 (`localStorage`)
+
+| 키 | 쓰는 곳 | 로그아웃 때 |
+| --- | --- | --- |
+| `clueless.theme` | `theme.ts` (다크 모드, 기기 설정) | 남김 |
+| `clueless.gender` | `gender.ts` (서버 `/me`가 성별을 돌려주지 않아 기기에 둠. `PATCH /api/auth/me`에 보낼 `sex`도 이 값) | 남김 (`clearMe`가 지우지 않음. 한 기기에서 다른 계정으로 들어가는 경우는 없다고 보고 그대로 둠, 2026-12-04) |
+| `clueless.grid`, `clueless.lastRegion`, `clueless.locAllowed`, `clueless.locAnswered` | `locate.tsx` (위치 창에 답했는지, 허용했는지, 마지막 지역·날씨와 시각, 격자) | `resetLocate`가 모두 지움 |
+| `clueless.avatarGender`, `clueless.place`, `clueless.locAsked` | 옛 이름. 앱이 켜질 때 옮기거나 지움 (`gender.ts`, `locate.tsx`) | - |
+| `clueless.todayRecs`, `clueless.recOwner` | `todayRecs.ts` | 다른 계정이 오면 지움 |
+| `clueless.mockRecs` | 가짜 추천 (`VITE_MOCK_RECOMMENDATION`) | - |
+
+- `localStorage`는 사생활 보호 모드에서 막힐 수 있어 모든 접근을 `try/catch`로 감쌉니다.
+- 위도·경도는 저장하지 않습니다. 시/군/구 이름과 기상청 격자만 둡니다.
+- 새 키는 `clueless.` 접두사를 붙이고 이 표에 더합니다.
+
+## 가짜 데이터에서 서버로 옮길 때
+
+- 화면은 가짜인지 진짜인지 모르게 합니다. 같은 `api/` 함수가 `MOCK.*` 스위치에 따라 가짜 값을 돌려줍니다 ([`API_INTEGRATION.md`](API_INTEGRATION.md)).
+- 옮긴 뒤에는 `useMockStore`의 해당 값을 화면에서 쓰지 않고, 용어 사전(`frontend/CLAUDE.md`)에 "12/N부터 화면에서 쓰지 않음"을 적습니다 (친구가 그렇게 옮겨짐, 2026-12-03).
+- `seed.ts`(가짜 데이터) 수정과 `types.ts` 변경은 먼저 사용자에게 묻습니다.
