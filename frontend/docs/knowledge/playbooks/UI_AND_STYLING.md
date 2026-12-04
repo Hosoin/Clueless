@@ -27,6 +27,7 @@
 - 위·아래 여백은 `env(safe-area-inset-*)`와 하단 탭 높이에 맞춥니다. 하단 탭 높이는 `Layout.tsx`가 잽니다. 로딩 뒤나 홈바 여백이 바뀔 때도 다시 재야 합니다 (2026-11-26).
 - 아이폰 홈 화면 앱의 상태 표시줄 설정은 설치할 때 정해져 바꿀 수 없습니다. `black-translucent`로 바꿨다가 되돌렸습니다(#102 revert). 다시 손대기 전에 [`DECISIONS.md`](DECISIONS.md)를 봅니다.
 - 카메라는 https 또는 localhost에서만 열립니다. 폰 확인은 `npm run dev:phone`.
+- 아이폰은 글자 16px 미만 입력칸을 누르면 화면을 자동 확대하고 그대로 둡니다. `luxe.css` 맨 끝의 `@supports (-webkit-touch-callout:none)` 규칙이 아이폰에서만 입력칸을 16px로 올립니다. 새 입력칸은 따로 할 일이 없고, 이 규칙을 지우거나 viewport에 `maximum-scale`을 넣지 않습니다(안드로이드 손가락 확대까지 막힘) (2026-12-04).
 - 카메라가 열리면 위·아래 바를 숨겨 셔터가 가려지지 않게 합니다.
 
 ## 창·알림·스크롤

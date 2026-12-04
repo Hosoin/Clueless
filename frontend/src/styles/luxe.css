@@ -1027,3 +1027,14 @@ html.winscroll .cm-dock{bottom:var(--navh)}
    값은 다른 칸처럼 왼쪽 정렬(Safari 기본은 가운데). 투명하게 덮어 쓰는 날짜 칸(.cm-datechip input)은 .field2 밖이라 영향 없음 */
 .field2 input[type="date"]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:46px;text-align:left}
 .field2 input[type="date"]::-webkit-date-and-time-value{text-align:left}
+
+/* ---------- 아이폰 입력칸 자동 확대 막기 (12/4) ---------- */
+/* 아이폰(Safari·홈 화면 앱)은 글자 크기가 16px보다 작은 입력칸을 누르면 화면을 자동으로 확대하고, 키보드를 닫아도 확대된 채로 둔다.
+   그래서 입력칸(13~15px)을 누르면 화면 비율이 깨진 것처럼 커지고 옆으로 밀렸다 (12/4 아이폰 홈 화면 앱에서 확인).
+   - 아이폰·아이패드에서만 입력칸 글자를 16px로 올린다. -webkit-touch-callout은 iOS WebKit만 지원해서 데스크톱(맥 Safari 포함)·안드로이드 화면은 그대로다
+   - viewport에 maximum-scale=1을 넣는 방법은 쓰지 않는다: 안드로이드에서 손가락으로 확대하는 것까지 막아 글자를 크게 보려는 사용자에게 불편하다
+   - 입력칸마다 화면별 규칙(#s-post .cmform input 등, 아이디 선택자 포함)이 글자 크기를 정해서, 한 곳에서 모두 덮으려고 !important를 쓴다
+   - 체크박스·라디오·파일·슬라이더는 글자를 입력하지 않아 확대되지 않으므로 뺀다 */
+@supports (-webkit-touch-callout:none){
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),textarea,select{font-size:16px!important}
+}
