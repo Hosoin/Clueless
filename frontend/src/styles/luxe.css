@@ -1000,3 +1000,6 @@ html.winscroll .cm-dock{bottom:var(--navh)}
 .pg-bad{flex:none;width:128px;margin:0;padding:6px 6px 8px;background:var(--paper);border:1px solid var(--bad-line);border-radius:10px;scroll-snap-align:start}
 .pg-bad img{width:100%}
 .pg-bad figcaption{margin-top:7px;font-size:12px;font-weight:600;line-height:1.4;color:var(--bad-ink);text-align:center;word-break:keep-all}
+
+/* 홈 패션 트렌드 상승률: 소수 둘째 자리(+40.51%)까지 와서 proto.css의 고정 폭 34px을 넘는다. 폭을 글자에 맞추고 줄바꿈하지 않는다 */
+.trow .up{width:auto;min-width:34px;white-space:nowrap}

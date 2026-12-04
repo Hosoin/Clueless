@@ -27,6 +27,7 @@
 | 코디 부탁 | `requestKeys`: `['outfit-requests','box','sent'\|'received']`, `['outfit-requests','detail',id]`, `['outfit-requests','comments',proposalId]`(무한 목록) | 쓰기(성공·실패 모두) 뒤 그 부탁 상세와 두 목록. 409(마감·그사이 바뀜)·404여도 다시 받아 읽기 전용 등 지금 상태로 바꿈. 취소는 상세 캐시를 건드리지 않고 목록만 |
 | 추천 | `useRecommend`·`useSelectOutfit` | 추천 뒤 `['items','list']`, 고른 뒤 `['calendar']`·`['items','list']` |
 | 날씨 | `weatherKey(grid)` | 위치가 바뀌면 키가 바뀜 |
+| 패션 트렌드 | `trendKeys.all` = `['fashion','trends']` | 무효화 없음. 홈이 보일 때·보이는 동안 5분마다·앱으로 돌아올 때(이 쿼리만 `refetchOnWindowFocus` 켬) 다시 받음. 같은 스냅샷이면 만료 시점을 이른 쪽으로 합침(`mergeTrends`). 만료는 `useTrendExpired`가 타이머로 판단. 고른 카테고리·키워드는 `useHomeStore`의 `trend` |
 | 가상 피팅 | `fittingKeys.status(jobId)` = `['fitting','status',jobId]` | 무효화 없음. 끝날 때까지 `refetchInterval`로 다시 받고(3초마다, 2분이 지나면 멈추고 작업은 남김. 그 뒤에는 창 포커스·처음 그릴 때·[다시 확인]으로 한 번씩), 결과는 `useFittingStore`로 옮김 |
 
 절차 (새 쓰기 기능):

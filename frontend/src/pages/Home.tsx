@@ -35,6 +35,7 @@ import { Ph, PhPair } from '../components/Ph'
 import { openClosetItem } from '../components/lightbox'
 import { STYLES, TRENDS } from '../data/seed'
 import type { Item, Look } from '../data/types'
+import { formatDateKey } from '../data/dates'
 import { wearToday } from '../actions'
 import {
   EXTRA, NO_SAVE_MOCK, comboKey, findItem, iga, eun, euro, isPast, isWornToday, layersFor, matchText, present,
@@ -47,11 +48,14 @@ import { go } from '../nav'
 import { scrollToTop } from '../scrollMode'
 import { RECOMMEND_STYLES } from '../api/outfits'
 import type { Recommendation, RecommendStyle } from '../api/outfits'
+import { TREND_CATEGORIES } from '../api/trends'
+import type { TrendCategory } from '../api/trends'
 import { ApiError, errorText } from '../api/error'
 import { isUnauthorized } from '../queries/client'
 import { useOutfitsBusy, useRecommend, useRecommendBusy, useSelectOutfit } from '../queries/outfits'
 import { useCalendarBusy, useSaveRecommendation } from '../queries/calendar'
 import { useClosetCount, useIsDeletedItem } from '../queries/items'
+import { useFashionTrends, useTrendExpired } from '../queries/trends'
 import { useWeather } from '../queries/weather'
 import { useFittingRequesting, useFittingSlow, useFittingStatus, useRequestFitting } from '../queries/fitting'
 import { fitProblem } from '../api/fitting'
@@ -638,15 +642,93 @@ function pairFor(items: Item[], recentDays: number, prefer: number, cat: Item['c
   const pool = items.filter(usable)
   return (pool.find((i) => !isPast(i, recentDays)) || pool[0])?.id ?? null
 }
+/** 서버 트렌드 상태 중 순위를 보여 주지 않을 때의 안내 문구. LOADING·ERROR는 서버 상태가 아니라 이 화면의 상태다 (명세 §3 '서비스 상태') */
+const TREND_TEXT: Record<'LOADING' | 'ERROR' | 'DISABLED' | 'PREPARING' | 'EXPIRED', string> = {
+  LOADING: '순위를 불러오고 있어요',
+  ERROR: '순위를 불러오지 못했어요',
+  DISABLED: '아직 제공하지 않는 기능이에요',
+  PREPARING: '순위를 준비하고 있어요',
+  EXPIRED: '순위 기준이 오래되어 지금은 보여 드릴 수 없어요',
+}
+
+/**
+ * 홈 아래 패션 트렌드: 남성의류·여성의류 카테고리별 상승 키워드 순위 (서버, BE #234, queries/trends.ts의 useFashionTrends).
+ * 네이버 쇼핑인사이트의 과거 클릭 지수로 계산한 자체 순위라 예측·공식 순위가 아님을 함께 적는다.
+ * 보여 주는 것 (명세 §5 'FE 연동 기준')
+ *  - READY: 고른 카테고리의 순위(+상승률). 그 카테고리가 비면 '상승한 키워드가 없어요'(정상 빈 상태, 실패·준비 중이 아님)
+ *  - STALE: 이전 기준일 안내와 함께 순위 (자정~아침 6시 갱신 전에도 생길 수 있어 '실패'라고 하지 않는다)
+ *  - DISABLED·PREPARING·EXPIRED·만료 시점이 지남: 안내만, 순위는 숨김
+ *  - 처음 받는 중: '불러오고 있어요', 처음부터 실패: 안내 + [다시 시도]
+ *  - 받아 둔 값이 있는데 다시 받기만 실패: 받아 둔 상태를 두고 짧은 안내를 붙인다 (순위는 만료 전까지만, 만료는 늘리지 않음)
+ *  - 고른 키워드 아래에는 내 옷장(가짜 옷장)의 같은 태그 옷과 '이 ○○로 코디 받기'(TrendCloset). 이 코디는 클릭 추이 API와 별개다
+ * 고른 카테고리·키워드·코디 펼침은 홈 저장소(trend)에 있어 탭을 옮겼다 와도 남는다. 키워드가 순위에 없으면 1위를 고른다
+ */
 function Trend() {
+  const { trend, setTrend } = useHomeStore()
+  const { category, keyword } = trend
+  const q = useFashionTrends()
+  const data = q.data
+  const expired = useTrendExpired(data?.deadline ?? null)
+  const status = data ? (expired ? 'EXPIRED' : data.status) : q.isError ? 'ERROR' : 'LOADING'
+  const showRanking = status === 'READY' || status === 'STALE'
+  const entries = showRanking && data ? data[category] : []
+  const selected = entries.find((e) => e.keyword === keyword) ?? entries[0]
+  const asOf = data?.asOf ? formatDateKey(data.asOf) : null
+  return (
+    <>
+      <div className="tdiv" id="h-trend">
+        <p className="eyebrow">패션 클릭 추이</p><h2>Fashion <i>Trends</i></h2>
+        <p className="lead">최근 완료된 7일과 직전 7일의 평균 클릭 추이를 비교한 자체 상승 순위예요</p>
+      </div>
+      <div className="pad">
+        {/* 받아 둔 값이 있는데 다시 받기만 실패: 받아 둔 상태(순위·준비 중 등)를 그대로 두고 짧게 알린다 (만료는 늘리지 않음) */}
+        {data && q.isError && <p className="note" role="status">최신 정보를 불러오지 못해 받아 둔 내용을 보여 드려요</p>}
+        {!showRanking && <>
+          <p className="empty" role="status">{TREND_TEXT[status as keyof typeof TREND_TEXT]}</p>
+          {/* 처음 받기 실패: 연결 실패·시간 초과·서버 오류를 구분해 한 줄 더 알린다(errorText). 같은 문구면 겹치지 않게 뺀다 */}
+          {status === 'ERROR' && errorText(q.error) !== '트렌드 순위를 불러오지 못했어요' && <p className="note" role="status">{errorText(q.error)}</p>}
+          {status === 'ERROR' && <button className="btn full" disabled={q.isFetching} onClick={() => void q.refetch()}>{q.isFetching ? '불러오는 중' : '다시 시도'}</button>}
+        </>}
+        {showRanking && <>
+          {status === 'STALE' && <p className="note" role="status">{asOf ? `${asOf} 기준 순위예요` : '이전 기준 순위예요'}. 새 순위는 매일 아침 6시쯤 계산해요</p>}
+          <div className="seg" id="t-seg">
+            {(Object.keys(TREND_CATEGORIES) as TrendCategory[]).map((c) => (
+              <button key={c} className={category === c ? 'on' : ''} aria-pressed={category === c}
+                onClick={() => setTrend({ category: c, keyword: null, result: false })}>{TREND_CATEGORIES[c]}</button>
+            ))}
+          </div>
+          <div className="list mt16">
+            {entries.map((e, rank) => (
+              <button key={e.keyword} className={`li trow ${e === selected ? 'sel' : ''}`} aria-pressed={e === selected}
+                onClick={() => setTrend({ keyword: e.keyword, result: false })}>
+                <p className="num">0{rank + 1}</p><p className="name">{e.keyword}</p>
+                <p className="up">+{e.changePercent.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}%</p>
+              </button>
+            ))}
+            {!entries.length && <p className="empty">상승한 키워드가 없어요</p>}
+          </div>
+        </>}
+        <p className="note">출처: 네이버 쇼핑인사이트{asOf && showRanking ? ` · ${asOf} 기준` : ''}. 과거 클릭 지수로 계산한 자체 순위이며 예측이나 네이버 공식 순위가 아니에요</p>
+        {selected && <TrendCloset key={`${category}:${selected.keyword}`} keyword={selected.keyword} />}
+      </div>
+    </>
+  )
+}
+
+/**
+ * 고른 트렌드 키워드와 같은 태그가 붙은 내 옷(가짜 옷장)과 '이 ○○로 코디 받기'. 코디는 홈 저장소(trend.result)로 펼친다.
+ * 입력: keyword = 서버 순위의 키워드(띄어쓰기 포함 원문). 옷의 tags에 같은 글자가 있어야 내 옷으로 센다
+ */
+function TrendCloset({ keyword }: { keyword: string }) {
   const items = useMockStore((s) => s.items)
   const recentDays = useSettingsStore((s) => s.recentDays)
-  const { trend, setTrend } = useHomeStore()
-  const { sel, up, result } = trend
+  // 코디를 펼친 키워드(trend.keyword)가 지금 키워드와 같을 때만 펼친다. 키워드를 고르지 않은 채(1위) 펼쳤는데
+  // 5분마다 다시 받아 1위가 바뀌면, 누르지도 않은 새 1위 코디가 펼쳐진 채로 바뀌던 문제를 막는다 (리뷰 #238-3)
+  const result = useHomeStore((s) => s.trend.result && s.trend.keyword === keyword), setTrend = useHomeStore((s) => s.setTrend)
   const resultRef = useRef<HTMLDivElement>(null)
-  const t = TRENDS[sel], mine = items.filter((i) => i.tags.includes(t.k))
-  const short = t.k.split(' ').pop() ?? t.k // 마지막 낱말 (예: 와이드 데님 → 데님)
-  const title = mine.length ? (mine.length > 1 ? `내 옷장에 ${t.k}${iga(t.k)} ${mine.length}벌이나 있어요` : `내 옷장에 ${t.k}${iga(t.k)} 1벌 있어요`) : `내 옷장에 아직 ${t.k}${eun(t.k)} 없어요`
+  const mine = items.filter((i) => i.tags.includes(keyword))
+  const short = keyword.split(' ').pop() ?? keyword // 마지막 낱말 (예: 체크 셔츠 → 셔츠)
+  const title = mine.length ? (mine.length > 1 ? `내 옷장에 ${keyword}${iga(keyword)} ${mine.length}벌이나 있어요` : `내 옷장에 ${keyword}${iga(keyword)} 1벌 있어요`) : `내 옷장에 아직 ${keyword}${eun(keyword)} 없어요`
   const it = mine.find((x) => !isPast(x, recentDays)) || mine[0] // 오늘 입은 옷은 빼지 않음 (위 pairFor 설명과 같은 이유)
   const pair = (prefer: number, cat: Item['cat']) => pairFor(items, recentDays, prefer, cat)
   // 고른 옷의 종류에 따라 나머지 칸을 채운다. 숫자는 원래 짝지어 둔 옷(6 인디고 와이드 데님, 10 카멜 롱 코트,
@@ -663,7 +745,6 @@ function Trend() {
   // 썸네일·입기에 쓰는 옷 목록. 입는 순서(상의 → 덧입기 → 아우터 → 하의)로 둔다. mid를 빼면 덧입기가 화면에 안 보인다
   const ps = look ? [look.top, look.mid, look.outer, look.bottom].map((id) => findItem(items, id)).filter(present) : []
   const mm = matchText(ps)
-  const pick = (i: number) => setTrend({ sel: i, result: false })
   // 트렌드 코디를 이미 보여 준 상태인지. 코디 받기를 막 눌렀을 때(false → true)만 그 위치로 스크롤하려고 둔다.
   // result는 탭을 옮겨도 남는 저장소 값이라, 처음 값을 false로 두면 홈에 돌아올 때마다 '막 열린 것'으로 보고
   // 트렌드 코디 위치로 스크롤해 버렸다. 그래서 돌아왔을 때 이미 열려 있던 결과는 '보여 준 것'으로 시작한다
@@ -671,41 +752,23 @@ function Trend() {
   // 결과를 열고 닫을 때만 실행한다. 의존성이 없으면 홈이 다시 그려질 때마다 불렸다 (코드 리뷰 22번)
   useEffect(() => { if (result && !shown.current) showIn(resultRef.current); shown.current = result }, [result])
   return (
-    <>
-      <div className="tdiv" id="h-trend"><p className="eyebrow">이번 달 유행</p><h2>Trend <i>Forecast</i></h2><p className="lead">한 달 동안 인기가 오를 옷과 내릴 옷이에요</p></div>
-      <div className="pad">
-        <div className="seg" id="t-seg">
-          {[true, false].map((u) => (
-            <button key={String(u)} className={up === u ? 'on' : ''} onClick={() => setTrend({ up: u, sel: TRENDS.findIndex((x) => x.up === u), result: false })}>{u ? '상승 랭킹' : '하락 랭킹'}</button>
-          ))}
-        </div>
-        <div className="list mt16">
-          {TRENDS.map((x, i) => [x, i] as const).filter(([x]) => x.up === up).map(([x, i], rank) => (
-            <button key={x.k} className={`li trow ${i === sel ? 'sel' : ''}`} onClick={() => pick(i)}>
-              <p className="num">0{rank + 1}</p><p className="name">{x.k}</p><p className={x.up ? 'up' : 'down'}>{x.up ? '상승' : '하락'}</p>
-            </button>
-          ))}
-        </div>
-        <p className="note">Google 트렌드 검색 관심도로 예측했어요</p>
-        <div style={{ marginTop: 22 }}>
-          <p style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{title}</p>
-          <div className="grid3" style={{ marginTop: 12 }}>
-            {mine.length ? mine.slice(0, 3).map((x) => <div key={x.id}><Ph item={x} label={x.name} style={{ height: 104 }} /><p className="cap">{x.name}</p></div>)
-              : <div className="empty span-all" style={{ padding: '20px 0' }}>{t.up ? '비슷한 옷으로 코디를 찾아볼게요' : '지금은 다른 옷에 집중해도 좋아요'}</div>}
-          </div>
-          {mine.length > 0 && t.up && !result && <button className="btn solid full mt16" onClick={() => setTrend({ result: true })}>이 {short}{euro(short)} 코디 받기</button>}
-          {result && look && (
-            <div className="so mt16" ref={resultRef}>
-              <div className="meta"><p className="nm">{t.k}{euro(t.k)} 맞춘 코디</p><button className="link" style={{ minHeight: 32 }} onClick={() => setTrend({ result: false })}>닫기</button></div>
-              <PhPair items={ps} caption={(p) => p.cat} />
-              <p style={{ margin: 0, fontSize: 13 }}>{ps.map((p) => p.name).join(' + ')}</p>
-              <div className="match mt8"><span className={`dot ${mm.hit ? '' : 'grey'}`} /><p>{mm.t}</p></div>
-              <TrendActs ps={ps} look={look} />
-            </div>
-          )}
-        </div>
+    <div style={{ marginTop: 22 }}>
+      <p style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{title}</p>
+      <div className="grid3" style={{ marginTop: 12 }}>
+        {mine.length ? mine.slice(0, 3).map((x) => <div key={x.id}><Ph item={x} label={x.name} style={{ height: 104 }} /><p className="cap">{x.name}</p></div>)
+          : <div className="empty span-all" style={{ padding: '20px 0' }}>비슷한 옷이 생기면 이 키워드로 코디를 맞춰 볼게요</div>}
       </div>
-    </>
+      {mine.length > 0 && !result && <button className="btn solid full mt16" onClick={() => setTrend({ keyword, result: true })}>이 {short}{euro(short)} 코디 받기</button>}
+      {result && look && (
+        <div className="so mt16" ref={resultRef}>
+          <div className="meta"><p className="nm">{keyword}{euro(keyword)} 맞춘 코디</p><button className="link" style={{ minHeight: 32 }} onClick={() => setTrend({ result: false })}>닫기</button></div>
+          <PhPair items={ps} caption={(p) => p.cat} />
+          <p style={{ margin: 0, fontSize: 13 }}>{ps.map((p) => p.name).join(' + ')}</p>
+          <div className="match mt8"><span className={`dot ${mm.hit ? '' : 'grey'}`} /><p>{mm.t}</p></div>
+          <TrendActs ps={ps} look={look} />
+        </div>
+      )}
+    </div>
   )
 }
 /** 트렌드 코디 아래 버튼: 오늘 입기, 저장하기. look은 칸이 비어 있을 수 있어서(고를 옷이 없을 때) Look 타입으로 받는다 */

@@ -33,7 +33,8 @@ class OutfitControllerTest {
     private final ClosetBridge closet = mock(ClosetBridge.class);
     private final RecommendationService recommendations = mock(RecommendationService.class);
     private final JsonMapper json = new JsonMapper();
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new OutfitController(closet, recommendations, json)).build();
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new OutfitController(closet, recommendations, json))
+            .setControllerAdvice(new OutfitErrors()).build();
 
     @Test
     void returnsPrivateFeResponseAndForwardsForecastUsingRequestedGrid() throws Exception {
