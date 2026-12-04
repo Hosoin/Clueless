@@ -396,7 +396,10 @@ def tidy_garment(image: UploadFile, category: str = Form(...), subcategory: str 
 class FittingItem(BaseModel):
     model_config = ConfigDict(coerce_numbers_to_str=True, populate_by_name=True)
     id: str
-    slot: Literal["top", "mid", "jacket", "outer", "bottom"] | None = None  # 추천 응답의 칸. 겹치는 순서(안 → 밖)를 정한다. 없으면 종류로
+    # 선택. 프론트 줄의 칸 → 겹치는 순서(안 → 밖). 없으면 종류로. 상의는 role로 정하고, role이 없으면 상의 2벌의 칸을 추측 (fitting.assign_slots)
+    slot: Literal["top", "mid", "jacket", "outer", "bottom"] | None = None
+    # 선택. 추천 응답 roles의 값 그대로 (상의 레이어드·걸친 상의·원피스 + 이너). 있으면 상의의 안·밖을 이걸로 정한다
+    role: Literal["이너", "겉"] | None = None
     category: Literal["상의", "덧입기", "하의", "아우터", "원피스"]
     subcategory: str | None = None  # 프론트 세부 종류 이름 (프롬프트 옷 설명에 씀. "와이드 팬츠"처럼 정확할수록 핏이 맞게 나온다)
     color: str | None = None
@@ -408,7 +411,7 @@ class FittingItem(BaseModel):
 
 class FittingRequest(BaseModel):
     avatar: Literal["female", "male"] = "female"  # 기본 마네킹
-    items: list[FittingItem] = Field(..., min_length=1, max_length=5)  # 코디 옷 (추천 응답의 top·mid·jacket·outer·bottom 중 있는 것)
+    items: list[FittingItem] = Field(..., min_length=1, max_length=5)  # 코디 옷 (프론트 줄 top·mid·jacket·outer·bottom 중 있는 것, 상의는 2벌까지)
 
 
 class FittingColor(BaseModel):
@@ -482,11 +485,14 @@ def fit_outfit(req: FittingRequest, clf: GarmentClassifier = Depends(get_classif
     오류: 400 옷 구성·사진 링크, 413 사진 크기, 422 형식, 429 생성 한도(잠시 뒤 다시), 502 생성 실패, 503 설정·마네킹·저장소."""
     specs = req.items
     cats = [s.category for s in specs]
-    slots = [s.slot for s in specs if s.slot]
-    if len({s.id for s in specs}) != len(specs) or len(set(slots)) != len(slots):
-        raise HTTPException(400, "같은 옷이나 같은 칸이 두 번 들어 있습니다")
+    if len({s.id for s in specs}) != len(specs):
+        raise HTTPException(400, "같은 옷이 두 번 들어 있습니다")
     if cats.count("하의") > 1 or cats.count("원피스") > 1 or not {"하의", "원피스"} & set(cats):
         raise HTTPException(400, "하의 또는 원피스가 있어야 합니다 (각각 1벌까지)")
+    try:
+        slots = fitting.assign_slots(specs)  # 상의 2벌(레이어드·걸친 셔츠)이 같은 칸이면 이너·겉으로 나눔
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     try:
         mannequin = _mannequin(req.avatar)
     except FileNotFoundError as e:
@@ -494,9 +500,9 @@ def fit_outfit(req: FittingRequest, clf: GarmentClassifier = Depends(get_classif
     raw = [fetch_image(s.image_url, s.id) for s in specs]
     with _lock:  # 배경 제거는 분석과 같은 모델
         garments = [fitting.Garment(id=s.id, category=s.category, image=fitting.cutout(img, getattr(clf, "remover", None)),
-                                    subcategory=s.subcategory, color=s.color, sleeve=s.sleeve, print_name=s.print_name, fit=s.fit, slot=s.slot)
-                    for s, img in zip(specs, raw)]
-    keys = [(s.id, urlsplit(s.image_url).path, s.fit) for s in specs]  # 링크의 SAS(?뒤)는 매번 바뀌니 경로만
+                                    subcategory=s.subcategory, color=s.color, sleeve=s.sleeve, print_name=s.print_name, fit=s.fit, slot=slot)
+                    for s, img, slot in zip(specs, raw, slots)]
+    keys = [(s.id, urlsplit(s.image_url).path, s.fit, s.role) for s in specs]  # 링크의 SAS(?뒤)는 매번 바뀌니 경로만
     try:
         result, info = fitting.fit(garments, mannequin, retries=fitting.RETRIES)  # 모델 잠금 밖에서 (15초 동안 분석을 막지 않게)
     except tidy.TidyError as e:

@@ -155,11 +155,26 @@ for o in outfit:
     o["image_url"] = o["image_url"].replace("sig=abc", "sig=xyz")
 assert client.post("/v1/outfits/fitting", json={"avatar": "male", "items": outfit}).json()["cache_key"] == key
 assert client.post("/v1/outfits/fitting", json={"items": outfit}).json()["avatar"] == "female"  # 기본 여성
+# 상의 2벌이 둘 다 top(프론트 줄)이어도 ML이 나눔: 셔츠 이너 → 니트 겉, 칸이 안 들어가는 키는 그대로
+layered = [item(12, "상의", "top", subcategory="니트"), item(13, "상의", "top", subcategory="셔츠"), item(20, "하의", "bottom")]
+r = client.post("/v1/outfits/fitting", json={"items": layered})
+assert r.status_code == 200, r.text
+assert got["ids"] == ["20", "13", "12"]
+for o in layered:
+    o["slot"] = None
+assert client.post("/v1/outfits/fitting", json={"items": layered}).json()["cache_key"] == r.json()["cache_key"] and got["ids"] == ["20", "13", "12"]
+# role(추천 roles 그대로): 니트 위 걸친 셔츠 → 셔츠가 밖, 키는 role 없을 때와 다름
+layered[1]["role"] = "겉"
+r2 = client.post("/v1/outfits/fitting", json={"items": layered})
+assert r2.status_code == 200 and got["ids"] == ["20", "12", "13"] and r2.json()["cache_key"] != r.json()["cache_key"]
+layered[1]["role"] = "밖"
+assert client.post("/v1/outfits/fitting", json={"items": layered}).status_code == 422
 
 bad = [
     ({"items": [item(12, "상의", "top")]}, 400),  # 하의·원피스 없음
     ({"items": [item(12, "상의", "top"), item(12, "하의", "bottom")]}, 400),  # 같은 옷 두 번
-    ({"items": [item(12, "상의", "top"), item(13, "상의", "top"), item(20, "하의", "bottom")]}, 400),  # 같은 칸 두 번
+    ({"items": [item(12, "상의", "top"), item(13, "상의", "top"), item(14, "상의", "top"), item(20, "하의", "bottom")]}, 400),  # 상의 3벌
+    ({"items": [item(12, "덧입기", "mid"), item(13, "덧입기", "mid"), item(20, "하의", "bottom")]}, 400),  # 같은 칸 두 번
     ({"items": [item(i, "상의", None) for i in range(5)] + [item(9, "하의", None)]}, 422),  # 6벌
     ({"items": []}, 422),
     ({"avatar": "kid", "items": outfit}, 422),
