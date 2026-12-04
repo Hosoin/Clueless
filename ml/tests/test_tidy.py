@@ -21,7 +21,7 @@ assert tidy.describe("덧입기", "카디건", "네이비", "긴팔", "스트라
 assert tidy.describe("하의", "데님", "데님", "긴팔") == "denim blue denim jeans"
 assert tidy.describe("아우터") == "outerwear"
 
-# 아바타용 PNG: 투명·반투명 픽셀이 저장 뒤에도 그대로 (무손실)
+# 투명 PNG (시험 명령의 _avatar.png): 투명·반투명 픽셀이 저장 뒤에도 그대로 (무손실)
 _rgba = Image.new("RGBA", (4, 4), (10, 20, 30, 0))
 _rgba.putpixel((1, 1), (200, 100, 50, 128))
 _rgba.putpixel((2, 2), (1, 2, 3, 255))
@@ -181,7 +181,7 @@ r = client.post("/v1/garments/tidy", files={"image": ("c.png", png(), "image/png
 assert r.status_code == 200, r.text
 j = r.json()
 assert j["passed"] and j["similarity"] == 0.91 and j["description"] == "black long-sleeve knit sweater" and j["prompt_version"] == "v3"
-assert Image.open(io.BytesIO(base64.b64decode(j["avatar_png_base64"]))).mode == "RGBA" and j["color_shift"] == 4.0
+assert "avatar_png_base64" not in j and j["color_shift"] == 4.0  # 아바타용 투명 PNG는 응답에서 뺌 (12/4)
 assert Image.open(io.BytesIO(base64.b64decode(j["image_webp_base64"]))).format == "WEBP" and j["cost_usd"] > 0
 assert "knit sweater" in calls["prompt"]
 tidy.similarity = lambda clf, crop, out: 0.5

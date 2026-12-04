@@ -1,15 +1,17 @@
-"""옷 사진 정리 (AI 이미지 편집): 크롭 → 고스트 마네킹 정면 상품 사진 → 위치를 맞춘 투명 PNG(아바타용) + 옷장 화면용 합성.
+"""옷 사진 정리 (AI 이미지 편집): 크롭 → 고스트 마네킹 정면 상품 사진 → 옷장 화면용 합성.
 추천에는 원본 크롭 벡터를 그대로 쓴다.
 
 흐름: 분류값으로 영어 옷 설명을 만들고 → 프롬프트(버전 관리) → Azure OpenAI 이미지 편집 → 배경 제거 후 종류별 기준 위치로 맞춤
-     (아바타에 칸별로 겹쳐 입힐 수 있게, 생성 1번으로 두 용도) → 품질 검사(원본 크롭과 FashionCLIP 유사도)
+     → 품질 검사(원본 크롭과 FashionCLIP 유사도)
+- API는 옷장 화면용 사진만 준다 (12/4부터. 아바타용 투명 PNG는 백엔드가 쓰지 않아 응답에서 뺌. 가상 피팅은 fitting.py가 옷 사진을 직접 가공).
+  종류별 기준 위치(normalize)와 투명 PNG 저장(to_rgba_png)은 아래 시험 명령에서만 쓴다
 - 입력은 배경을 지운 크롭만 (원본 사진·사람·얼굴이 서비스 밖으로 나가지 않게)
 - 설정: AOAI_ENDPOINT, AOAI_KEY, AOAI_DEPLOYMENT (옷 정리 배포, 지금 gpt-image-25-flare) (ml/.env 또는 환경 변수, 값은 출력하지 않음)
 - 요금: gpt-image-2.5 1장 약 $0.023 (입력 이미지 약 1,500 + 출력 약 340 토큰, 11/26 실측). flare도 같음 (12/3 VM 실측)
 
 프롬프트 시험 (직접 찍은 사진만, 중고거래·웹 사진 금지):
   uv run python -m ml.tidy 사진.jpg --category 상의 --sub 니트 --color 블랙 --sleeve 긴팔 [--version v2 v3]
-  → out/tidy/<사진이름>_<버전>.webp(옷장 화면), _avatar.png(아바타용 투명) + 유사도·요금 출력
+  → out/tidy/<사진이름>_<버전>.webp(옷장 화면), _avatar.png(기준 위치에 맞춘 투명 PNG, 확인용) + 유사도·요금 출력
 """
 
 import argparse
@@ -168,7 +170,7 @@ def display(garment: Image.Image) -> Image.Image:
 
 
 def postprocess(clf, png: bytes, category: str) -> tuple[Image.Image, Image.Image, Image.Image]:
-    """생성 결과 → (아바타용 투명 RGBA, 옷장 화면용 RGB, 품질 비교용 흰 배경 RGB). 배경 제거는 분석과 같은 u2net."""
+    """생성 결과 → (기준 위치 투명 RGBA, 옷장 화면용 RGB, 품질 비교용 흰 배경 RGB). 배경 제거는 분석과 같은 u2net. API는 앞의 것을 쓰지 않음"""
     img = Image.open(io.BytesIO(png)).convert("RGB")
     mask = clf.remover.mask(img)
     rgba = img.convert("RGBA")
