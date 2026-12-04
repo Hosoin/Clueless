@@ -25,13 +25,13 @@ export const dateOf = (key: string) => { const [y, m, d] = key.split('-').map(Nu
 export const daysSince = (date: string | null | undefined) => date ? daysBetweenDateKeys(date, todayDateKey()) : null
 /** 날짜 d가 오늘로부터 며칠 전인지 (앞날이면 음수) */
 export const agoOf = (d: Date) => daysBetweenDateKeys(dkey(d), todayDateKey())
-/** 오늘 / 어제 / 11월 20일 */
 /** 서버 시각(ISO 8601, UTC)을 '방금'·'3분 전'·'2시간 전'·'5일 전'처럼 짧게. now는 그릴 때마다 바뀌지 않게 화면을 열 때 정한 시각을 넘긴다.
  *  친구 요청 시각, OOTD 글·댓글 시각이 같이 쓴다 (12/4, 예전에는 친구 화면에만 있던 agoText) */
 export const agoLabel = (iso: string, now: number) => {
   const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000))
   return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`
 }
+/** 오늘 / 어제 / 11월 20일 */
 export const dayLabel = (date: string) => { const n = daysSince(date); return n === 0 ? '오늘' : n === 1 ? '어제' : formatDateKey(date) }
 
 /* ---------- 조사 고르기 ----------

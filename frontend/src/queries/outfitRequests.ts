@@ -49,6 +49,8 @@ export const useProposalComments = (proposalId: string) => {
   return {
     comments: q.data ? q.data.pages.flatMap((p) => p.comments) : undefined,
     isError: q.isError, error: q.error, refetch: q.refetch,
+    /** 받는 중인지 (다시 받기 포함). 다음 페이지를 이어 받을 때 다시 받기를 끊지 않으려고 쓴다 */
+    fetching: q.isFetching,
     hasMore: q.hasNextPage, loadingMore: q.isFetchingNextPage, loadMore: () => { void q.fetchNextPage() },
   }
 }

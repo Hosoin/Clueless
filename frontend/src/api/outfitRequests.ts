@@ -29,6 +29,7 @@ import { ApiError } from './error'
 import { CLOSET_URL, closetFetch } from './client'
 import { fetchMe } from './auth'
 import { charCount } from './ootd'
+import { eulreul, eun } from '../rules'
 import type { OotdComment, OotdCommentPage } from './ootd'
 
 /** 목록·상세에 공통으로 오는 부탁 요약. targetDate·deadlineAt은 예전 부탁이면 null(그때는 closed=true) */
@@ -85,12 +86,12 @@ const isId = (v: string) => /^[1-9]\d{0,18}$/.test(v) && (v.length < 19 || v <= 
 const checkId = (v: string) => { if (!isId(v)) throw requestError(404) }
 /** id 목록 검사: 하나 이상, 형식, 겹침 없음 (서버는 어기면 400) */
 function checkIds(list: string[], what: string) {
-  if (!list.length) throw requestError(400, `${what}을 하나 이상 골라 주세요`)
+  if (!list.length) throw requestError(400, `${what}${eulreul(what)} 하나 이상 골라 주세요`)
   if (!list.every(isId) || new Set(list).size !== list.length) throw requestError(400)
 }
 function checkText(v: string, max: number, what: string, allowBlank = false) {
-  if (!allowBlank && v.trim() === '') throw requestError(400, `${what}을 적어 주세요`)
-  if (charCount(v) > max) throw requestError(400, `${what}은 ${max}자까지 쓸 수 있어요`)
+  if (!allowBlank && v.trim() === '') throw requestError(400, `${what}${eulreul(what)} 적어 주세요`)
+  if (charCount(v) > max) throw requestError(400, `${what}${eun(what)} ${max}자까지 쓸 수 있어요`)
 }
 /** YYYY-MM-DD이고 한국 날짜로 오늘 이후인지 (서버는 과거 날짜를 400) */
 const KST_TODAY = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
@@ -158,7 +159,7 @@ function toComment(x: unknown): OotdComment {
 // ---- 부탁 관리 ----
 
 /** 1. 부탁 만들기. 새 부탁 id를 돌려준다.
- *  404는 친구가 아니거나 후보 옷이 조건(내 옷·확정·친구에게 공개)에 맞지 않을 때다. 공개 설정 API가 아직 없어 그 안내를 문구에 넣는다 */
+ *  404는 친구가 아니거나 후보 옷이 조건(내 옷·확정·친구에게 공개)에 맞지 않을 때다. 원인을 가리지 않으므로 둘 다 안내한다 */
 export async function createRequest(input: NewRequest): Promise<string> {
   checkText(input.title, TITLE_MAX, '제목')
   checkDate(input.targetDate)
@@ -170,7 +171,8 @@ export async function createRequest(input: NewRequest): Promise<string> {
   if (input.occasion !== undefined) body.occasion = input.occasion
   if (input.note !== undefined) body.note = input.note
   const res = await write('/api/community/outfit-requests', 'POST', body)
-  if (res.status === 404) throw requestError(404, '부탁을 보내지 못했어요. 후보는 친구에게 공개한 옷만 쓸 수 있어요')
+  // 404 원인이 여럿이라(받는 사람이 지금 친구가 아님, 후보 옷이 없거나 친구에게 공개되지 않음) 둘 다 적는다 (#227 리뷰 6번)
+  if (res.status === 404) throw requestError(404, '부탁을 보내지 못했어요. 친구 관계와 후보 옷의 친구 공개 여부를 확인해 주세요')
   if (res.status !== 201) throw requestError(res.status)
   const raw = await readObject(res)
   if (!isText(raw.requestId)) throw badResponse()
@@ -188,7 +190,7 @@ export async function updateRequest(requestId: string, patch: RequestPatch): Pro
   if (patch.closetItemIds !== undefined) { checkIds(patch.closetItemIds, '후보 옷'); body.closetItemIds = patch.closetItemIds }
   if (!Object.keys(body).length) return
   await expect204(write(`/api/community/outfit-requests/${requestId}`, 'PATCH', body), {
-    404: '부탁을 고치지 못했어요. 후보는 친구에게 공개한 옷만 쓸 수 있어요',
+    404: '부탁을 고치지 못했어요. 이미 취소된 부탁이거나 친구에게 공개하지 않은 옷이 후보에 있어요',
     409: '마감됐거나 조합이 이미 와서 날짜·후보 옷은 바꿀 수 없어요',
   })
 }

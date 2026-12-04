@@ -15,7 +15,7 @@
 //   화면에서는 열려 있어도 서버가 409를 줄 수 있어, 그때는 상세를 다시 받아 읽기 전용으로 바뀐다 (queries/outfitRequests.ts)
 // - 조합 댓글(PropThread): GET/POST /proposals/{id}/comments, PATCH/DELETE /comments/{id}. 버튼은 서버의 canEdit·canDelete대로
 //   (정책: 내 댓글만 수정·삭제. 부탁한 사람도 남의 댓글은 지우지 못한다. 마감 뒤에는 서버가 둘 다 false)
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Back, CheckIc } from '../components/Icons'
@@ -28,7 +28,7 @@ import { ApiError, errorText } from '../api/error'
 import {
   useAddProposalComment, useCancelRequest, useDeleteProposalComment, useEditProposalComment, useProposalComments, useRequest, useSelectProposal, useSubmitProposal,
 } from '../queries/outfitRequests'
-import { useMyId } from '../queries/ootd'
+import { useMyIdQuery } from '../queries/ootd'
 import { useFriends } from '../queries/friends'
 import { useSetCalendarDay } from '../queries/calendar'
 import { useSessionStore } from '../stores/session'
@@ -65,7 +65,8 @@ export default function CommunityAsk() {
   const { id = '' } = useParams()
   const loggedIn = useSessionStore((s) => s.loggedIn)
   const me = useSessionStore((s) => s.me)
-  const myId = useMyId()
+  const myIdQuery = useMyIdQuery()
+  const myId = myIdQuery.data ?? null
   const q = useRequest(id)
   const friends = useFriends().data ?? []
   const select = useSelectProposal(), submit = useSubmitProposal()
@@ -86,14 +87,19 @@ export default function CommunityAsk() {
       </section>
     )
   }
-  if (!q.data || myId === null) {
-    const gone = q.error instanceof ApiError && q.error.status === 404
+  // 볼 수 없게 된 부탁(취소·친구 해제 등)은 404로 온다. 전에 받은 내용(data)이 남아 있어도 404면 그것부터 보여 준다:
+  // TanStack Query는 다시 받기가 실패해도 예전 data를 두어서, 예전 부탁과 [제안하기]가 남고 누를 때마다 404만 반복됐다 (#227 리뷰 3번)
+  const gone = q.error instanceof ApiError && q.error.status === 404
+  if (gone || !q.data || myId === null) {
+    // 내 회원 id(/api/auth/me)만 실패해도 오류와 [다시 불러오기]를 보여 준다 (#227 리뷰 2번)
+    const failed = gone || (!q.data && q.isError) || (myId === null && myIdQuery.isError)
+    const err = gone || q.isError ? q.error : myIdQuery.error
     return (
       <section className="screen on" id="s-ask"><button className="backrow" onClick={back}><Back />뒤로</button>
-        <div className="pad">{q.isError
-          ? <div className="empty">{errorText(q.error)}<br />{gone
+        <div className="pad">{failed
+          ? <div className="empty">{errorText(err)}<br />{gone
             ? <button className="btn mt8" onClick={() => nav('/community', { replace: true })}>커뮤니티로</button>
-            : <button className="btn mt8" onClick={() => void q.refetch()}>다시 불러오기</button>}</div>
+            : <button className="btn mt8" onClick={() => { void q.refetch(); void myIdQuery.refetch() }}>다시 불러오기</button>}</div>
           : <p className="note">불러오는 중이에요</p>}</div>
       </section>
     )
@@ -301,6 +307,9 @@ function PropThread({ requestId, proposalId, closed, now, compact = false }: { r
   const add = useAddProposalComment(), edit = useEditProposalComment(), del = useDeleteProposalComment()
   const [writing, setWriting] = useState(false), [text, setText] = useState('')
   const [editing, setEditing] = useState<string | null>(null), [editText, setEditText] = useState('')
+  // 댓글을 쓴 뒤 받을 페이지가 더 있으면 끝까지 이어 받아 방금 쓴 댓글이 보이게 한다 (글 보기와 같은 이유, #227 리뷰 10번)
+  const [followNew, setFollowNew] = useState(false)
+  useEffect(() => { if (followNew && cm.hasMore && !cm.fetching) cm.loadMore() }, [followNew, cm])
   const list = cm.comments ?? []
   return (
     <div className={`cm-thread ${compact ? 'sm' : ''}`}>
@@ -329,7 +338,7 @@ function PropThread({ requestId, proposalId, closed, now, compact = false }: { r
         <div className="th-edit">
           <input autoFocus maxLength={REQUEST_COMMENT_MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="이 조합에 댓글 달기" aria-label="이 조합에 댓글 달기" />
           <button className="link xs ink" disabled={!text.trim() || add.isPending} onClick={() => add.mutate(
-            { proposalId, body: text, requestId }, { onSuccess: () => { setText(''); setWriting(false); toast('댓글을 달았어요') } },
+            { proposalId, body: text, requestId }, { onSuccess: () => { setText(''); setWriting(false); setFollowNew(true); toast('댓글을 달았어요') } },
           )}>등록</button>
           <button className="link xs" onClick={() => { setWriting(false); setText('') }}>취소</button>
         </div>

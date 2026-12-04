@@ -60,6 +60,10 @@ export default function Post() {
   // '3시간 전'을 셀 지금 시각 (화면을 열 때 한 번)
   const [now] = useState(() => Date.now())
   useEffect(() => { if (focusIn) { showIn(input.current); input.current?.focus({ preventScroll: true }) } }, [focusIn])
+  // 댓글을 쓴 뒤 받을 페이지가 더 있으면 끝까지 이어 받는다. 댓글은 오래된 순이라, 20개가 넘으면 방금 쓴 댓글이
+  // [댓글 더 보기] 뒤에 숨었다 (#227 리뷰 10번). 다시 받는 중에는 기다린다(다음 페이지 받기가 다시 받기를 끊지 않게)
+  const [followNew, setFollowNew] = useState(false)
+  useEffect(() => { if (followNew && cm.hasMore && !cm.fetching) cm.loadMore() }, [followNew, cm])
   const back = () => nav(postFrom)
   const bar = (title: string, right: ReactNode = <span className="rt" />) => (
     <div className="pc-bar-top">
@@ -77,12 +81,14 @@ export default function Post() {
       </section>
     )
   }
-  // 불러오는 중·실패. 404(지워졌거나 친구 글이 아님)는 다시 불러와도 같아서 [돌아가기]만
-  if (!post.data) {
-    const gone = post.error instanceof ApiError && post.error.status === 404
+  // 불러오는 중·실패. 404(지워졌거나 친구 글이 아님)는 다시 불러와도 같아서 [돌아가기]만.
+  // 404는 전에 받은 글(data)이 남아 있어도 먼저 보여 준다: 보는 동안 글이 지워지거나 친구를 끊으면, 다시 받기가 404여도
+  // TanStack Query가 예전 글을 두어서 [게시]를 누를 때마다 404 알림만 반복됐다 (#227 리뷰 3번)
+  const gone = post.error instanceof ApiError && post.error.status === 404
+  if (gone || !post.data) {
     return (
       <section className="screen on" id="s-post">{bar('코디')}
-        <div className="pad">{post.isError
+        <div className="pad">{gone || post.isError
           ? <div className="empty">{errorText(post.error)}<br />
             {gone ? <button className="btn mt8" onClick={back}>돌아가기</button> : <button className="btn mt8" onClick={() => void post.refetch()}>다시 불러오기</button>}</div>
           : <p className="note">불러오는 중이에요</p>}</div>
@@ -96,7 +102,7 @@ export default function Post() {
   const send = () => {
     const t = text
     if (!t.trim()) return toast('댓글 내용을 적어 주세요')
-    add.mutate({ postId: p.postId, body: t }, { onSuccess: () => { setText(''); toast('댓글을 달았어요') } })
+    add.mutate({ postId: p.postId, body: t }, { onSuccess: () => { setText(''); setFollowNew(true); toast('댓글을 달았어요') } })
   }
   /** 댓글 한 줄 (목업 모양, 12/2): 왼쪽 프로필 동그라미, 이름과 내용, 아래 줄에 시간과 [수정]·[삭제] */
   const row = (c: OotdComment) => {

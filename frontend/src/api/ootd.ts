@@ -27,6 +27,7 @@
 import { ApiError } from './error'
 import { CLOSET_URL, closetFetch } from './client'
 import { fetchMe } from './auth'
+import { eulreul, eun } from '../rules'
 
 /** OOTD 글 하나. imageUrl은 <img src>에 바로 쓸 수 있게 closet-service 주소를 붙인 값이다. authorNickName은 닉네임이 없으면 null */
 export type OotdPost = {
@@ -84,16 +85,21 @@ export const charCount = (v: string) => [...v].length
 const blank = (v: string) => v.trim() === ''
 /** 본문·댓글 글자 검사. 공백만·너무 김이면 보내지 않고 400 문구로 알린다 */
 function checkText(v: string, max: number, what: string) {
-  if (blank(v)) throw ootdError(400, `${what}을 적어 주세요`)
-  if (charCount(v) > max) throw ootdError(400, `${what}은 ${max}자까지 쓸 수 있어요`)
+  if (blank(v)) throw ootdError(400, `${what}${eulreul(what)} 적어 주세요`)
+  if (charCount(v) > max) throw ootdError(400, `${what}${eun(what)} ${max}자까지 쓸 수 있어요`)
 }
 /** 사진 검사: 5MB가 넘으면 보내지 않는다(서버는 413) */
 function checkPhoto(photo: File) {
   if (photo.size === 0) throw ootdError(400, '사진을 다시 골라 주세요')
   if (photo.size > PHOTO_MAX) throw ootdError(413)
 }
-/** 사진 상대 경로를 <img src>에 쓸 주소로 (calendar.ts의 previewSrc와 같은 방식). 같은 출처면 그대로 써도 세션 쿠키가 간다 */
-const imageSrc = (v: string) => (/^https?:\/\//.test(v) ? v : `${CLOSET_URL}${v}`)
+/** 사진 상대 경로를 <img src>에 쓸 주소로 (calendar.ts의 previewSrc와 같은 방식). 같은 출처면 그대로 써도 세션 쿠키가 간다.
+ *  서버의 사진 주소는 글마다 늘 같아서(/posts/{id}/image), 사진을 바꿔도 주소가 같으면 React·브라우저가 예전 사진을 그대로 둔다.
+ *  그래서 글을 고친 시각(updatedAt)을 ?v=로 붙여 바뀌면 새로 받게 한다. 서버는 이 쿼리를 보지 않는다 (#227 리뷰 1번) */
+const imageSrc = (v: string, version: string) => {
+  const url = /^https?:\/\//.test(v) ? v : `${CLOSET_URL}${v}`
+  return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}`
+}
 
 /** 응답 본문을 JSON 객체로 읽는다 */
 async function readObject(res: Response): Promise<Record<string, unknown>> {
@@ -134,7 +140,7 @@ function toPost(x: unknown): OotdPost {
     || !isText(r.imageUrl) || !isCount(r.likeCount) || !isCount(r.commentCount) || typeof r.likedByMe !== 'boolean') throw badResponse()
   return {
     postId: r.postId, authorId: r.authorId, authorNickName: textOrNull(r.authorNickName), caption: r.caption,
-    createdAt: r.createdAt, updatedAt: r.updatedAt, imageUrl: imageSrc(r.imageUrl),
+    createdAt: r.createdAt, updatedAt: r.updatedAt, imageUrl: imageSrc(r.imageUrl, r.updatedAt),
     likeCount: r.likeCount, commentCount: r.commentCount, likedByMe: r.likedByMe,
   }
 }

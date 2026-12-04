@@ -48,6 +48,11 @@ function UploadPick() {
   )
 }
 
+/** 목록을 불러오지 못했을 때 그 칸에 보여 줄 오류와 [다시 불러오기] (친구 화면의 LoadNote와 같은 모양) */
+function FailNote({ error, retry }: { error: unknown; retry: () => void }) {
+  return <div className="pad"><div className="empty">{errorText(error)}<br /><button className="btn mt8" onClick={retry}>다시 불러오기</button></div></div>
+}
+
 /** 커뮤니티 첫 화면 */
 export default function Community() {
   const nav = useNavigate()
@@ -63,8 +68,11 @@ export default function Community() {
   // 오늘의 친구들: 서버 글 목록 (나와 지금 친구 글, 최신순 20개씩)
   const feed = useOotdFeed()
   // 받은 부탁·보낸 부탁: 서버 목록 (12/4 코디 부탁 API #219). 지금 친구의 부탁만, 취소한 부탁은 빼고 서버가 준다
-  const toMe = useRequests('received').data ?? []
-  const mine = useRequests('sent').data ?? []
+  const received = useRequests('received'), sent = useRequests('sent')
+  const toMe = received.data ?? [], mine = sent.data ?? []
+  // 처음부터 불러오지 못했는지. 실패하면 칸을 숨기지 않고 오류와 [다시 불러오기]를 보여 준다
+  // ('부탁 없음'과 구분되게, #224 친구 요청함과 같은 규칙. #227 리뷰 4번). 전에 받은 목록이 있으면 그대로 보여 준다
+  const receivedFailed = received.isError && !received.data, sentFailed = sent.isError && !sent.data
   /** 받은 부탁의 오른쪽 상태. 목록의 proposalId는 '아직 안 보낸 내 제안 칸'이라, 있으면 아직 안 고른 것이다 (명세: 보낸 뒤에는 null) */
   const askState = (a: RequestSummary) => (a.proposalId ? (a.closed ? 'closed' : 'todo') : 'sent')
   /** 내 부탁의 상태 글: 채택함 / 도착한 조합 수 / 기다리는 중 */
@@ -94,9 +102,10 @@ export default function Community() {
               </button>
             ))}
           </div>
-          {toMe.length > 0 && (
+          {(toMe.length > 0 || receivedFailed) && (
             <div className="cm-block">
               <p className="cm-label">골라 달라는 부탁</p>
+              {receivedFailed && <FailNote error={received.error} retry={() => void received.refetch()} />}
               {toMe.map((a) => {
                 const name = a.requesterNickName ?? who(a.requesterId)
                 return (
@@ -109,9 +118,10 @@ export default function Community() {
               })}
             </div>
           )}
-          {mine.length > 0 && (
+          {(mine.length > 0 || sentFailed) && (
             <div className="cm-block tight">
               <p className="cm-label">내 부탁</p>
+              {sentFailed && <FailNote error={sent.error} retry={() => void sent.refetch()} />}
               {/* 목록에는 후보 옷 사진이 없어(명세) 예전의 옷 사진 묶음 대신 결정 표시를 둔다 */}
               {mine.map((a) => (
                 <button key={a.requestId} className="cm-row" onClick={() => nav(`/community/ask/${a.requestId}`)}>

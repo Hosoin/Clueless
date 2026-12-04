@@ -31,9 +31,12 @@ export const myIdKey = ['me', 'id'] as const
 export type OotdPostView = OotdPost & { mine: boolean }
 
 /** 내 회원 id. 내 글·내 댓글을 가리는 데 쓴다. 한 번 받으면 다시 받지 않는다(로그인한 동안 바뀌지 않음). 로그인 전이면 부르지 않는다 */
-export const useMyId = () => {
+export const useMyId = () => useMyIdQuery().data ?? null
+/** 내 회원 id 쿼리 자체 (불러오는 중·실패·다시 받기까지). 내 id가 있어야 그릴 수 있는 화면(부탁 보기)이 실패를 보여 주는 데 쓴다.
+ *  useMyId만 쓰면 /api/auth/me가 실패해도 null로 남아 '불러오는 중'이 끝나지 않았다 (#227 리뷰 2번) */
+export const useMyIdQuery = () => {
   const loggedIn = useSessionStore((s) => s.loggedIn)
-  return useQuery({ queryKey: myIdKey, queryFn: async () => (await fetchMe())?.id ?? null, staleTime: Infinity, enabled: loggedIn }).data ?? null
+  return useQuery({ queryKey: myIdKey, queryFn: async () => (await fetchMe())?.id ?? null, staleTime: Infinity, enabled: loggedIn })
 }
 /** 서버 글에 '내 글인지'를 붙인다. 내 id를 아직 모르면 내 글이 아닌 것으로 본다 */
 const toView = (p: OotdPost, myId: string | null): OotdPostView => ({ ...p, mine: myId !== null && p.authorId === myId })
@@ -85,6 +88,8 @@ export const useOotdComments = (postId: string) => {
   return {
     comments: q.data ? q.data.pages.flatMap((p) => p.comments) : undefined,
     isPending: q.isPending, isError: q.isError, error: q.error, refetch: q.refetch,
+    /** 받는 중인지 (다시 받기 포함). 다음 페이지를 이어 받을 때 다시 받기를 끊지 않으려고 쓴다 */
+    fetching: q.isFetching,
     hasMore: q.hasNextPage, loadingMore: q.isFetchingNextPage, loadMore: () => { void q.fetchNextPage() },
   }
 }
