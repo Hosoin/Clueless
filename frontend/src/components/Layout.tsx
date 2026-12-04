@@ -82,7 +82,7 @@ export function Layout() {
     document.addEventListener('visibilitychange', onVisible)
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
   }, [])
-  // 앱으로 돌아오면 서버 데이터를 다시 받는다: 커뮤니티는 늘, 나머지는 5분 넘게 떠나 있었을 때만 (queries/refetchOnReturn.ts, 12/4)
+  // 앱으로 돌아오면 서버 데이터를 다시 받는다: 커뮤니티는 받은 지 30초가 지났으면, 나머지는 5분 넘게 떠나 있었을 때만 (queries/refetchOnReturn.ts, 12/4)
   useRefetchOnReturn()
   const loginOn = pathname === '/login' || pathname === '/onboard'
   const tab = tabOf(pathname, postFrom)

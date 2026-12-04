@@ -5,7 +5,7 @@
 //  - 앱으로 돌아올 때 (queries/refetchOnReturn.ts): 다른 앱에 갔다 오거나 화면을 다시 켜면
 // 새 커뮤니티 API(OOTD 글, 코디 부탁 등)를 붙이면 그 쿼리 키를 COMMUNITY_KEYS에 더한다. 그러면 두 곳 모두 그 데이터도 다시 받는다.
 // 실시간 알림(SSE)이 생겨도 연결이 끊긴 동안 놓친 것을 채우려고 앱으로 돌아올 때 다시 받는 것은 그대로 둔다.
-import { queryClient } from './client'
+import { STALE_MS, queryClient } from './client'
 import { friendKeys } from './friends'
 
 /** 커뮤니티 데이터의 쿼리 키 (앞부분이 같은 키를 모두 포함한다).
@@ -24,8 +24,11 @@ export const refreshCommunity = async (): Promise<void> => {
 /**
  * 앱으로 잠깐 다녀왔을 때 쓰는 가벼운 다시 받기: 지금 보이는 커뮤니티 쿼리 중 받은 지 staleTime(30초, queries/client.ts)이 지난 것만 다시 받는다.
  * refreshCommunity(무효화)는 staleTime을 무시해서, 컴퓨터에서 다른 탭을 몇 초씩 오갈 때마다 친구 목록·요청함 GET이 나갔다 (#224 리뷰 5번).
- * 당겨서 새로고침은 사람이 직접 원한 것이라 refreshCommunity로 늘 다시 받는다
+ * 당겨서 새로고침은 사람이 직접 원한 것이라 refreshCommunity로 늘 다시 받는다.
+ * '30초가 지났는지'는 시계로 직접 잰다(isStaleByTime). refetchQueries의 stale: true 필터는 쿼리를 쓰는 화면이 있으면 그 화면이 저장해 둔
+ * isStale 값을 읽는데, 이 값은 30초 타이머가 돌아야 바뀐다. 폰이 잠겨 있던 동안 타이머가 멈춰서, 돌아온 순간에는 아직 '최신'으로 보여
+ * 다시 받지 않을 수 있었다 (#224 재리뷰 1번, @tanstack/query-core query.js의 isStale·isStaleByTime)
  */
 export const refreshStaleCommunity = async (): Promise<void> => {
-  await Promise.all(COMMUNITY_KEYS.map((queryKey) => queryClient.refetchQueries({ queryKey, type: 'active', stale: true })))
+  await Promise.all(COMMUNITY_KEYS.map((queryKey) => queryClient.refetchQueries({ queryKey, type: 'active', predicate: (q) => q.isStaleByTime(STALE_MS) })))
 }

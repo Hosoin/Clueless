@@ -59,8 +59,8 @@ frontend/
 │  │  ├─ items.ts         옷장 목록·상세(useItems), 수정·추천 제외·삭제(useUpdateItem 등)
 │  │  ├─ calendar.ts      달·하루·저장한 코디, 캘린더 쓰기 요청
 │  │  ├─ friends.ts       친구 목록·받은/보낸 요청·내 친구 코드, 찾기·신청·수락/거절·취소·끊기
-│  │  ├─ community.ts     커뮤니티 데이터 키 모음(COMMUNITY_KEYS)과 한꺼번에 다시 받기(refreshCommunity)
-│  │  ├─ refetchOnReturn.ts 앱으로 돌아오면 다시 받기 (커뮤니티는 늘, 나머지는 5분 넘게 떠났을 때)
+│  │  ├─ community.ts     커뮤니티 데이터 키 모음(COMMUNITY_KEYS)과 한꺼번에 다시 받기(당겨서 refreshCommunity, 앱 복귀 refreshStaleCommunity)
+│  │  ├─ refetchOnReturn.ts 앱으로 돌아오면 다시 받기 (커뮤니티는 받은 지 30초 지났으면, 나머지는 5분 넘게 떠났을 때)
 │  │  ├─ outfits.ts       코디 추천 받기·고르기 (useRecommend, useSelectOutfit)
 │  │  └─ weather.ts       내 지역 날씨 (useWeather)
 │  ├─ stores/             화면 상태 (Zustand 저장소)
