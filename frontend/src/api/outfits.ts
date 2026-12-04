@@ -1,7 +1,8 @@
-// 코디 추천·선택 요청 (BE 'FE 전달 — 코디 추천·선택 API' 12/1 명세).
+// 코디 추천·선택 요청 (BE 'FE 전달 — 코디 추천·선택 API' 12/1 명세, 오늘 추천 조회는 BE #207·이슈 #191).
 //  - POST /api/outfits/recommend            코디 추천을 하나 만든다. 한국 시간(KST) 하루 5회까지, 성공할 때만 횟수를 쓴다
 //  - PUT  /api/outfits/{requestId}/selection 오늘 받은 추천 하나를 골라 서버의 오늘 캘린더에 반영한다 (저장한 코디에는 넣지 않는다)
-// 둘 다 로그인 세션 쿠키와 CSRF 토큰이 필요하다(closetFetch가 붙인다). 사용자 id나 Bearer 토큰은 보내지 않는다.
+//  - GET  /api/outfits/today                오늘(KST) 받은 추천 전부 + 남은 횟수. 다른 기기에서 받은 추천도 들어 있다 (12/4 연결)
+// 추천·선택은 로그인 세션 쿠키와 CSRF 토큰이 필요하다(closetFetch가 붙인다). 조회(GET)는 세션만. 사용자 id나 Bearer 토큰은 보내지 않는다.
 // 처리 규칙
 //  - 403(CSRF 토큰 없음·틀림)이면 /api/auth/me로 토큰을 새로 받아 한 번만 다시 보낸다. 403은 서버가 처리 전에 거절한 것이라 횟수를 쓰지 않는다
 //  - 그 밖의 실패(시간 초과·ML 오류 등)는 자동으로 다시 보내지 않는다. 추천 요청에는 멱등 키가 없어 다시 보내면 새 추천이 생기고 횟수를 또 쓴다
@@ -196,6 +197,70 @@ export async function recommendOutfit(location: RecommendLocation, style: Recomm
   let raw: unknown
   try { raw = await res.json() } catch { throw badResponse() }
   return toRecommendation(raw)
+}
+
+/**
+ * 오늘 받은 추천 목록 (GET /api/outfits/today를 화면용으로 바꾼 것).
+ * - recs: 받은 순서(서버 recommendedAt 오름차순). Recommendation 모양에 맞추되, 조회 응답에 없는 값은 비워 둔다
+ *   (roles {}, template·modelVersion ''). remaining은 '그 추천을 받은 뒤 남은 횟수'(limit - 순번)로 채우되 서버 remaining보다 크지 않게 한다.
+ *   홈은 마지막 추천의 remaining을 남은 횟수로 읽는데(Home.tsx), 맨 뒤 추천들이 옷 0벌로 빠지면 순번만으로는 실제보다 많아져서다
+ *   (리뷰 #243-3: 서버 [r1, r2, r3(옷 0벌)]·remaining 2인데 '남은 3번'으로 보였다)
+ * - ids: 서버가 준 모든 추천의 requestId (옷 0벌이라 recs에서 뺀 것까지). 이 기기에만 있는 추천인지 가릴 때 쓴다(todayRecs.ts의 syncTodayRecs).
+ *   옷 0벌 추천을 빼고 가리면, 이 기기에 남은 같은 추천이 '서버에 없는 것'으로 다시 붙어 지운 옷과 함께 살아났다 (리뷰 #243-1)
+ * - styles: requestId → 받을 때 고른 스타일 (서버 style, '추천'으로 받았으면 null)
+ * - picked: 오늘 코디로 고른 추천(selected=true)의 requestId. 하루에 하나만 고를 수 있다(서버가 다른 것을 N으로 바꿈). 없으면 null
+ * - remaining: 오늘 남은 추천 횟수 (서버 값. 옷을 지워 목록에서 빠진 추천도 횟수는 쓴 것으로 센다)
+ */
+export type TodayOutfits = { remaining: number; recs: Recommendation[]; ids: string[]; styles: Record<string, string | null>; picked: string | null }
+
+/** 조회를 기다리는 시간(밀리초). 홈에 들어올 때 부르므로 오래 기다리지 않는다(실패하면 이 기기에 남은 추천을 그대로 보여 줌) */
+const TODAY_TIMEOUT_MS = 10_000
+
+/** 오늘 추천 조회 응답을 검사해 TodayOutfits로. limit·remaining·recommendations가 없으면 잘못된 응답 */
+function toTodayOutfits(raw: unknown): TodayOutfits {
+  if (!raw || typeof raw !== 'object') throw badResponse()
+  const r = raw as Record<string, unknown>
+  if (typeof r.limit !== 'number' || typeof r.remaining !== 'number' || !Array.isArray(r.recommendations)) throw badResponse()
+  const limit = r.limit, remaining = Math.max(0, r.remaining)
+  const recs: Recommendation[] = [], ids: string[] = [], styles: Record<string, string | null> = {}
+  let picked: string | null = null
+  r.recommendations.forEach((v, i) => {
+    const e = (v ?? {}) as Record<string, unknown>
+    if (!isText(e.requestId)) throw badResponse()
+    ids.push(e.requestId)
+    // 옷은 추천 응답과 칸이 같다. 다만 조회는 지금 옷장 값을 다시 읽어 주므로 색이 빈 옷이 있을 수 있어(목업 등) 색은 없으면 ''로 둔다.
+    // id·종류가 없는 옷만 뺀다 (추천 전체를 버리면 다른 옷까지 안 보여서)
+    const items = (Array.isArray(e.items) ? e.items : []).flatMap((x): RecommendItem[] => {
+      const it = (x ?? {}) as Record<string, unknown>
+      if (!isText(it.id) || !isText(it.category)) return []
+      return [{
+        id: it.id, name: textOrNull(it.name), category: it.category, sub_category: textOrNull(it.sub_category),
+        color: isText(it.color) ? it.color : '', color_hex: textOrNull(it.color_hex), preview_url: previewSrc(it.preview_url),
+      }]
+    })
+    if (e.selected === true) picked = e.requestId
+    // 숨기거나 지운 옷만 들어 있던 추천은 옷이 0벌로 온다. 보여 줄 옷이 없으니 카드에서 빼되, 횟수는 쓴 것이라 순번(i)은 그대로 센다
+    if (!items.length) return
+    styles[e.requestId] = textOrNull(e.style)
+    recs.push({
+      requestId: e.requestId, items, reasons: Array.isArray(e.reasons) ? e.reasons.filter(isText) : [],
+      remaining: Math.max(0, Math.min(limit - (i + 1), remaining)), roles: {}, template: '', modelVersion: '',
+    })
+  })
+  return { remaining, recs, ids, styles, picked }
+}
+
+/**
+ * 오늘(KST) 받은 추천을 서버에서 읽는다 (GET /api/outfits/today, 본문·CSRF 없음).
+ * 다른 기기에서 받은 추천까지 들어 있어, 홈이 이 기기에 남긴 묶음(todayRecs.ts)을 이 목록에 맞춘다 (queries/outfits.ts의 useTodayOutfits).
+ * 가짜 추천(VITE_MOCK_RECOMMENDATION)일 때는 부르지 않는다: 가짜 추천은 서버에 없어서 섞이면 목록이 어긋난다
+ */
+export async function fetchTodayOutfits(): Promise<TodayOutfits> {
+  const res = await closetFetch('/api/outfits/today', { timeoutMs: TODAY_TIMEOUT_MS })
+  if (!res.ok) throw await outfitError(res)
+  let raw: unknown
+  try { raw = await res.json() } catch { throw badResponse() }
+  return toTodayOutfits(raw)
 }
 
 /** 표준 UUID 모양(8-4-4-4-12 16진수). 이 모양이 아니면 서버가 400을 주므로 보내지 않는다 */

@@ -6,6 +6,7 @@
 
 | 증상 | 원인 | 해결 | 출처 |
 | --- | --- | --- | --- |
+| 다른 기기에서 받은 오늘 추천이 새 기기 홈에 안 보임 (4개 받은 뒤 새 기기에서 1개 받으면 1개만) | 홈이 이 기기 localStorage(`todayRecs.ts`)만 읽고 BE #207의 `GET /api/outfits/today`를 부르지 않았음 | 홈에 들어올 때 오늘 목록을 받아 기기 묶음을 맞춤(`useTodayOutfits`·`syncTodayRecs`) | 12-04 fix(home) |
 | 코디 추천이 배포에서만 404 | nginx가 `/api` 전체를 closet-service로 보냄 | `/api/outfits` 경로를 `RECOMMENDATION_UPSTREAM`으로 먼저 보냄. 개발 서버도 `/api/outfits`를 `/api`보다 먼저 | 12-01·12-02 fix |
 | 백엔드가 꺼졌는데 'ML 분석 실패'로 안내하고 남은 사진도 계속 보냄 | 프록시·nginx는 백엔드에 닿지 못해도 502를 줌 | 502·503·504면 `/api/auth/me`로 한 번 더 확인, 그것도 실패면 연결 실패(status 0)로 알리고 멈춤 | 11-30 fix(upload) |
 | 첫 설정·스타일 저장이 400 | BE가 `PATCH /api/auth/me`의 `sex`를 필수로 바꿈 | 기기에 둔 성별을 같이 보내고, 없으면 먼저 고르게 함 | 12-02 fix |
