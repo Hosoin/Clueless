@@ -309,10 +309,12 @@ export async function saveRecommendationAsOutfit(requestId: string, pieces: Outf
 }
 
 /** 저장한 코디 고치기(PUT /api/saved-outfits/{id})의 상태 코드별 문구 (12/4). 캘린더 표(ERRORS)의 404·409는 이 요청에서 뜻이 달라 따로 둔다.
- *  BE 명세 '저장·수정·삭제 경계': 없는 코디·내 옷이 아니거나 지운 옷·숨긴 옷(그 코디에 원래 없던 것)이면 404,
- *  다른 저장한 코디와 내 옷·기본 옷 구성이 모두 같으면 409. 그 밖은 캘린더 표를 따른다 */
+ *  BE 명세 '저장·수정·삭제 경계'(SavedOutfitRepository.lockReplacementItems):
+ *  - 404: 없는 코디(다른 기기에서 지운 경우가 가장 흔함)·남의 코디, 내 옷이 아니거나 확정 전인 옷, 새로 넣는 지운 옷
+ *  - 지운 옷(화면의 옷 삭제 = 서버는 숨김, disp_yn='N')이라도 이 코디에 원래 있던 것은 그대로 남길 수 있다(204)
+ *  - 409: 다른 저장한 코디와 내 옷·기본 옷 구성이 모두 같음. 그 밖은 캘린더 표를 따른다 */
 const savedEditError = (status: number) =>
-  status === 404 ? new ApiError(404, 'NOT_FOUND', '지웠거나 쓸 수 없는 옷이 있어요. 목록을 다시 확인해 주세요')
+  status === 404 ? new ApiError(404, 'NOT_FOUND', '코디가 이미 지워졌거나 쓸 수 없는 옷이 있어요. 목록을 다시 확인해 주세요')
     : status === 409 ? new ApiError(409, 'CONFLICT', '같은 구성으로 저장한 코디가 이미 있어요')
       : calendarError(status)
 

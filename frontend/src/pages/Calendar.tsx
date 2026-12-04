@@ -11,7 +11,7 @@
 // - 보던 달·고른 날은 탭을 옮겨 다녀도 남도록 보기 저장소(stores/view.ts의 calMonth·calSel)에 둔다
 // - 서버에 보내는 중에는 버튼을 막아 두 번 보내지 않는다 (useCalendarBusy. 저장 POST는 보낼 때마다 새 코디가 생김)
 // - 저장한 코디는 [수정]으로 내 옷을 빼고 더할 수 있다 (12/4, PUT /api/saved-outfits/{id}, EditSaved). 기본 옷은 서버가 바꾸지 않아 그대로 둔다
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { CalendarDetail, OutfitPiece, SavedOutfit } from '../api/calendar'
 import { errorText } from '../api/error'
@@ -240,7 +240,9 @@ function SavedList() {
    - 기본 옷(목업, mock)은 이 API로 바꿀 수 없어 서버가 그대로 둔다. 그래서 목록에 두되 [빼기] 대신 '그대로 남아요'로 보여 준다
    - 내 옷이 0벌이면 서버가 400으로 거절해 저장을 막는다. 코디를 통째로 없애려면 목록의 [삭제]를 쓴다
    - 바뀐 게 없으면 서버에 보내지 않고 닫는다. 다른 저장한 코디와 구성이 같아지면 서버가 409('같은 구성으로 저장한 코디가 이미 있어요')
-   - 지운 옷은 사진 자리를 점선 칸으로 보인다(useIsDeletedItem). 서버가 그 옷을 404로 거절하니 빼고 저장해야 한다 */
+   - 지운 옷은 사진 자리를 점선 칸으로 보인다(useIsDeletedItem). 이 코디에 원래 있던 지운 옷은 서버가 남길 수 있게 해서(서버는 숨김) 막지 않는다.
+     '옷 더하기'는 지금 옷장 목록이라 지운 옷이 새로 들어갈 일은 없다
+   - 저장했는데 404(다른 기기에서 이 코디를 지움 등)면 훅이 목록을 다시 받고, 목록에 이 코디가 없으면 창을 닫는다 (#244 리뷰 2번) */
 function editSaved(o: SavedOutfit) {
   openSheet(() => <EditSaved o={o} />)
 }
@@ -251,6 +253,10 @@ function EditSaved({ o }: { o: SavedOutfit }) {
   const busy = useCalendarBusy()
   const update = useUpdateSavedOutfit()
   const gone = useIsDeletedItem()
+  // 이 코디가 저장 목록에서 사라졌으면(다른 기기에서 지움 → 404 뒤 다시 받음) 고칠 대상이 없으니 창을 닫는다
+  const list = useSavedOutfits()
+  const removed = !!list.data && !list.data.some((x) => x.savedOutfitId === o.savedOutfitId)
+  useEffect(() => { if (removed) closeAll() }, [removed])
   const mine = pieces.filter((p) => !p.mock)
   const has = new Set(pieces.map((p) => p.id))
   // 처음과 내 옷 구성이 같은지 (순서 무관). 같으면 보내지 않고 닫는다
