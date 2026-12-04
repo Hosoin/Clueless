@@ -82,6 +82,11 @@ assert not tidy.judge(_Clf(), black, black, "그레이", "블랙")[0]  # 사용�
 assert not tidy.judge(_Clf(), black, gray, "블랙", "블랙")[0]  # 색을 안 바꿨는데 결과 색이 바뀌면 실패 (지금 기준)
 assert not tidy.judge(_Clf(), black, gray, "그레이")[3]  # 분석 색을 모르면(백엔드 배포 전) 지금 기준
 assert tidy.judge(_Clf(), black, black, "블랙", "블랙")[0]
+# 분석은 네이비라 했지만 사진의 옷 색은 이미 블랙 견본에 가장 가까움(12/3 실사용 #158): 색을 바꾼 것이 아니므로 보통 기준
+dark = shirt((24, 27, 34))
+ok, _, _, recolored = tidy.judge(_Clf(), dark, dark, "블랙", "네이비")
+assert ok and not recolored
+assert not tidy.judge(_Clf(), dark, shirt((200, 40, 40)), "블랙", "네이비")[0]  # 그래도 결과 색이 틀어지면 실패
 
 
 class _EmptyMask:  # 원본에서 옷을 못 찾음 (마스크가 빔)

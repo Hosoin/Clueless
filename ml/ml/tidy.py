@@ -260,20 +260,24 @@ def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | No
     """품질 검사 → (통과, 유사도, 색 차이, 사용자가 색을 바꿨는지).
 
     photo_color: 분석이 사진에서 고른 색(백엔드가 meta_json.color_name에서 보냄), color: 사용자가 확인 카드에서 고른 색.
-    둘이 다르면 사용자가 색을 바꾼 것이고, 정리 프롬프트가 사용자 색으로 그리므로
+    둘이 다르고 사진의 옷 색(중앙값)도 사용자 색이 아니면 사용자가 색을 바꾼 것이고, 정리 프롬프트가 사용자 색으로 그리므로
     - 색: 결과 색이 원본 사진 색보다 사용자 색(앱 견본)에 더 가까우면 통과
     - 모양: 색이 바뀌면 FashionCLIP 유사도가 낮아지므로 흑백으로 바꿔 비교 (다른 옷을 지어내면 흑백이어도 낮음)
     같거나 photo_color가 없으면 지금처럼 원본 크롭과 비교 (유사도 ≥ MIN_SIMILARITY, 색 차이 ≤ MAX_COLOR_SHIFT)."""
-    from ml.vocab import FRONT_COLORS, _lab
+    from ml.vocab import FRONT_COLORS, _lab, nearest_front_color
 
     shift = color_shift(clf, crop, garment_on_white)
     override = bool(photo_color and color in FRONT_COLORS and color != photo_color)
+    src = median_color(clf, crop) if override else None
+    # 분석이 붙인 이름만 다르고 사진의 옷 색은 이미 사용자 색이면(네이비로 읽힌 검은 옷, 12/3 실사용 9벌) 바꿀 색이 없다 → 보통 기준
+    if src is not None and nearest_front_color(src) == color:
+        override = False
     if not override:
         sim = similarity(clf, crop, garment_on_white)
         return passed(sim, shift), sim, shift, False
     gray = lambda im: im.convert("L").convert("RGB")  # noqa: E731
     sim = similarity(clf, gray(crop), gray(garment_on_white))
-    src, out = median_color(clf, crop), median_color(clf, garment_on_white)
+    out = median_color(clf, garment_on_white)
     hex_ = FRONT_COLORS[color]
     target = _lab([int(hex_[i:i + 2], 16) for i in (1, 3, 5)])
     # 원본이나 결과에서 옷 색을 못 재면 사용자 색으로 바뀌었는지 알 수 없으니 실패
