@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -38,6 +39,13 @@ public class FashionTrendService {
             "카고 팬츠", "린넨 셔츠", "체크 셔츠", "스키니 진", "크롭 티셔츠", "니트", "카디건", "후드티", "맨투맨",
             "블라우스", "슬랙스", "원피스", "패딩", "점퍼", "청재킷", "바람막이", "린넨 원피스", "롱 스커트",
             "니트 조끼", "셔츠 원피스", "반바지", "레깅스", "트레이닝 팬츠", "반팔 티셔츠");
+    private static final Set<String> WOMEN_ONLY = Set.of("플리츠 스커트", "뷔스티에", "크롭 티셔츠", "블라우스",
+            "원피스", "린넨 원피스", "롱 스커트", "셔츠 원피스", "레깅스");
+    private static final List<String> MEN_KEYWORDS = KEYWORDS.stream().filter(k -> !WOMEN_ONLY.contains(k)).toList();
+    // https://datalab.naver.com/shoppingInsight/sKeyword.naver — 패션의류의 2분류 data-cid
+    private static final String MEN_CLOTHING = "50000169";
+    private static final String WOMEN_CLOTHING = "50000167";
+    private static final Category EMPTY_CATEGORY = new Category(List.of());
 
     private final NaverShoppingInsightClient upstream;
     private final Clock clock;
@@ -61,17 +69,17 @@ public class FashionTrendService {
         if (snapshot == null) return empty(Status.PREPARING, null);
         Status status = !now.isBefore(snapshot.expiresAt()) ? Status.EXPIRED
                 : snapshot.asOf().equals(yesterday(now)) ? Status.READY : Status.STALE;
-        return new Trends(status, snapshot.asOf(), snapshot.expiresAt(), snapshot.rising(), snapshot.falling());
+        return new Trends(status, snapshot.asOf(), snapshot.expiresAt(), snapshot.men(), snapshot.women());
     }
 
     private Snapshot snapshotAt(Instant now) {
         return cache.updateAndGet(snapshot -> snapshot == null || now.isBefore(snapshot.expiresAt())
-                || (snapshot.rising().isEmpty() && snapshot.falling().isEmpty()) ? snapshot
-                : new Snapshot(snapshot.asOf(), snapshot.expiresAt(), List.of(), List.of()));
+                || (snapshot.men().rising().isEmpty() && snapshot.women().rising().isEmpty()) ? snapshot
+                : new Snapshot(snapshot.asOf(), snapshot.expiresAt(), EMPTY_CATEGORY, EMPTY_CATEGORY));
     }
 
     private static Trends empty(Status status, LocalDate asOf) {
-        return new Trends(status, asOf, null, List.of(), List.of());
+        return new Trends(status, asOf, null, EMPTY_CATEGORY, EMPTY_CATEGORY);
     }
 
     void refresh() {
@@ -86,14 +94,9 @@ public class FashionTrendService {
                 return;
             }
             LocalDate start = end.minusDays(DAYS - 1);
-            var changes = new ArrayList<Entry>();
-            for (int i = 0; i < KEYWORDS.size(); i += BATCH) {
-                List<String> batch = KEYWORDS.subList(i, Math.min(i + BATCH, KEYWORDS.size()));
-                readBatch(upstream.fetch(start, end, batch), start, end, batch, changes);
-            }
-            if (changes.isEmpty()) throw invalidResponse();
-            var byChange = Comparator.comparing(Entry::changePercent);
-            cache.set(new Snapshot(end, clock.instant().plus(TTL), rank(changes, 1, byChange.reversed()), rank(changes, -1, byChange)));
+            Category men = rising(MEN_CLOTHING, MEN_KEYWORDS, start, end);
+            Category women = rising(WOMEN_CLOTHING, KEYWORDS, start, end);
+            cache.set(new Snapshot(end, clock.instant().plus(TTL), men, women));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
@@ -108,8 +111,14 @@ public class FashionTrendService {
         return now.atZone(clock.getZone()).toLocalDate().minusDays(1);
     }
 
-    private static List<Entry> rank(List<Entry> changes, int sign, Comparator<Entry> comparator) {
-        return changes.stream().filter(e -> e.changePercent().signum() == sign).sorted(comparator).limit(LIMIT).toList();
+    private Category rising(String category, List<String> keywords, LocalDate start, LocalDate end) throws InterruptedException {
+        var changes = new ArrayList<Entry>();
+        for (int i = 0; i < keywords.size(); i += BATCH) {
+            List<String> batch = keywords.subList(i, Math.min(i + BATCH, keywords.size()));
+            readBatch(upstream.fetch(category, start, end, batch), start, end, batch, changes);
+        }
+        return new Category(changes.stream().filter(e -> e.changePercent().signum() > 0)
+                .sorted(Comparator.comparing(Entry::changePercent).reversed()).limit(LIMIT).toList());
     }
 
     private static void readBatch(JsonNode body, LocalDate start, LocalDate end, List<String> batch, List<Entry> changes) {
@@ -160,8 +169,9 @@ public class FashionTrendService {
         return new IllegalArgumentException("Invalid Shopping Insight response");
     }
 
-    private record Snapshot(LocalDate asOf, Instant expiresAt, List<Entry> rising, List<Entry> falling) { }
-    public record Trends(Status status, LocalDate asOf, Instant expiresAt, List<Entry> rising, List<Entry> falling) { }
+    private record Snapshot(LocalDate asOf, Instant expiresAt, Category men, Category women) { }
+    public record Trends(Status status, LocalDate asOf, Instant expiresAt, Category men, Category women) { }
+    public record Category(List<Entry> rising) { }
     public record Entry(String keyword, BigDecimal changePercent) { }
     public enum Status { DISABLED, PREPARING, READY, STALE, EXPIRED }
 }

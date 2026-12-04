@@ -84,7 +84,7 @@ public class OpenApiDocs {
 
             doc(api, "/api/fashion/trends", PathItem.HttpMethod.GET, "홈 패션 클릭 추이", """
                     로그인 없이 캐시만 조회한다. 기준일은 한국시간이며 최근 완료 7일과 직전 7일을 비교한 자체 순위다.
-                    `status`: `DISABLED`, `PREPARING`, `READY`, `STALE`, `EXPIRED`. 양쪽 목록은 각 최대 6개다.
+                    `status`: `DISABLED`, `PREPARING`, `READY`, `STALE`, `EXPIRED`. 상품 카테고리별 `men.rising`·`women.rising`은 각 최대 6개다.
                     `expiresAt`은 UTC 만료 시각(아직 스냅샷이 없으면 null)이며 만료 후 목록은 비어 있다.""", false);
 
             String friendTagExample = """

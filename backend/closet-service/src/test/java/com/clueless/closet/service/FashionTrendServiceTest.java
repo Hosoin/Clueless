@@ -10,7 +10,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Stream;
 
 import com.clueless.closet.service.FashionTrendService.Entry;
 import com.clueless.closet.service.FashionTrendService.Status;
@@ -26,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -34,6 +34,8 @@ import static org.mockito.Mockito.when;
 
 class FashionTrendServiceTest {
 
+    private static final String MEN = "50000169";
+    private static final String WOMEN = "50000167";
     private static final LocalDate END = LocalDate.parse("2026-11-30");
     private static final LocalDate START = END.minusDays(13);
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -67,22 +69,25 @@ class FashionTrendServiceTest {
     }
 
     @Test
-    void ranksWithinKeywordAcrossSixBatchesWithStableTiesAndCapsBothLists() throws InterruptedException {
-        var candidates = new ArrayList<String>();
+    void ranksCategoriesIndependentlyWithStableTiesAndCapsBothLists() throws InterruptedException {
+        var men = new ArrayList<String>();
+        var women = new ArrayList<String>();
         var requests = new AtomicInteger();
-        when(upstream.fetch(any(), any(), anyList())).thenAnswer(call -> {
+        when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
             int batch = requests.getAndIncrement();
-            LocalDate start = call.getArgument(0), end = call.getArgument(1);
-            List<String> words = call.getArgument(2);
+            String category = call.getArgument(0);
+            assertThat(category).isIn(MEN, WOMEN);
+            LocalDate start = call.getArgument(1), end = call.getArgument(2);
+            List<String> words = call.getArgument(3);
             assertThat(start).isEqualTo(START);
             assertThat(end).isEqualTo(END);
-            assertThat(words).hasSize(5);
-            candidates.addAll(words);
+            assertThat(words).hasSizeBetween(1, 5);
+            (MEN.equals(category) ? men : women).addAll(words);
             ObjectNode body = response(start, end);
-            // 제공자 응답의 순서를 뒤집고 배치마다 스케일을 바꿔도 동률은 후보 순서 그대로다.
+            // 배치 스케일과 응답 순서를 바꿔도 동률은 후보 순서를 따른다.
             for (String word : words.reversed()) {
                 double prior = batch + 5;
-                series(body, word, start, prior, batch % 2 == 0 ? prior * 1.5 : prior * .5);
+                series(body, word, start, prior, MEN.equals(category) ? prior * 1.5 : prior * 2);
             }
             return body;
         });
@@ -90,26 +95,25 @@ class FashionTrendServiceTest {
         var result = service.current();
         assertThat(result.status()).isEqualTo(Status.READY);
         assertThat(result.asOf()).isEqualTo(END);
-        assertThat(candidates).hasSize(30).doesNotHaveDuplicates();
-        assertThat(result.falling()).extracting(Entry::keyword)
-                .containsExactlyElementsOf(Stream.concat(candidates.subList(5, 10).stream(), candidates.subList(15, 16).stream()).toList());
-        assertThat(result.rising()).extracting(Entry::keyword)
-                .containsExactlyElementsOf(Stream.concat(candidates.subList(0, 5).stream(), candidates.subList(10, 11).stream()).toList());
-        assertThat(result.rising()).allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("50"));
-        assertThat(result.falling()).allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("-50"));
-        assertThatThrownBy(() -> result.rising().clear()).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(men).hasSize(21).doesNotHaveDuplicates().doesNotContain("플리츠 스커트", "원피스", "뷔스티에");
+        assertThat(women).hasSize(30).doesNotHaveDuplicates().containsAll(men).contains("플리츠 스커트", "원피스", "뷔스티에");
+        assertThat(result.men().rising()).extracting(Entry::keyword).containsExactlyElementsOf(men.subList(0, 6));
+        assertThat(result.women().rising()).extracting(Entry::keyword).containsExactlyElementsOf(women.subList(0, 6));
+        assertThat(result.men().rising()).allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("50"));
+        assertThat(result.women().rising()).allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("100"));
+        assertThatThrownBy(() -> result.men().rising().clear()).isInstanceOf(UnsupportedOperationException.class);
         service.refresh();
-        assertThat(requests.get()).isEqualTo(6);
+        assertThat(requests.get()).isEqualTo(11);
     }
 
     @Test
     void missingDayAndZeroBaselineAreExcludedButObservedZeroAndFlatSeriesAreHandled() throws InterruptedException {
         var requests = new AtomicInteger();
         var first = new ArrayList<String>();
-        when(upstream.fetch(any(), any(), anyList())).thenAnswer(call -> {
-            LocalDate start = call.getArgument(0);
-            ObjectNode body = response(start, call.getArgument(1));
-            List<String> words = call.getArgument(2);
+        when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
+            LocalDate start = call.getArgument(1);
+            ObjectNode body = response(start, call.getArgument(2));
+            List<String> words = call.getArgument(3);
             if (requests.getAndIncrement() == 0) {
                 first.addAll(words);
                 series(body, words.get(0), start, 0, 10);
@@ -125,23 +129,20 @@ class FashionTrendServiceTest {
         service.refresh();
         var result = service.current();
         assertThat(result.status()).isEqualTo(Status.READY);
-        assertThat(result.rising()).singleElement().satisfies(entry -> {
+        assertThat(result.men().rising()).singleElement().satisfies(entry -> {
             assertThat(entry.keyword()).isEqualTo(first.get(4));
             assertThat(entry.changePercent()).isEqualByComparingTo("100");
         });
-        assertThat(result.falling()).singleElement().satisfies(entry -> {
-            assertThat(entry.keyword()).isEqualTo(first.get(1));
-            assertThat(entry.changePercent()).isEqualByComparingTo("-100");
-        });
+        assertThat(result.women().rising()).isEmpty();
     }
 
     @Test
     void usesRequestedTitleWhenHubKeywordMetadataDoesNotEchoTheSearchTerm() throws InterruptedException {
         var first = new ArrayList<String>();
-        when(upstream.fetch(any(), any(), anyList())).thenAnswer(call -> {
-            LocalDate start = call.getArgument(0);
-            ObjectNode body = response(start, call.getArgument(1));
-            List<String> words = call.getArgument(2);
+        when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
+            LocalDate start = call.getArgument(1);
+            ObjectNode body = response(start, call.getArgument(2));
+            List<String> words = call.getArgument(3);
             boolean firstBatch = first.isEmpty();
             if (firstBatch) first.addAll(words);
             for (String word : words.reversed()) {
@@ -155,21 +156,47 @@ class FashionTrendServiceTest {
         var result = service.current();
         assertThat(result.status()).isEqualTo(Status.READY);
         assertThat(result.asOf()).isEqualTo(END);
-        assertThat(result.rising()).extracting(Entry::keyword).containsExactly(first.get(0), first.get(2), first.get(3), first.get(4));
-        assertThat(result.rising()).allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("100"));
-        assertThat(result.falling()).isEmpty();
+        assertThat(result.men().rising()).extracting(Entry::keyword).containsExactly(first.get(0), first.get(2), first.get(3), first.get(4));
+        assertThat(result.men().rising()).allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("100"));
+        assertThat(result.women().rising()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {MEN, WOMEN, "both"})
+    void validButIncomparableSeriesAreEmptyWithoutDiscardingOtherCategory(String empty) throws InterruptedException {
+        when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
+            String category = call.getArgument(0);
+            LocalDate start = call.getArgument(1);
+            ObjectNode body = response(start, call.getArgument(2));
+            List<String> words = call.getArgument(3);
+            boolean noComparable = category.equals(empty) || "both".equals(empty);
+            for (String word : words) {
+                var data = series(body, word, start, noComparable && MEN.equals(category) ? 0 : 10, 20);
+                if (noComparable && WOMEN.equals(category)) data.remove(13);
+            }
+            return body;
+        });
+        service.refresh();
+        var result = service.current();
+        assertThat(result.status()).isEqualTo(Status.READY);
+        assertThat(result.asOf()).isEqualTo(END);
+        assertThat(result.expiresAt()).isEqualTo(clock.instant().plusSeconds(86400));
+        assertThat(result.men().rising()).hasSize(WOMEN.equals(empty) ? 6 : 0)
+                .allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("100"));
+        assertThat(result.women().rising()).hasSize(MEN.equals(empty) ? 6 : 0)
+                .allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("100"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"outside", "duplicate", "bad-date", "ratio", "wrong-title", "duplicate-title", "missing-result",
-            "keyword-shape", "keyword-cardinality", "window", "incomplete"})
+            "keyword-shape", "keyword-cardinality", "window"})
     void badRefreshKeepsLastSnapshotUntilExpiry(String failure) throws InterruptedException {
-        when(upstream.fetch(any(), any(), anyList())).thenAnswer(call -> {
-            LocalDate start = call.getArgument(0), end = call.getArgument(1);
+        when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
+            LocalDate start = call.getArgument(1), end = call.getArgument(2);
             ObjectNode body = response(start, end);
-            List<String> words = call.getArgument(2);
+            List<String> words = call.getArgument(3);
             words.forEach(word -> series(body, word, start, 10, 20));
-            if (!end.equals(END)) {
+            if (!end.equals(END) && WOMEN.equals(call.getArgument(0))) {
                 var results = (ArrayNode) body.path("results");
                 var result = (ObjectNode) results.get(0);
                 var day = (ObjectNode) result.path("data").get(0);
@@ -184,7 +211,6 @@ class FashionTrendServiceTest {
                     case "keyword-shape" -> result.put("keyword", "synthetic-metadata");
                     case "keyword-cardinality" -> result.putArray("keyword").add("one").add("two");
                     case "window" -> body.put("timeUnit", "week");
-                    case "incomplete" -> results.forEach(value -> ((ArrayNode) value.path("data")).remove(13));
                     default -> throw new AssertionError(failure);
                 }
             }
@@ -201,7 +227,8 @@ class FashionTrendServiceTest {
         assertThat(stale.status()).isEqualTo(Status.STALE);
         assertThat(stale.asOf()).isEqualTo(ready.asOf());
         assertThat(stale.expiresAt()).isEqualTo(expiresAt);
-        assertThat(stale.rising()).isEqualTo(ready.rising());
+        assertThat(stale.men()).isEqualTo(ready.men());
+        assertThat(stale.women()).isEqualTo(ready.women());
         clock.now = expiresAt.minusMillis(1);
         assertThat(service.current().status()).isEqualTo(Status.STALE);
         clock.now = expiresAt;
@@ -209,8 +236,8 @@ class FashionTrendServiceTest {
         assertThat(expired.status()).isEqualTo(Status.EXPIRED);
         assertThat(expired.asOf()).isEqualTo(END);
         assertThat(expired.expiresAt()).isEqualTo(expiresAt);
-        assertThat(expired.rising()).isEmpty();
-        assertThat(expired.falling()).isEmpty();
+        assertThat(expired.men().rising()).isEmpty();
+        assertThat(expired.women().rising()).isEmpty();
     }
 
     @Test
@@ -218,7 +245,7 @@ class FashionTrendServiceTest {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var requests = new AtomicInteger();
-        when(upstream.fetch(any(), any(), anyList())).thenAnswer(call -> {
+        when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
             requests.incrementAndGet();
             entered.countDown();
             if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("refresh not released");

@@ -55,8 +55,8 @@ class NaverShoppingInsightClient implements AutoCloseable {
         return !value.isEmpty() && value.chars().allMatch(c -> c >= 33 && c <= 126);
     }
 
-    JsonNode fetch(LocalDate start, LocalDate end, List<String> keywords) throws InterruptedException {
-        var body = Map.of("startDate", start.toString(), "endDate", end.toString(), "timeUnit", "date", "category", "50000000",
+    JsonNode fetch(String category, LocalDate start, LocalDate end, List<String> keywords) throws InterruptedException {
+        var body = Map.of("startDate", start.toString(), "endDate", end.toString(), "timeUnit", "date", "category", category,
                 "keyword", keywords.stream().map(k -> Map.of("name", k, "param", List.of(k))).toList());
         var request = HttpRequest.newBuilder(endpoint)
                 .header("X-NCP-APIGW-API-KEY-ID", clientId).header("X-NCP-APIGW-API-KEY", secret)
