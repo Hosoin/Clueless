@@ -34,6 +34,14 @@
 
 기본 규칙 (`queries/client.ts`): `staleTime` 30초, 창 포커스 때 다시 받지 않음, 다시 시도는 연결 실패·5xx만 1번, mutation은 다시 시도 없음, 401이면 한곳에서 로그인 화면으로.
 
+### 다른 사람이 바꾸는 데이터 다시 받기 (2026-12-04)
+
+- 커뮤니티 데이터(친구 목록·받은/보낸 요청, 앞으로 글·댓글·코디 부탁)는 다른 사람이 바꿔서, 내가 바꿀 때 무효화하는 규칙만으로는 새것이 안 보인다.
+- 그래서 `queries/community.ts`의 `COMMUNITY_KEYS`에 커뮤니티 쿼리 키를 모으고, `refreshCommunity()`로 한꺼번에 다시 받는다. **새 커뮤니티 API를 붙이면 그 키를 `COMMUNITY_KEYS`에 더한다.**
+- 앱으로 돌아오면 다시 받기 (`queries/refetchOnReturn.ts`, `Layout`에서 한 번 켬): 문서가 다시 보이면(`visibilitychange`) 커뮤니티는 늘, 나머지는 **5분 넘게** 떠나 있었을 때만 `invalidateQueries()`. 지금 보이는 쿼리만 바로 받고 나머지는 열 때 받는다.
+- 당겨서 새로고침 (`components/PullRefresh.tsx`): 커뮤니티 첫 화면·친구 화면. [`UI_AND_STYLING.md`](UI_AND_STYLING.md)
+- 실시간 알림(SSE)은 BE가 아직 없다. 붙여도 연결이 끊긴 동안 놓친 것을 채우려고 '돌아오면 다시 받기'는 남긴다.
+
 ## Zustand 규칙
 
 - 필요한 값만 골라 읽습니다: `useViewStore((s) => s.cTab)`. 객체·배열을 만들어 돌려주는 selector는 `useShallow`로 감쌉니다.
