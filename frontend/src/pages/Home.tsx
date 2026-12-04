@@ -53,7 +53,7 @@ import { useOutfitsBusy, useRecommend, useRecommendBusy, useSelectOutfit } from 
 import { useCalendarBusy, useSaveRecommendation } from '../queries/calendar'
 import { useClosetCount, useIsDeletedItem } from '../queries/items'
 import { useWeather } from '../queries/weather'
-import { useFittingRequesting, useFittingStatus, useRequestFitting } from '../queries/fitting'
+import { useFittingRequesting, useFittingSlow, useFittingStatus, useRequestFitting } from '../queries/fitting'
 import { fitProblem } from '../api/fitting'
 import { fittingPhotoModal } from '../sheets'
 import { resultKey, useFittingStore } from '../stores/fitting'
@@ -557,9 +557,9 @@ const Figure = () => <svg className="fitfig" viewBox="0 0 48 64" aria-hidden="tr
  * 입력: rec = 보고 있는 추천 코디. 마네킹 성별은 사용자 성별(gender.ts, 아바타 보기에 들어올 때 askGender로 정함)
  * 보여 주는 것 (위에서부터 먼저 맞는 것)
  *  1) 이 추천·성별로 완성된 사진이 있으면 사진. 누르면 크게 보기 창. 사진을 못 불러오면(서버에서 지워짐 등) 4)로 돌아가 다시 입힐 수 있게
- *     (같은 코디를 다시 맡기면 서버가 저장한 사진을 바로 주고 횟수를 쓰지 않는다)
  *  2) 이 추천을 만드는 중이면 '옷 사진 정리 중'(waitingFor TIDY) 또는 '입히는 중' + 다른 화면에 가도 된다는 안내.
- *     상태는 FittingWatcher와 같은 쿼리를 읽어서 요청이 늘지 않는다
+ *     확인을 시작한 지 2분이 지났으면(3초마다 묻기를 멈춤) '아직 만드는 중이에요' + [다시 확인] (명세 OUTFIT_API.md §3-1 133줄).
+ *     상태는 FittingWatcher와 같은 쿼리를 읽어서 요청이 늘지 않는다. 이 칸이 처음 그려질 때(아바타 보기에 들어올 때) 한 번 묻는다
  *  3) 입힐 수 없는 코디(하의·원피스 없음·같이 있음, 상의 3벌·다른 종류 2벌 이상 — fitProblem), 다른 코디를 만드는 중, 오늘 5번을 다 씀이면 이유만
  *  4) [아바타에 입혀 보기]
  */
@@ -572,7 +572,9 @@ function FittingStage({ rec }: { rec: Recommendation }) {
   const limited = useFittingStore((s) => s.limitDay) === useClockStore((s) => s.today)
   const request = useRequestFitting(), requesting = useFittingRequesting()
   const mine = !!job && job.requestId === rec.requestId && job.avatar === avatar
-  const { data } = useFittingStatus(mine ? job.jobId : null, job?.startedAt ?? 0)
+  // 다른 코디의 작업이어도 같은 쿼리를 읽는다: 아바타 보기에 들어올 때 한 번 물어서, 끝났으면 FittingWatcher가 처리해 버튼이 다시 나온다
+  const { data, refetch, isFetching } = useFittingStatus(job?.jobId ?? null, job?.startedAt ?? 0)
+  const slow = useFittingSlow(job?.jobId ?? null, job?.startedAt ?? 0)
   // 완성 사진을 불러오지 못한 주소. 그 주소면 사진 대신 다시 입히기 버튼을 보여 준다 (주소가 바뀌면 저절로 풀린다)
   const [broken, setBroken] = useState<string | null>(null)
 
@@ -581,6 +583,16 @@ function FittingStage({ rec }: { rec: Recommendation }) {
       <button className="astage fitimg" aria-label="아바타 피팅 사진 크게 보기" onClick={() => fittingPhotoModal(result.imageSrc)}>
         <img src={result.imageSrc} alt="이 코디를 입힌 아바타" onError={() => setBroken(result.imageSrc)} />
       </button>
+    )
+  }
+  if (mine && slow) {
+    return (
+      <div className="astage fitwait">
+        <Figure />
+        <p>아직 만드는 중이에요</p>
+        <button className="btn" disabled={isFetching} onClick={() => void refetch()}>{isFetching ? '확인하는 중' : '다시 확인'}</button>
+        <small>앱을 다시 열거나 돌아오면<br />이어서 확인해요</small>
+      </div>
     )
   }
   if (mine) {
