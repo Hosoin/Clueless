@@ -176,6 +176,17 @@ class SavedOutfitPostgresIntegrationTest {
     }
 
     @Test
+    void calendarDateWithOnlyDefaultClothesCannotBecomeASavedOutfit() throws Exception {
+        // 의도된 동작 (12/3 결정): 캘린더에는 기본 옷만 둘 수 있지만, 내 옷이 한 벌도 없는 날짜는 저장 코디로 못 옮김 → 409
+        org.mockito.Mockito.when(mockups.exists(DENIM)).thenReturn(true);
+        String token = csrf(member);
+        String date = CALENDAR + "/" + LEAP_DAY;
+        write(jsonRequest(put(date), "{\"closetItemIds\":[\"%s\"]}".formatted(DENIM)), token).andExpect(status().isNoContent());
+        write(jsonRequest(post(SAVED), "{\"calendarDate\":\"%s\"}".formatted(LEAP_DAY)), token).andExpect(status().isConflict());
+        assertThat(db.queryForObject("SELECT count(*) FROM public.saved_outfits WHERE user_id = ?", Integer.class, owner)).isZero();
+    }
+
+    @Test
     void defaultClothesTravelThroughCalendarAndSavedOutfitsLikeOwnClothes() throws Exception {
         String mock = "mock:bottom/denim_black";
         org.mockito.Mockito.when(mockups.exists(mock)).thenReturn(true);

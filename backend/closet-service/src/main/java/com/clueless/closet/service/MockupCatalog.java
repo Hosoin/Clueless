@@ -46,6 +46,11 @@ public class MockupCatalog {
         return byId.containsKey(id);
     }
 
+    /** 목록을 미리 읽어 둔다 (회원 잠금을 쥔 채 Blob을 읽지 않게, 잠그기 전에 부름). 목록은 바뀌지 않는 값이라 다시 확인은 필요 없음. */
+    public void warm() {
+        load(false);
+    }
+
     /** 화면용: 목록을 못 읽어도 id로 종류·사진 경로를 만들어 보여 준다 (이름만 비움). */
     public Mockup describe(String id) {
         var found = isMockId(id) ? load(false).get(id) : null;

@@ -28,6 +28,7 @@ public class SavedOutfitService {
 
     @Transactional
     public long copyFromCalendar(long userId, LocalDate date) {
+        catalog.warm(); // 목록이 비어 있으면 여기서 Blob을 읽는다 — 잠금 전에 (리뷰 반영)
         lockUser(userId);
         long calendarId = outfits.lockActiveDate(userId, date)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
