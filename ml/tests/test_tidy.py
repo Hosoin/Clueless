@@ -101,6 +101,7 @@ _sim = tidy.similarity
 tidy.similarity = lambda clf, crop, out: 0.9  # 모양은 통과라고 쳐도
 ok, _, shift, recolored = tidy.judge(_lost, dark, _blank, "블랙", "네이비")
 assert not ok and shift == 0.0 and not recolored  # 이름만 달랐던 옷: 결과에 옷이 없으면 색 차이 0이어도 실패
+assert tidy.fail_reasons(ok, 0.9, shift, recolored) == ["no_garment"]  # 로그에서 옷 미검출을 구분
 tidy.similarity = _sim
 
 

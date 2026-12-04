@@ -296,13 +296,14 @@ def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | No
 
 def fail_reasons(ok: bool, sim: float, shift: float, recolored: bool) -> list[str]:
     """품질 검사 실패 이유 (로그용, 통과면 빈 목록). similarity: 모양이 원본과 다름(다른 옷을 지어냄),
-    color: 색이 원본과 다름, recolor: 사용자가 고른 색으로 바뀌지 않음 (judge의 기준과 같게)."""
+    color: 색이 원본과 다름, recolor: 사용자가 고른 색으로 바뀌지 않음, no_garment: 결과에서 옷을 못 찾음 (judge의 기준과 같게)."""
     if ok:
         return []
     out = ["similarity"] if sim < MIN_SIMILARITY else []
     if recolored:
         return out or ["recolor"]
-    return out + (["color"] if shift > MAX_COLOR_SHIFT else [])
+    out += ["color"] if shift > MAX_COLOR_SHIFT else []
+    return out or ["no_garment"]  # 모양·색 수치는 통과인데 실패 = judge가 결과에서 옷을 못 찾은 경우뿐
 
 
 def similarity(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:
