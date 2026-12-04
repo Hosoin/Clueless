@@ -5,7 +5,7 @@
 - 앱: Clueless. 내 옷장의 옷으로 오늘의 코디를 추천하고, 입은 기록을 남기고, 커뮤니티에서 코디를 공유하는 모바일 앱입니다.
 - 스택: Vite + React + TypeScript, Capacitor (웹과 폰 앱을 같은 코드로 만듭니다)
 - 상태관리: 서버 데이터는 TanStack Query(`src/queries/`), 화면 상태는 Zustand(`src/stores/`). 자세한 것은 `docs/STATE_MANAGEMENT.md`
-- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구·OOTD(글·좋아요·댓글, 12/4)·코디 부탁(부탁·조합·채택·조합 댓글, 12/4)·옷 친구 공개(12/4)는 백엔드와 연결되어 있습니다(`src/api/`). **12/4부터 새로 연결하는 API에는 가짜 데이터 분기를 만들지 않습니다** (`api/ootd.ts`는 서버만). 나머지 화면 데이터는 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터입니다. BE에 API가 있는데 프론트에 아직 연결하지 않은 것(커뮤니티 등)과 API가 없는 것은 `docs/knowledge/playbooks/API_CONTRACTS.md`의 "프론트에 아직 연결하지 않은 것"에 있습니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도(로그인 제외) 가짜 데이터로 동작합니다(`API_INTEGRATION.md`).
+- 단계: 프로토타입. 로그인·옷(분석·확정 저장·옷장)·날씨·코디 추천·캘린더·저장한 코디·친구·OOTD(글·좋아요·댓글, 12/4)·코디 부탁(부탁·조합·채택·조합 댓글, 12/4)·옷 친구 공개(12/4)·옷 사진 정리 상태(12/4, BE #235 배포 대기)는 백엔드와 연결되어 있습니다(`src/api/`). **12/4부터 새로 연결하는 API에는 가짜 데이터 분기를 만들지 않습니다** (`api/ootd.ts`는 서버만). 나머지 화면 데이터는 `useMockStore`(`src/stores/mock.ts`)와 `src/data/seed.ts`의 가짜 데이터입니다. BE에 API가 있는데 프론트에 아직 연결하지 않은 것(커뮤니티 등)과 API가 없는 것은 `docs/knowledge/playbooks/API_CONTRACTS.md`의 "프론트에 아직 연결하지 않은 것"에 있습니다. `VITE_MOCK_*` 스위치를 켜면 연결된 API도(로그인 제외) 가짜 데이터로 동작합니다(`API_INTEGRATION.md`).
 - 폴더 구조·실행 명령·배포 절차는 `README.md`, 저장소 전체 구조는 루트 `README.md`에 있습니다. 매번 읽지 않고 필요할 때 엽니다.
 
 ## 지식 베이스 (작업 전후 필수)

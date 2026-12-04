@@ -223,16 +223,21 @@ export async function analyzeItemPhoto(file: Blob): Promise<ItemPhotoAnalysis> {
  *  - POST   /api/closet/items/{id}/confirm                      옷 확정 저장 (분석으로 만든 DRAFT를 옷장에 넣음, 204 본문 없음)
  * 서버 필드 이름은 이 파일 안에서 프론트 이름으로 바꾼다. 화면은 서버 필드 이름을 모른다 (API_CONVENTION 2장).
  * 옷 id는 서버가 큰 숫자(bigint)로 만들어서 문자열로 주고받는다. 앱의 Item.id(숫자)와는 다른 옷이라 따로 쓴다 (옷장 화면 전용).
+ * 목록·상세 응답의 tidyStatus(사진 AI 정리 상태, BE #235, 명세 FE_API_HANDOFF '의류 상세 응답' 아래)는 tidy로 바꾸고,
+ * DONE이면 사진 주소에 &tidy=done을 붙여 정리 사진을 새로 받게 한다(tidySrc). 화면: 옷장 카드(Closet.tsx)·옷 크게 보기(ClosetModals.tsx).
  * 가짜 데이터 상태(VITE_MOCK_CLOSET=true)면 서버 대신 아래 mockCloset을 쓴다. */
 
 /** 옷장 목록의 옷 한 벌. 카드에는 사진과 이름만 보여 준다. name·previewUrl은 null일 수 있다.
  *  isShared: 친구에게 공개한 옷인지 (서버 shareYn 'Y'/'N', 12/4 BE #229. 배포 여부는 API_CONTRACTS.md의 [확인 필요]). 응답에 칸이 없으면 null(모름) — 예전 서버에서도 깨지지 않게.
+ *  tidy: 사진 AI 정리 상태(서버 tidyStatus, 아래 TidyStatus, 12/4 BE #235 배포 전). 응답에 칸이 없으면 null(표시 안 함).
  *  목록이 아닌 곳(홈의 추천 옷 등)에서 이 모양을 만들 때는 빼도 된다(없음 = 모름) */
 export type ClosetListItem = { id: string; name: string | null; previewUrl: string | null; isShared?: boolean | null; tidy?: TidyStatus | null }
 
 /** 옷 사진 AI 정리(가공) 상태 (12/4, BE #235). 확정한 뒤 서버가 뒤에서 사진을 정리한다(보통 20초 안팎).
- *  - NONE: 정리 대상 아님(사진 없음) · PENDING: 대기 · RUNNING: 진행 중 → 화면은 '다듬는 중'
- *  - DONE: 완료(사진 주소가 정리 사진을 줌) · FAILED: 실패, 다시 시도하지 않음(원래 사진 그대로) → 화면은 '원본 사진'
+ *  - PENDING: 대기 · RUNNING: 진행 중 → 화면은 가공 중 [다듬는 중]
+ *  - DONE: 완료(사진 주소가 정리 사진을 줌) → 화면은 가공 완료(표시 없음)
+ *  - FAILED: 실패, 다시 시도하지 않음(원래 사진 그대로) · NONE: 정리 대상 아님(사진 없음) → 화면은 가공 실패 [원본 사진].
+ *    NONE도 정리된 사진이 없다는 점이 같아 실패와 같게 보여 준다 (12/4 사용자 결정, components/TidyBadge.tsx)
  *  응답에 칸이 없으면(BE #235 배포 전 서버) null이고, 화면은 아무 표시도 하지 않는다 */
 export type TidyStatus = 'NONE' | 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED'
 /** 아직 정리 중인지 (대기·진행 중). 이런 옷이 있으면 옷장 목록·상세를 몇 초마다 다시 받는다 */
