@@ -154,6 +154,22 @@ curl -i http://localhost:8082/test
 - 같은 작업자가 확정하지 않고 2일 넘은 임시 등록(`DRAFT`)을 한 시간마다 지웁니다(임시 사진은 1일 뒤 이미 지워짐). `TIDY_WORKER_ENABLED=true`인 서버가 DB마다 한 대는 있어야 지워집니다. 로컬 실행은 기본값(꺼짐)이라 팀 DB를 지우지 않습니다.
 - 상태 칸(`tidy_status`, `tidy_attempts`, `tidy_blob`, `avatar_blob`(쓰지 않음), `tidy_at`, `tidy_token`)은 `009` 마이그레이션이 추가합니다. 배포 전에 적용하세요.
 
+## 가상 피팅 (추천 서비스, 뒤에서 처리)
+
+- `POST /api/outfits/fitting` → `jobId`(202) 또는 같은 코디면 바로 `DONE`(200), `GET /api/outfits/fitting/{jobId}`로 3초마다 상태, `GET …/{jobId}/image`로 사진(WebP 1024×1536). 자세한 값은 Swagger.
+- 옷은 내 확정 옷 id 또는 추천에 섞인 기본 옷 id(`mock:…`). 기본 옷 정보는 Blob `mockups/v1/manifest.json`에서 읽는다.
+- 하루 5장(서울 자정 기준, 같은 코디 재사용·실패는 안 셈), 같은 사용자는 한 번에 하나. 옷 사진을 정리 중이면 최대 5분 기다렸다가 정리 사진으로 만든다.
+- `FITTING_WORKER_ENABLED=true`인 서버의 `FittingWorker`가 3초마다 하나씩 ML `POST /v1/outfits/fitting`을 부른다(`FOR UPDATE SKIP LOCKED` + 시도별 `token`). 429는 시도로 세지 않고 다시 대기, 그 밖은 3번까지. 10분 넘게 안 끝나면 `FAILED`.
+- 결과 사진은 `BLOB_CONTAINER_NAME`의 `fittings/{user}/{job}-{token}.webp`. 추천 서비스에도 `AZURE_STORAGE_CONNECTION_STRING`(계정 키 포함, 옷 사진 읽기 링크 발급용)·`BLOB_CONTAINER_NAME`·`BLOB_DRAFTS_CONTAINER`가 필요하다(`compose.recommendation.yaml`). 없으면 `503 FITTING_UNAVAILABLE`.
+- 테이블은 `014` 마이그레이션(`outfit_fittings`, 013 다음). 배포 전에 DB 상태를 먼저 보고 둘 중 하나로:
+  1. **피팅 표가 이미 있는 DB** (개발 DB: 12/3에 예전 이름 `013_outfit_fittings.sql`로 적용됨) → 아래 확인이 **열 16개·인덱스 4개**이면 014는 반영된 것으로 보고 **건너뜀** (다시 실행하면 `CREATE TABLE`이 실패)
+  2. **표가 없는 DB** (확인 결과 열 0개) → `014_outfit_fittings.sql` 실행
+  ```sql
+  SELECT count(*) AS columns FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'outfit_fittings';  -- 16
+  SELECT count(*) AS indexes FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'outfit_fittings';                  -- 4 (pkey·queue·user·cache)
+  ```
+- ML 서버에 `FITTING_DEPLOYMENT`(피팅 전용 이미지 배포)를 넣어야 옷 사진 정리와 생성 한도를 나눠 쓴다.
+
 ## 저장 코디 스키마 전환 (미배포 로컬 계약)
 
 > 목업 저장 최신 로컬 계약: `requestId` POST는 `history_details`가 있는 신규 추천의 목업 스냅샷도 복사한다. legacy(`history_details IS NULL`)도 `outfit_recs.mockups`의 ID를 today 조회와 같은 v1 규칙으로 복원해 목업 상세 객체(ID·이름·카테고리·검증된 Blob 키)를 `saved_outfits.mockups`에 저장하고 GET 목록에 표시한다. 스냅샷과 목업 ID 집합이 불일치하거나 목업 데이터 검증에 실패하면 일부만 저장하지 않고 `503`으로 전체 요청을 실패시킨다. 실제 의류 1벌 이상 제약은 유지한다. `calendarDate` POST는 실제 의류만 복사한다. 중복은 실제 의류 ID 집합과 목업 ID 집합이 **모두** 같은 경우이며 순서는 무관하다. PUT은 실제 의류 구성만 전체 교체하고 기존 목업을 보존하며, 보존된 목업까지 포함해 중복을 판정한다. 캘린더 배정·조회는 실제 의류만 다룬다. 기존 저장 코디의 목업은 복원/backfill하지 않는다.

@@ -31,6 +31,10 @@ springdoc:
   paths-to-exclude: /api/internal/**
 server:
   port: 8082
+outfits:
+  fitting:
+    # 가상 피팅 작업자 (ML /v1/outfits/fitting). 배포 서버 한 곳 이상에서 true
+    enabled: '${FITTING_WORKER_ENABLED:false}'
 ---
 spring:
   config:

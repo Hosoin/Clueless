@@ -51,7 +51,9 @@ public class OpenApiDocs {
             doc(api, "/api/outfits/recommend", PathItem.HttpMethod.POST, "오늘 코디 추천 (1벌, 하루 5번)", """
                     내 옷장(확정·안 지움·추천 포함 옷)에서 코디 1벌을 추천하고 저장한다. 날씨는 서버가 `location`(기상청 격자)으로 받는다.
                     `style` 생략·null이면 내 선호 스타일, 그것도 없으면 스타일 조건 없이. 본문 4096바이트 이하, 다른 키는 400.
-                    `remaining`: 이번 추천 뒤 오늘 남은 횟수 (서울 자정 기준).""")
+                    `remaining`: 이번 추천 뒤 오늘 남은 횟수 (서울 자정 기준).
+                    한 번에 1벌: ML 점수 순 5벌 중 **오늘 이미 보여 준 코디를 뺀** 첫 코디 (탭·`style`마다 그 순위로, 다 봤으면 1순위).
+                    옷이 적으면 빈 칸을 기본 옷으로 채운 코디가 나올 수 있다: `items[].mock: true`, `id`는 `mock:…`, `preview_url`은 `/api/closet/mockup?key=…`.""")
                     .requestBody(new RequestBody().required(true).content(new Content().addMediaType("application/json",
                             new MediaType().schema(new ObjectSchema()).example(parse("""
                                     {"location":{"nx":60,"ny":127},"style":"캐주얼"}""")))))
@@ -59,7 +61,9 @@ public class OpenApiDocs {
                             ok("추천 결과 (설명용 예시)", """
                                     {"requestId":"123e4567-e89b-42d3-a456-426614174000",
                                      "items":[{"id":"42","name":"블랙 니트","category":"상의","sub_category":"니트","color":"블랙",
-                                               "color_hex":"#1E2235","preview_url":"/api/closet/preview?id=42","mock":false}],
+                                               "color_hex":"#1E2235","preview_url":"/api/closet/preview?id=42","mock":false},
+                                              {"id":"mock:bottom/denim_black","name":"블랙 데님","category":"하의","sub_category":"데님","color":"블랙",
+                                               "color_hex":"#222222","preview_url":"/api/closet/mockup?key=mockups/v1/bottom/denim_black.webp","mock":true}],
                                      "reasons":["체감 4°C라 따뜻한 겉옷을 넣었어요."],"remaining":4,"template":"top+bottom+outer",
                                      "roles":{"42":"이너"},"modelVersion":"garment4_mlp_real"}"""),
                             err("400", "잘못된 본문·격자·스타일", "INVALID_REQUEST"),
@@ -94,6 +98,44 @@ public class OpenApiDocs {
                             err("403", "CSRF 없음·틀림", "FORBIDDEN"),
                             err("404", "없거나 남의 추천·오늘 추천이 아님", "RECOMMENDATION_NOT_FOUND"),
                             err("503", "DB 사용 불가", "DB_UNAVAILABLE")));
+            doc(api, "/api/outfits/fitting", PathItem.HttpMethod.POST, "가상 피팅 요청 (하루 5장)", """
+                    코디 옷을 마네킹에 입힌 사진을 만든다(15~20초, 뒤에서 처리). `jobId`를 받아 `pollAfterMs`마다 상태를 확인한다 (앱은 2분까지).
+                    `items`: 1~5벌, `id`(내 확정 옷) + `slot`(추천 응답의 칸, 선택). 하의나 원피스가 꼭 있어야 한다.
+                    `avatar`: `female`·`male`, 생략하면 프로필 성별. 옷 사진을 정리 중이면 끝날 때까지 기다린다(최대 5분, 상태의 `waitingFor: "TIDY"`).
+                    같은 코디(마네킹·옷·칸·사진)를 전에 만들었으면 바로 **200 DONE** (한도에 안 셈). 진행 중인 작업이 있으면 새로 만들지 않고 그 작업을 돌려준다.""")
+                    .requestBody(new RequestBody().required(true).content(new Content().addMediaType("application/json",
+                            new MediaType().schema(new ObjectSchema()).example(parse("""
+                                    {"items":[{"id":"42","slot":"top"},{"id":"57","slot":"bottom"}],"avatar":"female"}""")))))
+                    .responses(responses(
+                            ok("같은 코디를 전에 만듦 → 바로 완료", """
+                                    {"jobId":"123e4567-e89b-42d3-a456-426614174000","status":"DONE",
+                                     "imageUrl":"/api/outfits/fitting/123e4567-e89b-42d3-a456-426614174000/image"}"""),
+                            new ApiResponse().description("202 만들기 시작 (또는 진행 중인 작업)").content(new Content().addMediaType("application/json",
+                                    new MediaType().schema(new ObjectSchema()).example(parse("""
+                                            {"jobId":"123e4567-e89b-42d3-a456-426614174000","status":"PENDING","pollAfterMs":3000}""")))),
+                            errs("400", "잘못된 본문 (하의·원피스 없음 포함) / 프로필 성별 없음", "INVALID_REQUEST", "SEX_REQUIRED"),
+                            err("401", "로그인 안 됨", "AUTH_REQUIRED"),
+                            err("403", "CSRF 없음·틀림", "FORBIDDEN"),
+                            err("404", "없거나 남의 옷", "ITEM_NOT_FOUND"),
+                            err("422", "사진 없는 옷", "NO_IMAGE"),
+                            err("429", "오늘 5장 다 씀 (서울 자정 기준)", "DAILY_LIMIT_REACHED"),
+                            errs("503", "피팅 설정 없음·DB 사용 불가", "FITTING_UNAVAILABLE", "DB_UNAVAILABLE")));
+            doc(api, "/api/outfits/fitting/{jobId}", PathItem.HttpMethod.GET, "가상 피팅 상태", """
+                    `status`: PENDING(대기·사진 정리 기다림) → RUNNING(만드는 중) → DONE(`imageUrl`) / FAILED(`errorCode`).
+                    `errorCode`: `GENERATION_FAILED`(만들기 실패), `TIMEOUT`(너무 오래 걸림), `BUSY`(생성 한도로 계속 밀림). 실패는 하루 한도에 안 셈.
+                    로그인 쿠키만 필요, **CSRF 헤더 불필요** (읽기).""")
+                    .responses(responses(
+                            ok("상태", """
+                                    {"jobId":"123e4567-e89b-42d3-a456-426614174000","status":"PENDING","waitingFor":"TIDY","pollAfterMs":3000,
+                                     "createdAt":"2026-12-02T15:00:00+09:00"}"""),
+                            err("401", "로그인 안 됨", "AUTH_REQUIRED"),
+                            err("404", "없거나 남의 작업", "FITTING_NOT_FOUND")));
+            doc(api, "/api/outfits/fitting/{jobId}/image", PathItem.HttpMethod.GET, "가상 피팅 사진", """
+                    DONE인 작업의 사진 (세로 1024×1536 WebP). `<img src>`에 그대로 쓰면 된다 (로그인 쿠키만, **CSRF 헤더 불필요**).""")
+                    .responses(responses(
+                            new ApiResponse().description("200 image/webp"),
+                            err("401", "로그인 안 됨", "AUTH_REQUIRED"),
+                            err("404", "없거나 남의 작업·아직 안 끝남", "FITTING_NOT_FOUND")));
         };
     }
 
