@@ -135,6 +135,20 @@ FIT_EN = {"슬림": "slim fit, close to the body", "레귤러": "regular fit", "
           "오버핏": "oversized fit, roomy with dropped shoulders"}
 OPEN_GAP = (0.22, 0.40)  # 열린 아우터 사이로 보이는 폭 (몸통 폭 대비, 목 → 밑단)
 FIT_EASE = {"슬림": 0.92, "레귤러": 1.0, "루즈": 1.1, "오버핏": 1.2}
+# 아우터 기장 (f4, 12/4): 사진 속 옷의 (어깨 → 밑단) ÷ (어깨 → 소매 끝). 입으면 긴소매 끝은 손목 조금 아래에 오므로, 이 비율에
+# 마네킹의 (어깨 → 소매 끝 자리)를 곱하면 마네킹 위 밑단 높이가 된다. 팀 코트 사진 14벌 실측: 긴 코트 1.6~2.1, 하프 코트 1.4~1.6, 재킷·짧은 코트 1.1~1.3
+LENGTH_RANGE = (0.8, 2.6)  # 이 밖이면 잘못 잰 것으로 보고 쓰지 않는다 (사진 그대로, 예전과 같음)
+CUFF_AT = 0.83  # 긴소매 끝 자리 = 어깨 → 손끝의 83%. 손목(78%, 12/4 두 마네킹에서 손이 시작되는 높이)보다 조금 아래, 엄지 뿌리쯤:
+# 코트 소매(어깨선에서 약 60cm)는 팔(어깨 → 손목 약 53cm, 키 160cm)보다 길어 손목을 덮는다. 총장 110cm 코트 → 종아리 아래 (실제와 같음)
+MAX_STRETCH = (0.75, 1.8)  # 배치 그림에서 기장에 맞춰 세로를 늘리고 줄이는 한도 (가로 배율 대비)
+# 밑단 높이 → 프롬프트 말. t = (밑단 - 가랑이) ÷ (발목 - 가랑이), 무릎은 약 0.42
+HEM_WORDS = [(-0.08, "hip-length: the hem ends at the hips"),
+             (0.12, "the hem ends just below the hips, at the top of the thighs"),
+             (0.30, "mid-thigh length: the hem ends at mid-thigh"),
+             (0.47, "knee-length: the hem ends just above the knees"),
+             (0.62, "knee-length: the hem ends just below the knees"),
+             (0.82, "long, mid-calf length: the hem ends at mid-calf"),
+             (9.0, "long, ankle-length: the hem ends near the ankles")]
 
 
 
@@ -149,6 +163,10 @@ class Anchors:
     hem_y: int  # 긴 바지 밑단 (발목)
     max_top_w: float  # 위 옷 최대 폭
     spots: dict  # 색 검사 자리 {이름: (머리끝에서 내려온 비율, 가운데에서 떨어진 비율)}, 사람 키 기준
+    shoulder_y: int  # 어깨 끝 높이 (바깥선이 팔 바깥에 닿는 곳. 아우터 기장의 기준)
+    cuff_y: int  # 긴소매 끝이 오는 높이 (손목 조금 아래)
+    crotch_y: int  # 가랑이 (기장 말을 정할 때 발목과 함께)
+    figure: tuple[int, int]  # 사람 모양 (머리 끝, 발끝) 행. spots의 비율 기준
 
 
 @dataclass
@@ -165,8 +183,11 @@ class Garment:
     lab: np.ndarray = field(init=False)  # 대표색 (불투명 픽셀 중앙값)
     hex: str = field(init=False)
     solid: bool = field(init=False)  # 한 색이 대부분이면 색 검사
+    length: float | None = field(init=False)  # 아우터 기장 ÷ 소매 길이 (sleeve_ratio). 아우터가 아니거나 못 재면 None
 
     def __post_init__(self) -> None:
+        long_sleeve = self.sleeve is None or self.sleeve in LONG_SLEEVES
+        self.length = sleeve_ratio(self.image) if self.category == "아우터" and long_sleeve else None
         a = np.asarray(self.image.getchannel("A"))
         rgb = np.asarray(self.image.convert("RGB"))
         mask = a > 200
@@ -217,6 +238,70 @@ def _central_width(a: np.ndarray, y: int, cx: int | None = None) -> int:
     return int(e - s)
 
 
+def _length_points(img: Image.Image) -> tuple[int, int, int] | None:
+    """긴소매 겉옷 사진(RGBA) → (어깨, 소매 끝, 밑단) 높이 (픽셀, 그림 위에서부터). 못 찾으면 None.
+    행마다 가장 왼쪽·오른쪽 바깥선을 본다 (소매는 몸판 옆에 늘어져 있다고 본다. 정리 사진·옷걸이 사진이 대부분 그렇다):
+    - 어깨 = 바깥선 폭이 가슴 높이 폭의 80%에 처음 닿는 행 (옷걸이 고리·뾰족한 깃 끝은 폭이 좁아 건너뜀)
+    - 소매 끝 = 어깨 아래에서 바깥선이 안쪽(몸판)으로 확 들어가는 첫 행. 양쪽 중 먼저 나온 쪽
+      (늘어진 벨트·아래로 퍼지는 치맛단은 한쪽만 길어 보이게 하므로)
+    - 밑단 = 가운데 세로 띠가 끝나는 행 (소매가 밑단보다 아래로 내려온 짧은 재킷도 몸판 밑단을 잰다)"""
+    a = np.asarray(img.getchannel("A")) > 40
+    h, w = a.shape
+    has = a.any(1)
+    rows = np.flatnonzero(has)
+    if len(rows) < 40:
+        return None
+    L = np.where(has, a.argmax(1), np.nan)
+    R = np.where(has, w - 1 - a[:, ::-1].argmax(1), np.nan)
+    width = R - L
+    t0, bot = int(rows[0]), int(rows[-1])
+    gh = bot - t0
+    band = float(np.nanmedian(width[t0 + int(0.25 * gh): t0 + int(0.45 * gh) + 1]))
+    wide = np.flatnonzero(np.nan_to_num(width) >= 0.8 * band)
+    if not band or not len(wide):
+        return None
+    sh = int(wide[0])
+    k, jump = max(3, int(0.015 * gh)), max(4.0, 0.035 * band)
+    start, cuffs = sh + int(0.15 * gh), []
+    for edge, sign in ((L, 1), (R, -1)):
+        e = np.nan_to_num(edge, nan=float(np.nanmedian(edge)))
+        e = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(e, 2, mode="edge"), 5), axis=1)  # 잔물결 지우기
+        inward = np.flatnonzero(sign * (e[start + k: bot] - e[start: bot - k]) > jump)
+        if len(inward):
+            cuffs.append(start + int(inward[0]))
+    cx = int(np.nanmedian((L[sh:bot] + R[sh:bot]) / 2))
+    half = max(1, int(0.05 * band))
+    center = np.flatnonzero(a[:, max(0, cx - half): cx + half + 1].mean(1) > 0.5)
+    if not cuffs or not len(center):
+        return None
+    return sh, min(cuffs), int(center[-1])
+
+
+def sleeve_ratio(img: Image.Image) -> float | None:
+    """겉옷 기장 ÷ 소매 길이 (둘 다 어깨에서 잰 세로 길이). 긴 코트 약 1.6~2.1, 재킷 약 1.1~1.3. 못 재면 None."""
+    p = _length_points(img)
+    if p is None or p[1] <= p[0]:
+        return None
+    r = (p[2] - p[0]) / (p[1] - p[0])
+    return round(r, 2) if LENGTH_RANGE[0] <= r <= LENGTH_RANGE[1] else None
+
+
+def hem_target(A: Anchors, length: float) -> int:
+    """기장 비율 → 마네킹 위 밑단 높이: 어깨 + 비율 × (어깨 → 소매 끝 자리). 발목 아래로는 내려가지 않는다."""
+    return min(round(A.shoulder_y + length * (A.cuff_y - A.shoulder_y)), A.hem_y)
+
+
+def hem_rel(A: Anchors, length: float) -> float:
+    """기장 비율 → 밑단 높이를 키 비율로 (머리 끝 0, 발끝 1. 색 검사 자리 spots와 같은 기준)."""
+    return (hem_target(A, length) - A.figure[0]) / max(A.figure[1] - A.figure[0], 1)
+
+
+def hem_words(A: Anchors, length: float) -> str:
+    """기장 비율 → 프롬프트 말 (HEM_WORDS)."""
+    t = (hem_target(A, length) - A.crotch_y) / max(A.hem_y - A.crotch_y, 1)
+    return next(words for limit, words in HEM_WORDS if t < limit)
+
+
 def measure(mannequin: Image.Image) -> Anchors:
     """흰 배경 마네킹 그림 → 기준점. 행마다 흰색이 아닌 덩어리를 본다:
     목 = 머리 아래 가장 가는 곳, 어깨 = 목 폭의 2배·키의 12%가 넘는 첫 행, 겨드랑이 = 팔이 몸통과 떨어지는 첫 행(덩어리 3개),
@@ -255,14 +340,24 @@ def measure(mannequin: Image.Image) -> Anchors:
         return float(np.mean([abs((r[0] + r[1]) / 2 - cx) for r in near]) / hb)
 
     spots = {"arm": (0.31, side(0.31, 0.112)), "shin": (0.75, side(0.75, 0.046)), "thigh": (0.575, side(0.575, 0.042)), "chest": (0.29, 0.0)}
+    # 아우터 기장의 기준: 어깨 끝 = 바깥선이 팔 바깥에 처음 닿는 행, 손끝 = 다리보다 바깥에 덩어리(손)가 있는 마지막 행
+    left = np.where(body.any(1), body.argmax(1), cx)
+    upper = np.arange(neck, top + int(0.35 * hb))
+    arm_sh = int(upper[np.argmax(left[upper] <= left[upper].min() + 0.02 * hb)])
+    hands = [y for y in range(armpit, top + int(0.7 * hb))
+             if any(abs((s + e) / 2 - cx) > 0.08 * hb for s, e in _runs(body[y]) if e - s > 2)]
+    tip = hands[-1] if hands else arm_sh + int(0.36 * hb)
     return Anchors(cx=cx, neck_y=int(shoulder - 0.012 * hb), torso_w=torso_w, waist_y=waist_y, waist_w=(cw(waist_y) + hip) / 2,
-                   hem_y=int(bot - 0.037 * hb), max_top_w=2.3 * torso_w, spots=spots)
+                   hem_y=int(bot - 0.037 * hb), max_top_w=2.3 * torso_w, spots=spots,
+                   shoulder_y=arm_sh, cuff_y=int(arm_sh + CUFF_AT * (tip - arm_sh)), crotch_y=int(crotch), figure=(top, bot))
 
 
 def _place(g: Image.Image, cat: str, sub: str | None, A: Anchors, under_w: int,
-           fit: float = 1.0) -> tuple[Image.Image, tuple[int, int]]:
+           fit: float = 1.0, length: float | None = None) -> tuple[Image.Image, tuple[int, int]]:
     """옷 → (크기 맞춘 옷, 왼쪽 위). 긴 바지는 허리~발목 길이로, 짧은 하의는 허리 폭으로, 위 옷은 몸통 폭으로 맞추고
     겹칠수록 아래 옷보다 넓게 (under_w = 이미 입힌 위 옷의 최대 폭).
+    아우터 기장(length = sleeve_ratio)을 알면 세로만 따로 맞춰 밑단을 hem_target에 둔다: 폭으로만 맞추면 소매를 벌린 사진·
+    아래로 퍼지는 코트는 작게 줄어 긴 코트가 엉덩이 길이로 그려진다 (12/4). 세로 배율은 가로의 MAX_STRETCH 범위 안에서.
     하의는 가로만 더 줄일 수 있다: 바닥에 펼친 바지는 허리 폭이 몸의 보이는 폭보다 넓고 다리도 벌어져 있어서, 길이로만 맞추면
     슬림 청바지가 와이드로 보이고 생성 결과도 와이드가 된다 (12/1 시험). 허리를 몸 폭의 WAIST_EASE배로 맞추고 밑단 비율은 그대로."""
     a = np.asarray(g.getchannel("A")) > 40
@@ -281,7 +376,10 @@ def _place(g: Image.Image, cat: str, sub: str | None, A: Anchors, under_w: int,
     s = A.torso_w * ease * fit / torso
     s = min(max(s, A.torso_w * 1.1 * fit / w, under_w * 1.06 / w), A.max_top_w / w)
     top = A.neck_y - (0.01 * mannequin_h(A) if cat == "아우터" else 0)
-    g = g.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS)
+    sy = s
+    if cat == "아우터" and length and (p := _length_points(g)):
+        sy = min(max((hem_target(A, length) - top) / max(p[2], 1), s * MAX_STRETCH[0]), s * MAX_STRETCH[1])
+    g = g.resize((max(1, round(w * s)), max(1, round(h * sy))), Image.LANCZOS)
     return g, (round(A.cx - g.width / 2), round(top))
 
 
@@ -299,7 +397,7 @@ def layout(garments: list[Garment], mannequin: Image.Image) -> Image.Image:
     opened = open_outer(garments)
     open_ids = {id(o) for o in opened[0]} if opened else set()
     for g in sorted(garments, key=layer_order):
-        img, (x, y) = _place(g.image, g.category, g.subcategory, A, under_w, FIT_EASE.get(g.fit or "", 1.0))
+        img, (x, y) = _place(g.image, g.category, g.subcategory, A, under_w, FIT_EASE.get(g.fit or "", 1.0), g.length)
         if id(g) in open_ids:  # 겉옷은 열어서 (프롬프트 OPEN_RULE과 같게)
             img = _open_front(img, A.cx - x, A.torso_w)
         shadow = Image.new("RGBA", img.size, (40, 30, 20, 0))
@@ -322,7 +420,7 @@ Keep the mannequin exactly as in image 1: same body, pose, bald head, skin tone,
 The garments are worn on the body in 3D with realistic drape and soft folds: the legs are inside the trousers and the feet come out of the hems, the arms are inside the sleeves, tops are untucked over the bottoms.
 Each garment must keep exactly what its product photo shows:
 - the same color and shade as its hex value above. Never shift a garment toward the color of another garment.
-- the same silhouette and length. Where a fit is given above, show that fit on the mannequin.
+- the same silhouette and length. Where a fit is given above, show that fit on the mannequin.{length_rule}
 - the same fabric texture (for example corduroy wales, denim wash, knit pattern, fleece pile).
 {closures}
 - the same collar, pockets, seams, prints, logos and labels. Never invent details.
@@ -332,6 +430,8 @@ Each garment must keep exactly what its product photo shows:
 CLOSURES = ("- the same closures as in image 2: buttoned or zipped stays closed, open stays open. Outerwear and layering pieces that are closed "
             "in image 2 stay zipped or buttoned up, so inner layers show only where image 2 shows them.")
 CLOSURES_OPEN = "- the same closures as in image 2 for every garment except the outerwear: buttoned or zipped stays closed, open stays open."
+LENGTH_RULE = (" Where a length is given above, the hem ends exactly there on the mannequin, as in image 2: it was measured against the sleeves "
+               "in the product photo, whose cuffs end just below the wrists. Never shorten a long coat, never lengthen a short jacket.")
 OPEN_RULE = ("The outerwear ({outer}) is worn open, as in image 2: fully unzipped or unbuttoned, its two front edges hanging apart "
              "from the collar down to the hem, so the {inner} underneath is clearly visible down the center front, from the neckline over the chest to its hem. "
              "Keep the outerwear's own zipper, buttons, collar and pockets exactly as in its product photo.\n")
@@ -363,19 +463,22 @@ def _open_front(img: Image.Image, cx: float, torso_w: float) -> Image.Image:
     return out
 
 
-def build_prompt(garments: list[Garment]) -> str:
+def build_prompt(garments: list[Garment], A: Anchors | None = None) -> str:
+    """A(마네킹 기준점)를 주면 아우터 기장(Garment.length)을 몸 기준 말로 넣는다 ("knee-length: …")."""
     gs = sorted(garments, key=layer_order)
     lines, names = [], []
     for i, g in enumerate(gs):
         name = tidy.describe(g.category, g.subcategory, g.color, g.sleeve, g.print_name)
         names.append(name)
         fit = f", {FIT_EN[g.fit]}" if g.fit in FIT_EN else ""
+        length = f", {hem_words(A, g.length)}" if A and g.length else ""
         role = OPEN_TOP_ROLE if g.category == "상의" and opens(g) else ROLE.get(g.category, "garment")
-        lines.append(f"- Image {i + 3}: {name} ({role}{fit}), main color {g.hex}")
+        lines.append(f"- Image {i + 3}: {name} ({role}{fit}{length}), main color {g.hex}")
     opened = open_outer(gs)
     rule = OPEN_RULE.format(outer=" and ".join(names[gs.index(o)] for o in reversed(opened[0])), inner=names[gs.index(opened[1])]) if opened else ""
+    measured = bool(A) and any(g.length for g in gs)
     return PROMPT_F2.format(last=len(gs) + 2, garments="\n".join(lines), order=", then ".join(names),
-                            closures=CLOSURES_OPEN if opened else CLOSURES, open_rule=rule)
+                            closures=CLOSURES_OPEN if opened else CLOSURES, open_rule=rule, length_rule=LENGTH_RULE if measured else "")
 
 
 def cache_key(items: list[tuple], avatar: str = "female", quality: str = QUALITY) -> str:
@@ -475,9 +578,10 @@ def color_diff(a: np.ndarray, b: np.ndarray) -> float:
 DEFAULT_SPOTS = {"arm": (0.31, 0.112), "shin": (0.75, 0.046), "thigh": (0.575, 0.042), "chest": (0.29, 0.0)}  # 여성 마네킹 실측
 
 
-def check_colors(result: Image.Image, garments: list[Garment], spots: dict | None = None) -> list[dict]:
+def check_colors(result: Image.Image, garments: list[Garment], spots: dict | None = None, covered: float | None = None) -> list[dict]:
     """정해진 자리(정강이·허벅지 = 하의, 팔 = 가장 바깥 긴소매 옷, 가슴 = 겉옷이 없을 때 상의 / 아우터를 열어 입혔으면 바로 안의 옷)의 색이 원본 옷과 비슷한지.
-    무늬 있는 옷·자리를 정할 수 없는 옷은 건너뛴다. 반환: [{id, spot, diff, ok}]"""
+    무늬 있는 옷·자리를 정할 수 없는 옷은 건너뛴다. covered = 아우터 밑단 높이(키 비율, hem_rel): 하의 자리가 그보다 위면
+    코트에 가려 코트 색을 재게 되므로 건너뛴다 (12/4: 긴 코트는 정강이를 덮어 늘 실패 → 다시 만들기로 요금만 두 배). 반환: [{id, spot, diff, ok}]"""
     spots = spots or DEFAULT_SPOTS
     img = np.asarray(result.convert("RGB"))
     fig = _figure(img)
@@ -494,10 +598,9 @@ def check_colors(result: Image.Image, garments: list[Garment], spots: dict | Non
     bottoms = [g for g in garments if g.category == "하의"]
     uppers = sorted([g for g in garments if g.category in ("상의", "덧입기", "아우터", "원피스")], key=layer_order)
     for g in bottoms:
-        if g.subcategory in FULL_LENGTH:
-            check(g, "shin", spots["shin"], (-1, 1))
-        else:
-            check(g, "thigh", spots["thigh"], (-1, 1))
+        name = "shin" if g.subcategory in FULL_LENGTH else "thigh"
+        if covered is None or covered < spots[name][0] - 0.03:
+            check(g, name, spots[name], (-1, 1))
     if uppers and uppers[-1].sleeve in LONG_SLEEVES:
         check(uppers[-1], "arm", spots["arm"], (-1, 1))
     if len(uppers) == 1 and uppers[0].category in ("상의", "원피스"):
@@ -515,10 +618,12 @@ def fit(garments: list[Garment], mannequin: Image.Image | None = None, quality: 
     색 검사에 실패하면 retries번까지 다시 만든다 (요금·시간이 그만큼 더 든다).
     첫 생성이 실패하면 오류(429 = 한도)를 올려 보내고, 다시 만들기가 실패하면 (한도에 걸려 429 등) 앞 결과를 돌려준다."""
     mannequin = mannequin or load_mannequin()
-    spots = measure(mannequin).spots
+    A = measure(mannequin)
+    spots = A.spots
+    covered = max((hem_rel(A, g.length) for g in garments if g.length), default=None)  # 긴 코트가 덮는 하의 자리는 색 검사에서 뺌
     images = [_png(mannequin), _png(layout(garments, mannequin))]
     images += [_png(g.image, REF_SIDE) for g in sorted(garments, key=layer_order)]
-    prompt = build_prompt(garments)
+    prompt = build_prompt(garments, A)
     start, cost, usage = time.perf_counter(), 0.0, {}
     tries = 0
     while tries <= retries:
@@ -531,7 +636,7 @@ def fit(garments: list[Garment], mannequin: Image.Image | None = None, quality: 
         tries += 1
         cost += tidy.cost_usd(usage)
         result = Image.open(io.BytesIO(data)).convert("RGB")
-        colors = check_colors(result, garments, spots)
+        colors = check_colors(result, garments, spots, covered)
         if all(c["ok"] for c in colors):
             break
     ms = round((time.perf_counter() - start) * 1000)

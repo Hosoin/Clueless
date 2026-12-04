@@ -120,6 +120,53 @@ assert "(top, oversized fit, roomy with dropped shoulders)" in F.build_prompt([l
 ws = [width(F.layout([F.Garment("t", "상의", tee.image, fit=f)], man), NAVY) for f in ("슬림", None, "오버핏")]
 assert ws[0] < ws[1] < ws[2], ws
 
+# 아우터 기장 (12/4): 사진의 (어깨 → 밑단) ÷ (어깨 → 소매 끝)을 마네킹의 (어깨 → 소매 끝 자리)에 곱해 밑단 높이를 정한다
+assert A.shoulder_y == 120 and abs(A.cuff_y - (120 + 0.83 * 230)) <= 2 and abs(A.crotch_y - 320) <= 1, A  # 그림 팔: 120~350
+
+
+def coat_img(w, h, cuff, color=(90, 60, 40), flare=0):
+    """몸판 + 몸판에 붙어 늘어진 소매 (소매 끝 = 높이의 cuff 비율). flare: 소매 끝 아래 치맛단이 양옆으로 퍼지는 폭."""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    s = w // 5
+    d.polygon([(s, 0), (w - s, 0), (w - s + flare, h - 1), (s - flare, h - 1)], fill=(*color, 255))  # 몸판
+    d.rectangle((0, h // 12, w - 1, h // 6), fill=(*color, 255))  # 어깨
+    d.rectangle((0, h // 12, s, int(h * cuff)), fill=(*color, 255))  # 왼소매
+    d.rectangle((w - s - 1, h // 12, w - 1, int(h * cuff)), fill=(*color, 255))  # 오른소매
+    return im
+
+
+long_coat = F.Garment("lc", "아우터", coat_img(300, 600, 0.55), subcategory="코트", color="브라운", sleeve="긴팔")
+short_jk = F.Garment("sj", "아우터", coat_img(300, 330, 0.9), subcategory="재킷", color="브라운", sleeve="긴팔")
+flared = F.Garment("fc", "아우터", coat_img(300, 600, 0.55, flare=40), subcategory="코트", sleeve="긴팔")  # 치맛단이 소매보다 넓음
+assert 1.8 <= long_coat.length <= 2.1 and 1.0 <= short_jk.length <= 1.2, (long_coat.length, short_jk.length)
+assert flared.length and abs(flared.length - long_coat.length) < 0.25, flared.length  # 아래로 퍼져도 소매 끝을 찾음
+assert F.Garment("v", "아우터", coat_img(300, 600, 0.55), sleeve="반팔").length is None  # 반팔·민소매 겉옷은 재지 않음
+assert F.Garment("x", "상의", coat_img(300, 600, 0.55), sleeve="긴팔").length is None  # 아우터만
+assert F.sleeve_ratio(garment(200, 300, GREY)) is None  # 소매를 못 찾으면 None (사진 그대로)
+assert F.hem_words(A, long_coat.length).startswith(("long", "knee-length")), F.hem_words(A, long_coat.length)
+assert F.hem_words(A, short_jk.length).startswith(("hip", "the hem ends just below the hips")), F.hem_words(A, short_jk.length)
+# 배치 그림: 긴 코트 밑단이 hem_target에, 재킷은 그보다 한참 위
+BROWN = (90, 60, 40)
+
+
+def bottom_row(img, color):
+    return np.flatnonzero((np.abs(np.asarray(img).astype(int) - color).sum(2) < 10).any(1))[-1]
+
+
+coat_hem = bottom_row(F.layout([long_coat, pants, tee], man), BROWN)
+assert abs(coat_hem - F.hem_target(A, long_coat.length)) <= 0.03 * H, (coat_hem, F.hem_target(A, long_coat.length))
+assert bottom_row(F.layout([short_jk, pants, tee], man), BROWN) < coat_hem - 0.1 * H
+# 프롬프트: 마네킹 기준점을 주면 몸 기준 기장 말 + 지키라는 말. 안 주면(예전 호출)·아우터가 없으면 그대로
+pc = F.build_prompt([long_coat, tee, pants], A)
+assert f"(outerwear, outermost layer, {F.hem_words(A, long_coat.length)})" in pc and "Never shorten a long coat" in pc, pc
+assert "Never shorten" not in F.build_prompt([long_coat, tee, pants]) and "Never shorten" not in F.build_prompt([tee, pants], A)
+# 색 검사: 긴 코트가 덮는 하의 자리(정강이)는 건너뛴다 (코트 색을 재서 늘 실패하므로). 밑단이 그보다 위면 그대로 검사
+lay_cc = F.layout([long_coat, pants, tee], man)
+assert F.hem_rel(A, long_coat.length) > A.spots["shin"][0]
+assert not any(c["spot"] == "shin" for c in F.check_colors(lay_cc, [long_coat, pants, tee], A.spots, F.hem_rel(A, long_coat.length)))
+assert any(c["spot"] == "shin" for c in F.check_colors(lay_cc, [long_coat, pants, tee], A.spots, 0.5))
+
 # 같은 조합 키: 순서와 상관없이 같고, 옷·사진·핏·마네킹·품질이 바뀌면 다르다. 백엔드가 같은 문자열로 계산할 수 있다
 import hashlib  # noqa: E402
 
