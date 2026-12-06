@@ -132,6 +132,23 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 - 실패는 본문 없이 상태 코드만. 409면 상세를 다시 받는다.
 - 후보 옷은 친구에게 공개(`shareYn='Y'`)한 옷만 된다. 공개 설정은 '친구에게 보여 줄 옷' 화면과 옷 크게 보기 창에서 바꾼다(BE #229). 부탁 쓰기·고치기는 공개한 옷만 후보로 보여 준다. 서버가 `shareYn`을 주지 않으면(예전 서버) 거르지 않고, 그때 404는 '친구 관계와 후보 옷의 친구 공개 여부를 확인해 주세요'로 안내한다.
 
+## 실시간 알림 SSE (`api/notifications.ts`·`queries/notifications.ts`, BE #251)
+
+- `GET /api/notifications/stream`, 로그인 세션 쿠키만(CSRF·본문·사용자 id 없음). 성공 200 `text/event-stream`, 미인증 401, 서버 연결 한도(256) 초과 503, HEAD 405.
+- `: ping` 주석이 연결 직후와 20초마다 옴(리스너에는 안 옴). `id:`/`Last-Event-ID` 없음: **끊긴 동안 놓친 이벤트는 다시 오지 않음.**
+- 이벤트 5개, data의 id는 모두 십진 **문자열**(숫자로 바꾸지 않음). 이벤트는 '다시 조회하라'는 신호이고 기준은 늘 GET.
+
+| `event:` | 받는 사람 | 프론트가 다시 받는 것 |
+| --- | --- | --- |
+| `friend-request` `{ relationId }` | 신청 받은 사람 | 받은 요청함 |
+| `friend-accepted` `{ friendId }` | 신청 보낸 사람 (`friendId` = 수락한 상대) | 친구 목록, 보낸 요청함 |
+| `outfit-request-received` `{ requestId }` | 초대된 친구 각각 | 받은 부탁 목록 |
+| `proposal-submitted` `{ requestId, proposalId }` | 부탁한 사람 (조합 **처음** 제출만) | 그 부탁 상세, 보낸 부탁 목록 |
+| `proposal-selected` `{ requestId, proposalId }` | 채택된 조합을 보낸 사람 | 그 부탁 상세, 받은 부탁 목록 |
+
+- 안 오는 것: 친구 거절·취소·끊기, 부탁 고치기·취소, 조합 고치기·다시 보내기, 같은 조합 다시 채택, 이전 채택자 해제, OOTD·조합 댓글.
+- 다른 출처에서 부르면(Capacitor 앱처럼 `VITE_CLOSET_API_URL`에 전체 주소) `withCredentials`로 쿠키를 보내지만, BE CORS가 지금 `http://localhost:5173`만 허용해 폰 앱에서는 연결되지 않음 `[확인 필요: BE CORS]`. 웹은 같은 출처라 상관없음.
+
 ## 프론트에 아직 연결하지 않은 것 (가짜 데이터)
 
 화면은 아직 `useMockStore`·`seed.ts`의 가짜 데이터를 씁니다.
@@ -149,5 +166,6 @@ BE 명세 원문은 `backend/docs/FE_API_HANDOFF.md`(추천·피팅은 `backend/
 | #212 ML 겹쳐 입기 | 피팅 때 추천의 `roles`로 상의 안·밖을 정함. 걸친 셔츠는 앞을 열어 입히고, 아우터는 기장을 재서 밑단 높이를 맞춤 | #220이 `role`을 보냄. **12/4 `main` 머지**, `frontend-dev`에는 #250으로 들어옴. FE 할 일 없음 |
 | #186 캘린더 기본 옷 | `PUT /api/calendar/{date}`의 `closetItemIds`에 `mock:` id를 섞을 수 있고(기본 옷만도 가능), **보낸 목록으로 기본 옷도 통째로 교체**. 없는 기본 옷 404, 같은 id 두 번 400. 추천 선택·저장 코디 배정도 기본 옷을 같이 복사. 달 보기 사진은 내 옷 우선, 없으면 기본 옷 | **FE #221 머지됨, BE #186 배포 대기**: `checkItemIds`가 캘린더 PUT에 `mock:` id 허용, `EditDay`가 기본 옷도 [빼기]·함께 전송, 기본 옷만 남아도 저장, 가짜 `setCalendarDay`도 통째 교체. 기본 옷만 남은 날의 [이 코디 저장하기]는 보내기 전에 막음(`NO_SAVE_MOCK`, 서버 409). **배포 순서: FE #221이 BE #186 배포 전(또는 같은 때)**. FE 먼저는 안전함(#186 전 서버는 하루 응답에 기본 옷을 주지 않아 FE가 `mock:` id를 보낼 일이 없음). BE 먼저면 예전 FE가 내 옷 id만 보내 기본 옷이 지워지고, 기본 옷만 있는 날은 기록이 통째로 지워짐 |
 | #235 옷 사진 정리 상태 | `GET /api/closet/items`·`/{id}`에 `tidyStatus`(`NONE`·`PENDING`·`RUNNING`·`DONE`·`FAILED`) 한 칸 추가. 기존 칸은 그대로 | **FE #237**이 옷장 카드·옷 크게 보기에 연결. #235는 12/4 `main` 머지, 배포 `[확인 필요]`(칸이 없는 서버에서는 표시 안 함) |
+| #251 실시간 알림 SSE (`closet-service`) | 새 주소 `GET /api/notifications/stream`과 이벤트 5개 (위 '실시간 알림 SSE') | **FE에서 연결함 (12/6, BE #251 머지·배포 뒤 머지)**. 머지 전 서버에서는 연결이 404로 닫혀 3초·10초·30초·60초 간격으로 다시 시도만 함(화면 영향 없음). nginx에 이 주소 전용 블록(버퍼링 끔)을 더함 |
 | #194, #184 옷 사진 정리 | 없음 (BE 내부) | 할 일 없음 |
 | #246 ML 옷 정리 응답 | ML 정리 응답에서 `avatar_png_base64` 칸 삭제 (ML↔BE 사이. BE는 이 칸을 읽지 않음) | 할 일 없음. 12/4 `main` 머지, #250으로 들어옴 |

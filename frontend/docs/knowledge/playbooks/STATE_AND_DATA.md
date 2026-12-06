@@ -52,7 +52,13 @@
 - 앱으로 돌아오면 다시 받기 (`queries/refetchOnReturn.ts`, `Layout`에서 한 번 켬): 문서가 다시 보이면(`visibilitychange`) 커뮤니티는 받은 지 `STALE_MS`(30초)가 지난 것만 `refreshStaleCommunity()`, 나머지는 **5분 넘게** 떠나 있었을 때만 `invalidateQueries()`. 지금 보이는 쿼리만 바로 받고 나머지는 열 때 받는다.
 - 30초가 지났는지는 `query.isStaleByTime(STALE_MS)`로 시계로 잽니다. `refetchQueries({ stale: true })`는 화면이 저장해 둔 값(타이머가 돌아야 바뀜)을 읽어서, 폰이 잠겼다 돌아오면 다시 받지 않을 수 있습니다 (#224 재리뷰).
 - 당겨서 새로고침 (`components/PullRefresh.tsx`): 커뮤니티 첫 화면·친구 화면. [`UI_AND_STYLING.md`](UI_AND_STYLING.md)
-- 실시간 알림(SSE)은 BE가 아직 없다. 붙여도 연결이 끊긴 동안 놓친 것을 채우려고 '돌아오면 다시 받기'는 남긴다.
+- 실시간 알림(SSE, `queries/notifications.ts`의 `useNotificationStream`, BE #251, 12/6): `Layout`에서 한 번 켜서 앱 전체가 연결 하나를 같이 씁니다. 화면마다 연결을 만들지 않습니다.
+  - 이벤트가 오면 그 이벤트가 가리키는 쿼리 키만 무효화합니다(`ON_EVENT`). 보이는 화면의 쿼리만 바로 다시 받고, 나머지는 열 때 받습니다. 이벤트로 목록·점을 직접 고치지 않습니다(GET이 기준).
+  - 연결이 열릴 때마다(처음·다시 연결) 알림이 다루는 쿼리(친구 목록·요청함, 코디 부탁 목록·상세)를 모두 무효화합니다. 놓친 이벤트가 다시 오지 않아서입니다. '돌아오면 다시 받기'와 당겨서 새로고침도 그대로 둡니다.
+  - 브라우저는 잠깐 끊기면 스스로 다시 연결하지만, 200이 아닌 응답(401·503)이면 아주 닫고 상태 코드를 알려 주지 않습니다. 그래서 닫히면 `/api/auth/me`로 확인해 401이면 로그인 화면(`goLogin`, 다른 401과 같은 길), 아니면 3·10·30·60초 뒤 다시 연결합니다. 기다리는 중에 앱으로 돌아오면 바로 연결합니다.
+  - 서버는 알림 연결로 세션 시간을 늘리지 않습니다. 아무것도 안 하고 세션이 끝나면 서버가 연결을 닫고 위 길로 로그인 화면이 뜹니다.
+  - 로그아웃하면(`loggedIn` false) 닫습니다. 카카오·Apple 가짜 로그인, `VITE_MOCK_CLOSET`에서는 열지 않습니다.
+  - 새 알림 이벤트가 생기면 `api/notifications.ts`의 `NOTIFICATION_TYPES`와 `ON_EVENT`에 함께 더합니다.
 
 ## Zustand 규칙
 

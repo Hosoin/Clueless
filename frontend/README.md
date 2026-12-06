@@ -404,7 +404,7 @@ curl -I http://localhost
 | 파일 | 역할 |
 | --- | --- |
 | `Dockerfile` | 1단계 `node:22-alpine`에서 `npm ci`·`npm run build`, 2단계 `nginx:1.27-alpine`이 `dist/`를 서빙 |
-| `nginx/default.conf.template` | 정적 파일 서빙과 캐시 헤더, `/api/outfits` → `recommendation-service`, 그 밖의 `/api` → `closet-service` 전달. 컨테이너가 시작할 때 환경 변수가 채워짐 |
+| `nginx/default.conf.template` | 정적 파일 서빙과 캐시 헤더, `/api/outfits` → `recommendation-service`, 그 밖의 `/api` → `closet-service` 전달. 실시간 알림 `/api/notifications/stream`은 버퍼링을 끈 전용 블록으로 `closet-service`에 전달. 컨테이너가 시작할 때 환경 변수가 채워짐 |
 | `.dockerignore` | `node_modules`, `dist`, `.env*`를 이미지에서 뺌 (`.env.local`이 이미지에 들어가지 않게) |
 
 ```bash

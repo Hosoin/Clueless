@@ -50,7 +50,7 @@ git switch -c FE/<type>/<짧은-설명> --no-track origin/frontend-dev
 ## 배포 (VM, Docker)
 
 - 절차 전문은 `frontend/README.md`의 "배포하기"입니다. 요약: VM에서 `frontend-dev`를 받고 → `docker build`(빌드 인자 `VITE_CLOSET_LOGIN_URL`, `VITE_KAKAO_JS_KEY`) → `docker run --network <백엔드 네트워크> -p 80:80`.
-- nginx가 `/api/outfits`는 `RECOMMENDATION_UPSTREAM`, 그 밖의 `/api`는 `API_UPSTREAM`으로 보냅니다.
+- nginx가 `/api/outfits`는 `RECOMMENDATION_UPSTREAM`, 그 밖의 `/api`는 `API_UPSTREAM`으로 보냅니다. 실시간 알림 `/api/notifications/stream`은 같은 `API_UPSTREAM`이지만 따로 블록을 두어 버퍼링을 끕니다(12/6). 이 블록을 지우면 알림이 늦거나 연결이 닫힐 때 한꺼번에 옵니다.
 - 주소·키 값은 문서와 커밋에 적지 않습니다 (빌드 인자·VM의 파일에만).
 - `frontend-dev`에 들어간 커밋은 다음 VM 배포에 그대로 실립니다. 잘못 들어간 커밋을 되돌렸으면 VM에 이미 배포됐는지 확인하고, 배포됐으면 다시 배포합니다.
 - [확인 필요] 누가, 언제 VM에 다시 배포하는지 (수동).

@@ -19,8 +19,8 @@ export const isUnauthorized = (e: unknown) => e instanceof ApiError && e.status 
 const isRetryable = (e: unknown) => e instanceof ApiError && (e.code === 'NETWORK_ERROR' || e.status >= 500)
 /** 지금 화면 주소 (HashRouter라 # 뒤). 로그인한 뒤 돌아올 곳이다 */
 const currentPath = () => window.location.hash.replace(/^#/, '') || '/'
-/** 로그인이 풀렸을 때: 열린 창을 닫고 로그인 화면으로 */
-const goLogin = () => { closeAll(); toLogin(currentPath()) }
+/** 로그인이 풀렸을 때: 열린 창을 닫고 로그인 화면으로. 실시간 알림 연결이 401로 닫혔을 때도 쓴다 (queries/notifications.ts) */
+export const goLogin = () => { closeAll(); toLogin(currentPath()) }
 
 /** 받은 지 이 시간(밀리초) 안이면 화면을 다시 열어도 새로 받지 않는다(staleTime). 앱 복귀 때 커뮤니티를 다시 받을지 판단하는 기준도 같은 값이다 (queries/community.ts) */
 export const STALE_MS = 30_000
