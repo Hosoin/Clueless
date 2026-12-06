@@ -292,7 +292,7 @@ type TrendData = {
   status: Exclude<keyof typeof trendMessages, 'LOADING' | 'ERROR'>
   asOf: string | null
   expiresAt: string | null
-} & Record<TrendCategory, { rising: TrendEntry[] }>
+} & Record<TrendCategory, { rising: TrendEntry[]; asOf?: string | null }>
 
 // 실제 클릭 추이 랭킹만 표시한다. 위의 프로토타입 코디는 이 API와 별개다.
 function Trend() {
@@ -306,7 +306,7 @@ function Trend() {
     let requestTimeout = 0, expiryTimeout = 0
     let expiry: { snapshot: number; wall: number; monotonic: number } | undefined
     const remaining = () => expiry ? Math.min(expiry.wall - Date.now(), expiry.monotonic - performance.now()) : 0
-    const expired = (current: TrendData): TrendData => ({ ...current, status: 'EXPIRED', men: { rising: [] }, women: { rising: [] } })
+    const expired = (current: TrendData): TrendData => ({ ...current, status: 'EXPIRED', men: { ...current.men, rising: [] }, women: { ...current.women, rising: [] } })
     const expire = () => {
       if (expiry) expiry.monotonic = 0
       setData((current) => current?.status === 'READY' || current?.status === 'STALE' ? expired(current) : current)
@@ -365,17 +365,20 @@ function Trend() {
 
   const status = data?.status ?? (failed ? 'ERROR' : 'LOADING')
   const showRanking = status === 'READY' || status === 'STALE'
-  const entries = showRanking ? data?.[category]?.rising ?? [] : []
+  const categoryData = data?.[category]
+  const entries = showRanking ? categoryData?.rising ?? [] : []
+  // 구버전에는 카테고리 날짜가 없지만, null은 새 응답에서 비교 가능한 날짜가 없다는 뜻이다.
+  const asOf = categoryData?.asOf === undefined ? data?.asOf : categoryData.asOf
   const selected = entries.find((entry) => entry.keyword === keyword) ?? entries[0]
   return (
     <>
       <div className="tdiv" id="h-trend">
         <p className="eyebrow">패션 클릭 추이</p><h2>Fashion <i>Trends</i></h2>
-        <p className="lead">최근 완료된 7일과 그 직전 7일의 평균 클릭 추이를 비교한 카테고리별 상승 순위예요</p>
+        <p className="lead">기준일까지 7일과 그 직전 7일의 평균 클릭 추이를 비교한 카테고리별 상승 순위예요</p>
       </div>
       <div className="pad">
         <p className="note">출처: 네이버 쇼핑인사이트 · 과거 데이터로 계산한 자체 순위이며 예측이나 네이버 공식 순위가 아니에요</p>
-        {data?.asOf && <p className="note">데이터 기준일: <time dateTime={data.asOf}>{data.asOf}</time> (한국시간)</p>}
+        {asOf && <p className="note">데이터 기준일: <time dateTime={asOf}>{asOf}</time> (한국시간)</p>}
         {trendMessages[status] && <p className="empty" role="status">{trendMessages[status]}</p>}
         {(status === 'ERROR' || status === 'PREPARING' || status === 'EXPIRED') && (
           <button className="btn" onClick={() => retry.current?.()}>다시 확인</button>

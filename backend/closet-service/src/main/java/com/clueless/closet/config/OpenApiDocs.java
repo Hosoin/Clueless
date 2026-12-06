@@ -83,9 +83,11 @@ public class OpenApiDocs {
                     .responses(responses(plain("204", "로그아웃됨"), plain("403", "CSRF 없음·틀림 (로그아웃 안 됨)")));
 
             doc(api, "/api/fashion/trends", PathItem.HttpMethod.GET, "홈 패션 클릭 추이", """
-                    로그인 없이 캐시만 조회한다. 기준일은 한국시간이며 최근 완료 7일과 직전 7일을 비교한 자체 순위다.
-                    `status`: `DISABLED`, `PREPARING`, `READY`, `STALE`, `EXPIRED`. 상품 카테고리별 `men.rising`·`women.rising`은 각 최대 6개다.
-                    `expiresAt`은 UTC 만료 시각(아직 스냅샷이 없으면 null)이며 만료 후 목록은 비어 있다.""", false);
+                    로그인 없이 캐시만 조회한다. 최근 7일과 직전 7일을 비교한 자체 순위다.
+                    최상위 `asOf`는 마지막 성공 갱신의 목표일(KST 어제)이다. `READY`는 그 목표일이 현재 KST 어제인 미만료 스냅샷이고,
+                    `STALE`은 목표일이 지난 미만료 스냅샷이다. 다른 상태는 `DISABLED`, `PREPARING`, `EXPIRED`다.
+                    `men.asOf`·`women.asOf`는 실제 집계일이다. 목표일에 비교 가능한 후보가 없고 최신일 결측이 해소될 때만 하루 전을 쓰며,
+                    두 날짜 모두 집계할 수 없으면 null이다. 각 `rising`은 최대 6개다. `expiresAt`은 UTC 만료 시각이며 만료 후 목록은 비어 있다.""", false);
 
             String friendTagExample = """
                     {"friendTag":"Ab12Cd34"}""";

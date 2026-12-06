@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -30,6 +31,7 @@ public class FashionTrendService {
     private static final Duration TTL = Duration.ofHours(24);
     private static final int WEEK = 7;
     private static final int DAYS = WEEK * 2;
+    private static final int FETCH_DAYS = DAYS + 1;
     private static final int BATCH = 5;
     private static final int LIMIT = 6;
     private static final Logger log = LoggerFactory.getLogger(FashionTrendService.class);
@@ -45,7 +47,7 @@ public class FashionTrendService {
     // https://datalab.naver.com/shoppingInsight/sKeyword.naver — 패션의류의 2분류 data-cid
     private static final String MEN_CLOTHING = "50000169";
     private static final String WOMEN_CLOTHING = "50000167";
-    private static final Category EMPTY_CATEGORY = new Category(List.of());
+    private static final Category EMPTY_CATEGORY = new Category(List.of(), null);
 
     private final NaverShoppingInsightClient upstream;
     private final Clock clock;
@@ -68,14 +70,15 @@ public class FashionTrendService {
         Snapshot snapshot = snapshotAt(now);
         if (snapshot == null) return empty(Status.PREPARING, null);
         Status status = !now.isBefore(snapshot.expiresAt()) ? Status.EXPIRED
-                : snapshot.asOf().equals(yesterday(now)) ? Status.READY : Status.STALE;
-        return new Trends(status, snapshot.asOf(), snapshot.expiresAt(), snapshot.men(), snapshot.women());
+                : snapshot.targetDate().equals(yesterday(now)) ? Status.READY : Status.STALE;
+        return new Trends(status, snapshot.targetDate(), snapshot.expiresAt(), snapshot.men(), snapshot.women());
     }
 
     private Snapshot snapshotAt(Instant now) {
         return cache.updateAndGet(snapshot -> snapshot == null || now.isBefore(snapshot.expiresAt())
                 || (snapshot.men().rising().isEmpty() && snapshot.women().rising().isEmpty()) ? snapshot
-                : new Snapshot(snapshot.asOf(), snapshot.expiresAt(), EMPTY_CATEGORY, EMPTY_CATEGORY));
+                : new Snapshot(snapshot.targetDate(), snapshot.expiresAt(),
+                        new Category(List.of(), snapshot.men().asOf()), new Category(List.of(), snapshot.women().asOf())));
     }
 
     private static Trends empty(Status status, LocalDate asOf) {
@@ -86,17 +89,19 @@ public class FashionTrendService {
         if (upstream == null || !refreshing.compareAndSet(false, true)) return;
         try {
             Instant now = clock.instant();
-            LocalDate end = yesterday(now);
+            LocalDate targetDate = yesterday(now);
             Snapshot previous = snapshotAt(now);
-            if (previous != null && previous.asOf().equals(end) && now.isBefore(previous.expiresAt())) return;
+            if (previous != null && previous.targetDate().equals(targetDate) && now.isBefore(previous.expiresAt())) return;
             if (!upstream.hasCredentials()) {
                 log.warn("Fashion trends refresh skipped: missing or invalid Shopping Insight credentials");
                 return;
             }
-            LocalDate start = end.minusDays(DAYS - 1);
-            Category men = rising(MEN_CLOTHING, MEN_KEYWORDS, start, end);
-            Category women = rising(WOMEN_CLOTHING, KEYWORDS, start, end);
-            cache.set(new Snapshot(end, clock.instant().plus(TTL), men, women));
+            LocalDate start = targetDate.minusDays(FETCH_DAYS - 1);
+            Ranking men = rising(MEN_CLOTHING, MEN_KEYWORDS, start, targetDate);
+            Ranking women = rising(WOMEN_CLOTHING, KEYWORDS, start, targetDate);
+            cache.set(new Snapshot(targetDate, clock.instant().plus(TTL), men.category(), women.category()));
+            men.logSummary(targetDate, "men");
+            women.logSummary(targetDate, "women");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
@@ -111,56 +116,92 @@ public class FashionTrendService {
         return now.atZone(clock.getZone()).toLocalDate().minusDays(1);
     }
 
-    private Category rising(String category, List<String> keywords, LocalDate start, LocalDate end) throws InterruptedException {
-        var changes = new ArrayList<Entry>();
+    private Ranking rising(String category, List<String> keywords, LocalDate start, LocalDate targetDate)
+            throws InterruptedException {
+        var series = new HashMap<String, BigDecimal[]>();
         for (int i = 0; i < keywords.size(); i += BATCH) {
             List<String> batch = keywords.subList(i, Math.min(i + BATCH, keywords.size()));
-            readBatch(upstream.fetch(category, start, end, batch), start, end, batch, changes);
+            readBatch(upstream.fetch(category, start, targetDate, batch), start, targetDate, batch, series);
         }
-        return new Category(changes.stream().filter(e -> e.changePercent().signum() > 0)
-                .sorted(Comparator.comparing(Entry::changePercent).reversed()).limit(LIMIT).toList());
+        Window target = compare(keywords, series, 1);
+        Window selected = target;
+        LocalDate asOf = target.comparable() > 0 ? targetDate : null;
+        if (asOf == null && target.missingAsOfOnly > 0) {
+            Window previous = compare(keywords, series, 0);
+            if (previous.recoveredLatestMissing) {
+                selected = previous;
+                asOf = targetDate.minusDays(1);
+            }
+        }
+        var entries = selected.positive.stream().sorted(Comparator.comparing(Entry::changePercent).reversed()).limit(LIMIT).toList();
+        return new Ranking(new Category(entries, asOf), target, selected);
     }
 
-    private static void readBatch(JsonNode body, LocalDate start, LocalDate end, List<String> batch, List<Entry> changes) {
+    private static void readBatch(JsonNode body, LocalDate start, LocalDate end, List<String> batch,
+            Map<String, BigDecimal[]> series) {
         if (body == null || !start.toString().equals(body.path("startDate").stringValue(null))
                 || !end.toString().equals(body.path("endDate").stringValue(null)) || !"date".equals(body.path("timeUnit").stringValue(null))
                 || !body.path("results").isArray()) throw invalidResponse();
-        var series = new HashMap<String, JsonNode>();
         for (JsonNode result : body.path("results")) {
             String name = result.path("title").stringValue(null);
             JsonNode keyword = result.path("keyword");
             JsonNode data = result.path("data");
             // HUB의 keyword 메타데이터는 요청 검색어와 일치하지 않을 수 있으므로 그룹명(title)으로 응답을 식별한다.
             if (name == null || !batch.contains(name) || !keyword.isArray() || keyword.size() != 1
-                    || !data.isArray() || series.putIfAbsent(name, data) != null) {
-                throw invalidResponse();
-            }
+                    || !data.isArray() || series.containsKey(name)) throw invalidResponse();
+            series.put(name, readRatios(data, start));
         }
-        if (series.size() != batch.size()) throw invalidResponse();
-        for (String name : batch) {
-            BigDecimal change = changePercent(series.get(name), start);
-            if (change != null) changes.add(new Entry(name, change));
-        }
+        if (!series.keySet().containsAll(batch)) throw invalidResponse();
     }
 
-    private static BigDecimal changePercent(JsonNode data, LocalDate start) {
-        var seen = new boolean[DAYS];
-        var sums = new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO};
+    private static BigDecimal[] readRatios(JsonNode data, LocalDate start) {
+        var ratios = new BigDecimal[FETCH_DAYS];
         for (JsonNode day : data) {
             String period = day.path("period").stringValue(null);
             if (period == null) throw invalidResponse();
             LocalDate date = LocalDate.parse(period);
             long index = ChronoUnit.DAYS.between(start, date);
             JsonNode ratio = day.path("ratio");
-            if (index < 0 || index >= DAYS || !date.toString().equals(period) || seen[(int) index]
+            if (index < 0 || index >= FETCH_DAYS || !date.toString().equals(period) || ratios[(int) index] != null
                     || !ratio.isNumber() || !Double.isFinite(ratio.doubleValue())
                     || ratio.doubleValue() < 0 || ratio.doubleValue() > 100) throw invalidResponse();
-            seen[(int) index] = true;
-            int week = (int) index / WEEK;
-            sums[week] = sums[week].add(ratio.decimalValue());
+            ratios[(int) index] = ratio.decimalValue();
         }
-        // 누락은 실제 0과 다르다. 두 주에 각 7일이 없거나 분모가 0이면 순위에서 제외한다.
-        if (data.size() != DAYS || sums[0].signum() == 0) return null;
+        return ratios;
+    }
+
+    private static Window compare(List<String> keywords, Map<String, BigDecimal[]> series, int offset) {
+        var window = new Window();
+        for (String name : keywords) {
+            BigDecimal[] ratios = series.get(name);
+            BigDecimal change = changePercent(ratios, offset, window);
+            if (change == null) continue;
+            if (change.signum() > 0) window.positive.add(new Entry(name, change));
+            else window.nonPositive++;
+            // 최신일이 없었던 후보 자체가 비교 가능해져야 이전 날짜를 채택한다.
+            if (ratios[FETCH_DAYS - 1] == null) window.recoveredLatestMissing = true;
+        }
+        return window;
+    }
+
+    private static BigDecimal changePercent(BigDecimal[] ratios, int offset, Window window) {
+        int missing = 0;
+        var sums = new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO};
+        for (int i = 0; i < DAYS; i++) {
+            BigDecimal ratio = ratios[offset + i];
+            if (ratio == null) missing++;
+            else sums[i / WEEK] = sums[i / WEEK].add(ratio);
+        }
+        // 누락은 실제 0과 다르다. 직전 주 합이 0이어도 결측부터 분류한다.
+        if (missing > 0) {
+            if (missing == 1 && ratios[offset + DAYS - 1] == null) window.missingAsOfOnly++;
+            else window.missingOtherDates++;
+            return null;
+        }
+        if (sums[0].signum() == 0) {
+            window.zeroPriorWeek++;
+            return null;
+        }
         // 두 주 모두 7일이고 동일 요청의 스케일을 쓰므로 평균의 증감률은 합계의 증감률과 같다.
         return sums[1].subtract(sums[0]).movePointRight(2).divide(sums[0], 2, RoundingMode.HALF_UP);
     }
@@ -169,9 +210,30 @@ public class FashionTrendService {
         return new IllegalArgumentException("Invalid Shopping Insight response");
     }
 
-    private record Snapshot(LocalDate asOf, Instant expiresAt, Category men, Category women) { }
+    private static final class Window {
+        private int missingAsOfOnly, missingOtherDates, zeroPriorWeek, nonPositive;
+        private final List<Entry> positive = new ArrayList<>();
+        private boolean recoveredLatestMissing;
+
+        private int comparable() {
+            return nonPositive + positive.size();
+        }
+    }
+
+    private record Ranking(Category category, Window target, Window selected) {
+        private void logSummary(LocalDate targetDate, String categoryName) {
+            log.info("Fashion trends refreshed: asOf={} category={} missingAsOfOnly={} missingOtherDates={} "
+                    + "zeroPriorWeek={} nonPositive={} positiveBeforeLimit={} returned={} "
+                    + "selectedAsOf={} selectedComparable={} selectedPositiveBeforeLimit={}",
+                    targetDate, categoryName, target.missingAsOfOnly, target.missingOtherDates, target.zeroPriorWeek,
+                    target.nonPositive, target.positive.size(), category.rising().size(), category.asOf(),
+                    selected.comparable(), selected.positive.size());
+        }
+    }
+
+    private record Snapshot(LocalDate targetDate, Instant expiresAt, Category men, Category women) { }
     public record Trends(Status status, LocalDate asOf, Instant expiresAt, Category men, Category women) { }
-    public record Category(List<Entry> rising) { }
+    public record Category(List<Entry> rising, LocalDate asOf) { }
     public record Entry(String keyword, BigDecimal changePercent) { }
     public enum Status { DISABLED, PREPARING, READY, STALE, EXPIRED }
 }
