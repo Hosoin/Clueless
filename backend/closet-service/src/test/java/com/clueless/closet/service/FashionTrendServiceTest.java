@@ -15,8 +15,11 @@ import com.clueless.closet.service.FashionTrendService.Entry;
 import com.clueless.closet.service.FashionTrendService.Status;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -32,12 +35,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class FashionTrendServiceTest {
 
     private static final String MEN = "50000169";
     private static final String WOMEN = "50000167";
     private static final LocalDate END = LocalDate.parse("2026-11-30");
-    private static final LocalDate START = END.minusDays(13);
+    private static final LocalDate START = END.minusDays(14);
     private static final ObjectMapper JSON = new ObjectMapper();
     private final TestClock clock = new TestClock();
     private final NaverShoppingInsightClient upstream = mock(NaverShoppingInsightClient.class);
@@ -49,7 +53,7 @@ class FashionTrendServiceTest {
     }
 
     @Test
-    void disabledAndPreparingReadsNeverContactUpstream() {
+    void disabledAndPreparingReadsNeverContactUpstream(CapturedOutput output) {
         var disabled = new FashionTrendService(null, clock).current();
         assertThat(disabled.status()).isEqualTo(Status.DISABLED);
         assertThat(disabled.expiresAt()).isNull();
@@ -57,19 +61,21 @@ class FashionTrendServiceTest {
         assertThat(preparing.status()).isEqualTo(Status.PREPARING);
         assertThat(preparing.expiresAt()).isNull();
         verifyNoInteractions(upstream);
+        assertThat(summaries(output)).isEmpty();
     }
 
     @Test
-    void refreshWithoutCredentialsNeverFetches() {
+    void refreshWithoutCredentialsNeverFetches(CapturedOutput output) {
         when(upstream.hasCredentials()).thenReturn(false);
         service.refresh();
         verify(upstream).hasCredentials();
         verifyNoMoreInteractions(upstream);
         assertThat(service.current().status()).isEqualTo(Status.PREPARING);
+        assertThat(summaries(output)).isEmpty();
     }
 
     @Test
-    void ranksCategoriesIndependentlyWithStableTiesAndCapsBothLists() throws InterruptedException {
+    void ranksCategoriesIndependentlyWithStableTiesAndCapsBothLists(CapturedOutput output) throws InterruptedException {
         var men = new ArrayList<String>();
         var women = new ArrayList<String>();
         var requests = new AtomicInteger();
@@ -95,6 +101,8 @@ class FashionTrendServiceTest {
         var result = service.current();
         assertThat(result.status()).isEqualTo(Status.READY);
         assertThat(result.asOf()).isEqualTo(END);
+        assertThat(result.men().asOf()).isEqualTo(END);
+        assertThat(result.women().asOf()).isEqualTo(END);
         assertThat(men).hasSize(21).doesNotHaveDuplicates().doesNotContain("플리츠 스커트", "원피스", "뷔스티에");
         assertThat(women).hasSize(30).doesNotHaveDuplicates().containsAll(men).contains("플리츠 스커트", "원피스", "뷔스티에");
         assertThat(result.men().rising()).extracting(Entry::keyword).containsExactlyElementsOf(men.subList(0, 6));
@@ -104,25 +112,38 @@ class FashionTrendServiceTest {
         assertThatThrownBy(() -> result.men().rising().clear()).isInstanceOf(UnsupportedOperationException.class);
         service.refresh();
         assertThat(requests.get()).isEqualTo(11);
+        assertThat(summaries(output)).containsExactly(summary("men", 0, 0, 0, 0, 21, 6),
+                summary("women", 0, 0, 0, 0, 30, 6));
     }
 
     @Test
-    void missingDayAndZeroBaselineAreExcludedButObservedZeroAndFlatSeriesAreHandled() throws InterruptedException {
+    void missingDayAndZeroBaselineAreExcludedButObservedZeroAndFlatSeriesAreHandled(CapturedOutput output)
+            throws InterruptedException {
         var requests = new AtomicInteger();
         var first = new ArrayList<String>();
         when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
             LocalDate start = call.getArgument(1);
             ObjectNode body = response(start, call.getArgument(2));
             List<String> words = call.getArgument(3);
-            if (requests.getAndIncrement() == 0) {
-                first.addAll(words);
-                series(body, words.get(0), start, 0, 10);
-                series(body, words.get(1), start, 10, 0);
-                series(body, words.get(2), start, 10, 20).remove(13);
-                series(body, words.get(3), start, 10, 10);
-                series(body, words.get(4), start, 10, 20);
-            } else {
-                words.forEach(word -> series(body, word, start, 10, 10));
+            switch (requests.getAndIncrement()) {
+                case 0 -> {
+                    first.addAll(words);
+                    series(body, words.get(0), start, 0, 10);
+                    series(body, words.get(1), start, 10, 0);
+                    series(body, words.get(2), start, 0, 20).remove(14);
+                    series(body, words.get(3), start, 100, 100);
+                    series(body, words.get(4), start, 10, 20);
+                }
+                case 1 -> {
+                    series(body, words.get(0), start, 10, 20).remove(6);
+                    var missingBoth = series(body, words.get(1), start, 0, 20);
+                    missingBoth.remove(14);
+                    missingBoth.remove(6);
+                    series(body, words.get(2), start, 99, 99.004); // +0.004...% rounds to 0.00%
+                    series(body, words.get(3), start, 10, 10);
+                    series(body, words.get(4), start, 10, 10);
+                }
+                default -> words.forEach(word -> series(body, word, start, 10, 10));
             }
             return body;
         });
@@ -134,6 +155,8 @@ class FashionTrendServiceTest {
             assertThat(entry.changePercent()).isEqualByComparingTo("100");
         });
         assertThat(result.women().rising()).isEmpty();
+        assertThat(summaries(output)).containsExactly(summary("men", 1, 2, 1, 16, 1, 1),
+                summary("women", 0, 0, 0, 30, 0, 0));
     }
 
     @Test
@@ -163,7 +186,8 @@ class FashionTrendServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {MEN, WOMEN, "both"})
-    void validButIncomparableSeriesAreEmptyWithoutDiscardingOtherCategory(String empty) throws InterruptedException {
+    void validButIncomparableSeriesAreEmptyWithoutDiscardingOtherCategory(String empty, CapturedOutput output)
+            throws InterruptedException {
         when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
             String category = call.getArgument(0);
             LocalDate start = call.getArgument(1);
@@ -172,7 +196,10 @@ class FashionTrendServiceTest {
             boolean noComparable = category.equals(empty) || "both".equals(empty);
             for (String word : words) {
                 var data = series(body, word, start, noComparable && MEN.equals(category) ? 0 : 10, 20);
-                if (noComparable && WOMEN.equals(category)) data.remove(13);
+                if (noComparable && WOMEN.equals(category)) {
+                    data.remove(14);
+                    data.remove(0); // 목표일만 결측이지만 전날 구간에는 필요한 첫날도 없다.
+                }
             }
             return body;
         });
@@ -181,21 +208,28 @@ class FashionTrendServiceTest {
         assertThat(result.status()).isEqualTo(Status.READY);
         assertThat(result.asOf()).isEqualTo(END);
         assertThat(result.expiresAt()).isEqualTo(clock.instant().plusSeconds(86400));
+        assertThat(result.men().asOf()).isEqualTo(WOMEN.equals(empty) ? END : null);
+        assertThat(result.women().asOf()).isEqualTo(MEN.equals(empty) ? END : null);
         assertThat(result.men().rising()).hasSize(WOMEN.equals(empty) ? 6 : 0)
                 .allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("100"));
         assertThat(result.women().rising()).hasSize(MEN.equals(empty) ? 6 : 0)
                 .allSatisfy(entry -> assertThat(entry.changePercent()).isEqualByComparingTo("100"));
+        assertThat(summaries(output)).containsExactly(
+                WOMEN.equals(empty) ? summary("men", 0, 0, 0, 0, 21, 6) : summary("men", 0, 0, 21, 0, 0, 0),
+                MEN.equals(empty) ? summary("women", 0, 0, 0, 0, 30, 6) : summary("women", 30, 0, 0, 0, 0, 0));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"outside", "duplicate", "bad-date", "ratio", "wrong-title", "duplicate-title", "missing-result",
             "keyword-shape", "keyword-cardinality", "window"})
-    void badRefreshKeepsLastSnapshotUntilExpiry(String failure) throws InterruptedException {
+    void badRefreshKeepsLastSnapshotUntilExpiry(String failure, CapturedOutput output) throws InterruptedException {
+        var requests = new AtomicInteger();
         when(upstream.fetch(anyString(), any(), any(), anyList())).thenAnswer(call -> {
+            requests.incrementAndGet();
             LocalDate start = call.getArgument(1), end = call.getArgument(2);
             ObjectNode body = response(start, end);
             List<String> words = call.getArgument(3);
-            words.forEach(word -> series(body, word, start, 10, 20));
+            words.forEach(word -> series(body, word, start, 10, end.equals(END) ? 20 : 30));
             if (!end.equals(END) && WOMEN.equals(call.getArgument(0))) {
                 var results = (ArrayNode) body.path("results");
                 var result = (ObjectNode) results.get(0);
@@ -221,8 +255,10 @@ class FashionTrendServiceTest {
         assertThat(ready.status()).isEqualTo(Status.READY);
         var expiresAt = Instant.parse("2026-12-01T21:00:00Z");
         assertThat(ready.expiresAt()).isEqualTo(expiresAt);
+        assertThat(requests.get()).isEqualTo(11);
         clock.now = Instant.parse("2026-12-01T15:00:00Z"); // 서울 자정
         service.refresh();
+        assertThat(requests.get()).isEqualTo(17); // 초기 11회 + 남성 5회 + 실패한 첫 여성 배치
         var stale = service.current();
         assertThat(stale.status()).isEqualTo(Status.STALE);
         assertThat(stale.asOf()).isEqualTo(ready.asOf());
@@ -236,8 +272,12 @@ class FashionTrendServiceTest {
         assertThat(expired.status()).isEqualTo(Status.EXPIRED);
         assertThat(expired.asOf()).isEqualTo(END);
         assertThat(expired.expiresAt()).isEqualTo(expiresAt);
+        assertThat(expired.men().asOf()).isEqualTo(ready.men().asOf());
+        assertThat(expired.women().asOf()).isEqualTo(ready.women().asOf());
         assertThat(expired.men().rising()).isEmpty();
         assertThat(expired.women().rising()).isEmpty();
+        assertThat(summaries(output)).containsExactly(summary("men", 0, 0, 0, 0, 21, 6),
+                summary("women", 0, 0, 0, 0, 30, 6));
     }
 
     @Test
@@ -267,22 +307,47 @@ class FashionTrendServiceTest {
         assertThat(requests.get()).isEqualTo(2);
     }
 
-    private static ObjectNode response(LocalDate start, LocalDate end) {
+    static List<String> summaries(CapturedOutput output) {
+        String prefix = "Fashion trends refreshed: ";
+        return output.getAll().lines().filter(line -> line.contains(prefix))
+                .map(line -> line.substring(line.indexOf(prefix) + prefix.length())).toList();
+    }
+
+    private static String summary(String category, int asOfOnly, int otherDates, int zeroPrior, int nonPositive, int positive, int returned) {
+        return summary(END, category, asOfOnly, otherDates, zeroPrior, nonPositive, positive, returned);
+    }
+
+    static String summary(LocalDate target, String category, int asOfOnly, int otherDates, int zeroPrior, int nonPositive,
+            int positive, int returned) {
+        int comparable = nonPositive + positive;
+        return summary(target, category, asOfOnly, otherDates, zeroPrior, nonPositive, positive, returned,
+                comparable == 0 ? null : target, comparable, positive);
+    }
+
+    static String summary(LocalDate target, String category, int asOfOnly, int otherDates, int zeroPrior, int nonPositive,
+            int positive, int returned, LocalDate selected, int selectedComparable, int selectedPositive) {
+        return ("asOf=%s category=%s missingAsOfOnly=%d missingOtherDates=%d zeroPriorWeek=%d nonPositive=%d "
+                + "positiveBeforeLimit=%d returned=%d selectedAsOf=%s selectedComparable=%d selectedPositiveBeforeLimit=%d")
+                .formatted(target, category, asOfOnly, otherDates, zeroPrior, nonPositive, positive, returned,
+                        selected, selectedComparable, selectedPositive);
+    }
+
+    static ObjectNode response(LocalDate start, LocalDate end) {
         var body = JSON.createObjectNode().put("startDate", start.toString()).put("endDate", end.toString()).put("timeUnit", "date");
         body.putArray("results");
         return body;
     }
 
-    private static ArrayNode series(ObjectNode body, String word, LocalDate start, double prior, double recent) {
+    static ArrayNode series(ObjectNode body, String word, LocalDate start, double prior, double recent) {
         ObjectNode result = ((ArrayNode) body.path("results")).addObject().put("title", word);
         result.putArray("keyword").add(word);
         var days = result.putArray("data");
-        for (int d = 0; d < 14; d++) days.addObject().put("period", start.plusDays(d).toString()).put("ratio", d < 7 ? prior : recent);
+        for (int d = 0; d < 15; d++) days.addObject().put("period", start.plusDays(d).toString()).put("ratio", d < 8 ? prior : recent);
         return days;
     }
 
-    private static class TestClock extends Clock {
-        private Instant now = Instant.parse("2026-11-30T21:00:00Z");
+    static class TestClock extends Clock {
+        volatile Instant now = Instant.parse("2026-11-30T21:00:00Z");
         @Override public Instant instant() { return now; }
         @Override public ZoneId getZone() { return ZoneId.of("Asia/Seoul"); }
         @Override public Clock withZone(ZoneId zone) { return Clock.fixed(now, zone); }
