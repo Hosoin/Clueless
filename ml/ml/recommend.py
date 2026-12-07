@@ -183,10 +183,12 @@ WARM_RANGE: dict[str, tuple[float, float] | tuple[tuple[float, float], tuple[flo
     "원피스": ((20, 40), (12, 26)), "셔츠 원피스": (15, 28), "니트 원피스": (-5, 18),
 }
 WARM_MARGIN = 6.0  # 범위를 이만큼(°C) 벗어나면 그 옷 점수 0 → 그 코디는 후보에서 뺀다
-COLD_NEED_OUTER = 10.0  # 체감온도가 이보다 낮으면 겉옷(재킷·코트·패딩·점퍼)이 있어야 한다
+COLD_NEED_OUTER = 10.0  # 체감온도가 이보다 낮으면 "따뜻한 겉옷" 근거, 일교차 규칙의 기준
+# 12/7 10 → 18: 12월 체감 12°C에 하루 5벌이 모두 상의+하의로 나왔다 (겨울인데 겉옷이 없어 어색). 재킷이 맞는 범위(19°C)까지는 겉옷 필수
+NEED_OUTER_BELOW = 18.0  # 체감온도가 이보다 낮으면 겉옷(재킷·코트·패딩·점퍼)이 있어야 한다
 WARM_OUTERS = {"재킷", "코트", "패딩", "점퍼"}
 BIG_SWING = 10.0  # 일교차가 이 이상이면 겉옷 근거
-SWING_LAYER_BONUS = 0.15  # 일교차가 큰데 겉옷이 필수는 아닌 날(체감 10°C 이상), 벗기 쉬운 겉옷(카디건·재킷 등)이 없는 코디 감점
+SWING_LAYER_BONUS = 0.15  # 일교차가 큰데 겉옷이 필수는 아닌 날(체감 18°C 이상), 벗기 쉬운 겉옷(카디건·재킷 등)이 없는 코디 감점
 LONG_BY_DEFAULT = {"니트"}  # 소매를 모르면 긴팔로 본다 (니트는 대부분 긴팔. 다른 종류는 넘겨짚지 않음)
 HOT_FEELS = 25.0  # 체감온도가 이 이상이면 기온 범위를 조금이라도 벗어난 상의·원피스(긴팔 티·셔츠, 후드 등)가 든 코디도 뺀다
 LIGHT_COLORS = {"화이트", "아이보리", "베이지"}  # 비 오는 날 하의·원피스에서 피하는 색
@@ -239,7 +241,7 @@ def weather_scores(outfits: list[Outfit], weather: dict | None, strict: bool = F
         s = float(np.mean(fits)) if fits else 0.5
         outers = [it for it in o["items"] if it["category"] == "아우터" and (front_sub(it) in WARM_OUTERS or not it.get("subcategory"))]
         why: list[str] = []
-        if feels < COLD_NEED_OUTER and not outers:
+        if feels < NEED_OUTER_BELOW and not outers:
             s -= 0.4
             cold_off[i] = True
         if any(f == 0 for f in fits):
@@ -249,13 +251,13 @@ def weather_scores(outfits: list[Outfit], weather: dict | None, strict: bool = F
         layers = [it for it in o["items"] if it["category"] == "아우터"]  # 카디건·조끼(덧입기)도 내부에서는 아우터
         if outers and swing >= BIG_SWING and weather["min"] < COLD_NEED_OUTER + 7:
             why.append(f"일교차가 {swing:.0f}°C로 커서 겉옷을 넣었어요.")
-        elif swing >= BIG_SWING and feels >= COLD_NEED_OUTER and weather["min"] < COLD_NEED_OUTER + 7:
+        elif swing >= BIG_SWING and feels >= NEED_OUTER_BELOW and weather["min"] < COLD_NEED_OUTER + 7:
             if layers:  # 낮엔 벗고 아침·저녁엔 걸치기
                 why.append(f"일교차가 {swing:.0f}°C로 커서 벗기 쉬운 겉옷을 넣었어요.")
             else:
                 s -= SWING_LAYER_BONUS
-        elif outers and feels < COLD_NEED_OUTER:
-            why.append(f"체감 {feels:.0f}°C라 따뜻한 겉옷을 넣었어요.")
+        elif outers and feels < NEED_OUTER_BELOW:
+            why.append(f"체감 {feels:.0f}°C라 {'따뜻한 ' if feels < COLD_NEED_OUTER else ''}겉옷을 넣었어요.")
         lower = [color_dist(it) for it in o["items"] if it["category"] in {"하의", "원피스"}]
         if weather.get("rain") or weather.get("snow"):
             if any(d and max(d, key=d.get) in LIGHT_COLORS for d in lower):
