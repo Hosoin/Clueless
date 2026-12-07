@@ -37,7 +37,9 @@ QUALITY = "medium"
 # 품질 기준 (12/1, fruits 35장: 정상 15 + 어려운 실사진 15 + 색을 바꾸게 한 실패 5)
 # 정상은 유사도 0.766~0.947·색 차이 1~9, 색 바꿈 실패는 유사도 0.64~0.85(유사도로는 일부 놓침)·색 차이 63~93
 # shortcut: 작은 로고가 다른 브랜드로 바뀐 경우(유사도 0.795, 색 차이 7)는 두 기준으로 못 잡는다
-MIN_SIMILARITY = 0.75  # 원본 크롭과 결과의 FashionCLIP 코사인 유사도 (일부만 찍혀 다른 옷을 지어낸 경우 0.70)
+# 12/7 0.75 → 0.70: 주말 실사용 43벌 중 구겨지거나 접힌 사진 5벌이 0.71~0.75로 떨어졌는데 결과는 모두 같은 옷이었다
+# shortcut: 서로 다른 옷끼리도 0.71까지 나온 적이 있다(12쌍 132조합 중 최고), 다른 옷이 통과하는 사례가 보이면 다시 올린다
+MIN_SIMILARITY = 0.70  # 원본 크롭과 결과의 FashionCLIP 코사인 유사도
 MAX_COLOR_SHIFT = 25.0  # 옷 픽셀 중앙값 색의 Lab 거리(ΔE). 색이 바뀌면 60 이상
 PRICE_PER_M = {"text": 5.0, "image_in": 8.0, "image_out": 30.0}  # gpt-image-2.5 flare·sunburst 공통 Global 단가 ($/1M 토큰)
 
@@ -274,10 +276,11 @@ def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | No
 
     photo_color: 분석이 사진에서 고른 색(백엔드가 meta_json.color_name에서 보냄), color: 사용자가 확인 카드에서 고른 색.
     둘이 다르고 사진의 옷 색(중앙값)도 사용자 색이 아니면 사용자가 색을 바꾼 것이고, 정리 프롬프트가 사용자 색으로 그리므로
-    - 색: 결과 색이 원본 사진 색보다 사용자 색(앱 견본)에 더 가까우면 통과
+    - 색: 결과 색의 이름이 사용자 색이거나, 결과가 원본보다 사용자 색(앱 견본)에 가까워졌으면 통과
+      (12/7 전에는 결과가 원본보다 견본에 더 가까워야 했다: 견본은 한 점이라 차콜 → 블랙처럼 가까운 색은 잘 칠해져도 떨어졌다)
     - 모양: 색이 바뀌면 FashionCLIP 유사도가 낮아지므로 흑백으로 바꿔 비교 (다른 옷을 지어내면 흑백이어도 낮음)
     같거나 photo_color가 없으면 지금처럼 원본 크롭과 비교 (유사도 ≥ MIN_SIMILARITY, 색 차이 ≤ MAX_COLOR_SHIFT)."""
-    from ml.vocab import FRONT_COLORS, _lab
+    from ml.vocab import FRONT_COLORS, _lab, nearest_front_color
 
     shift = color_shift(clf, crop, garment_on_white)
     override, src = recolor_wanted(clf, crop, color, photo_color)
@@ -292,7 +295,8 @@ def judge(clf, crop: Image.Image, garment_on_white: Image.Image, color: str | No
     hex_ = FRONT_COLORS[color]
     target = _lab([int(hex_[i:i + 2], 16) for i in (1, 3, 5)])
     # 원본이나 결과에서 옷 색을 못 재면 사용자 색으로 바뀌었는지 알 수 없으니 실패
-    toward_user = out is not None and src is not None and np.linalg.norm(_lab(out) - target) < np.linalg.norm(_lab(out) - _lab(src))
+    toward_user = out is not None and src is not None and (
+        nearest_front_color(out) == color or np.linalg.norm(_lab(out) - target) < np.linalg.norm(_lab(src) - target))
     return bool(sim >= MIN_SIMILARITY and toward_user), sim, shift, True
 
 
@@ -309,9 +313,16 @@ def fail_reasons(ok: bool, sim: float, shift: float, recolored: bool) -> list[st
 
 
 def similarity(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:
-    """원본 크롭과 결과(배경을 지우고 흰 배경에 둔 옷)의 FashionCLIP 코사인 유사도."""
-    a, b = clf.embed(crop.convert("RGB")), clf.embed(garment_on_white.convert("RGB"))
-    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
+    """원본 크롭과 결과(배경을 지우고 흰 배경에 둔 옷)의 FashionCLIP 코사인 유사도.
+    원본을 0·90·180·270도로 돌려 본 것 중 가장 높은 값: 정리 결과는 늘 똑바로 선 옷이라, 옆으로 눕혀 찍은 사진은 같은 옷이어도
+    그대로 비교하면 낮게 나온다 (12/7 누운 패딩 0.65 → 0.82). 서로 다른 옷은 돌려도 거의 안 오른다 (132쌍 평균 +0.008, 최고 그대로)."""
+    crop, b = crop.convert("RGB"), clf.embed(garment_on_white.convert("RGB"))
+    b = b / np.linalg.norm(b)
+    best = -1.0
+    for turn in range(4):
+        a = clf.embed(crop.rotate(turn * 90, expand=True, fillcolor="white") if turn else crop)
+        best = max(best, float(np.dot(a, b) / np.linalg.norm(a)))
+    return best
 
 
 def to_png(image: Image.Image) -> bytes:

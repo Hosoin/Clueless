@@ -349,7 +349,7 @@ class RecommendResponse(BaseModel):
 
 class TidyResult(BaseModel):
     image_webp_base64: str  # 옷장 화면용 (정사각 1024, 베이지 배경, WebP). 백엔드가 closet-images/tidy/…webp에 저장
-    passed: bool  # 같은 옷·같은 색인지 (유사도 0.75 이상 + 색 차이 25 이하). false면 백엔드는 크롭을 그대로 쓴다
+    passed: bool  # 같은 옷·같은 색인지 (유사도 0.70 이상 + 색 차이 25 이하). false면 백엔드는 크롭을 그대로 쓴다
     similarity: float  # 원본 크롭과 결과의 FashionCLIP 유사도 (배경 제거 후)
     color_shift: float  # 원본 크롭과 결과의 옷 색 차이 (Lab ΔE, 정상 10 이하)
     description: str  # 프롬프트에 넣은 영어 옷 설명

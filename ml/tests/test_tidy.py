@@ -53,8 +53,8 @@ assert shown.mode == "RGB" and shown.getpixel((2, 2)) == tidy.DISPLAY_BG
 assert shown.size == (tidy.CANVAS, tidy.CANVAS) and shown.getpixel((tidy.CANVAS // 2, round(tidy.CANVAS * 0.12))) != tidy.DISPLAY_BG
 assert "{" not in tidy.build_prompt("원피스", version="v1")[0]
 
-# 품질 기준: 유사도 0.75 이상 + 색 차이 25 이하 (12/1 실측: 정상 0.766·색 차이 9 이하, 색 바꿈 63 이상)
-assert tidy.passed(0.766, 9.1) and not tidy.passed(0.85, 63) and not tidy.passed(0.70, 3)
+# 품질 기준: 유사도 0.70 이상 + 색 차이 25 이하 (12/1 실측: 정상 0.766·색 차이 9 이하, 색 바꿈 63 이상. 12/7 구겨진 실사진 0.71~0.75도 통과)
+assert tidy.passed(0.766, 9.1) and not tidy.passed(0.85, 63) and tidy.passed(0.71, 3) and not tidy.passed(0.69, 3)
 
 # 사용자가 색을 바꾼 옷 (사진 블랙 → 사용자 그레이): 결과가 그레이면 통과, 원본처럼 블랙이면 실패. 색을 안 바꿨으면 지금 기준 그대로
 class _Mask:
@@ -80,6 +80,26 @@ ok, _, shift, recolored = tidy.judge(_Clf(), black, gray, "그레이", "블랙")
 assert ok and recolored and shift > tidy.MAX_COLOR_SHIFT  # 원본과는 색이 달라도 사용자 색으로 바뀌었으면 통과
 assert not tidy.judge(_Clf(), black, black, "그레이", "블랙")[0]  # 사용자 색으로 안 바뀌었으면 실패
 assert not tidy.judge(_Clf(), black, gray, "블랙", "블랙")[0]  # 색을 안 바꿨는데 결과 색이 바뀌면 실패 (지금 기준)
+# 옆으로 눕혀 찍은 사진: 결과는 똑바로 선 옷이라, 원본을 돌려 본 것 중 가장 닮은 값을 쓴다
+_up = Image.new("RGB", (64, 64), "white")
+ImageDraw.Draw(_up).rectangle([24, 4, 40, 40], fill=(30, 34, 53))  # 위쪽에 치우친 세로 옷
+_lying = _up.rotate(90)
+_plain = lambda im: (lambda v: float(v[0] @ v[1] / np.linalg.norm(v[0]) / np.linalg.norm(v[1])))([_Clf().embed(im), _Clf().embed(_up)])  # noqa: E731
+assert tidy.similarity(_Clf(), _lying, _up) > _plain(_lying) and abs(tidy.similarity(_Clf(), _lying, _up) - 1.0) < 1e-6
+assert abs(tidy.similarity(_Clf(), _up, _up) - 1.0) < 1e-6
+# 가까운 색으로 바꾼 옷 (12/7 실사용: 짙은 회색 니트를 블랙으로): 결과가 견본(남색 도는 검정)보다 원본에 더 가까워도 색 이름이 블랙이면 통과
+from ml.vocab import FRONT_COLORS, _lab, nearest_front_color  # noqa: E402
+
+charcoal, jet = Image.new("RGB", (64, 64), (52, 54, 62)), Image.new("RGB", (64, 64), (34, 31, 28))
+_swatch = _lab([int(FRONT_COLORS["블랙"][i:i + 2], 16) for i in (1, 3, 5)])
+assert nearest_front_color((52, 54, 62)) == "차콜" and nearest_front_color((34, 31, 28)) == "블랙"
+assert np.linalg.norm(_lab((34, 31, 28)) - _swatch) > np.linalg.norm(_lab((34, 31, 28)) - _lab((52, 54, 62)))  # 예전 기준이면 실패하던 경우
+ok, _, _, recolored = tidy.judge(_Clf(), charcoal, jet, "블랙", "그레이")
+assert ok and recolored
+# 색 이름은 못 미쳐도 원본보다 사용자 색에 가까워졌으면 통과 (네이비 → 그레이: 결과가 중간 회색)
+navy, mid = Image.new("RGB", (64, 64), (38, 50, 79)), Image.new("RGB", (64, 64), (90, 92, 98))
+assert nearest_front_color((90, 92, 98)) != "그레이" and tidy.judge(_Clf(), navy, mid, "그레이", "네이비")[0]
+assert not tidy.judge(_Clf(), navy, Image.new("RGB", (64, 64), (20, 24, 40)), "그레이", "네이비")[0]  # 더 멀어졌으면 실패
 assert not tidy.judge(_Clf(), black, gray, "그레이")[3]  # 분석 색을 모르면(백엔드 배포 전) 지금 기준
 assert tidy.judge(_Clf(), black, black, "블랙", "블랙")[0]
 # 분석은 네이비라 했지만 사진의 옷 색은 이미 블랙 견본에 가장 가까움(12/3 실사용 #158): 색을 바꾼 것이 아니므로 보통 기준
