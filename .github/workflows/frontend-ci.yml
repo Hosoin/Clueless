@@ -2,10 +2,10 @@ name: Frontend CI
 
 on:
   pull_request:
-    branches: [frontend, main]
+    branches: [frontend-dev, frontend, main]
     paths: ["frontend/**", ".github/workflows/frontend-ci.yml"]
   push:
-    branches: [frontend]
+    branches: [frontend-dev, frontend]
     paths: ["frontend/**"]
 
 concurrency:

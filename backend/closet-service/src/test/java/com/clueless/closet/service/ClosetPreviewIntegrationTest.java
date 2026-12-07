@@ -65,7 +65,8 @@ class ClosetPreviewIntegrationTest {
     private static final long ITEM = 9_007_199_254_740_993L;
     private static final String OWNER_KEY = OWNER + "/items/a.webp";
     private static final String SQL = """
-            SELECT image_blob FROM public.closet_items
+            SELECT CASE WHEN tidy_status = 'DONE' AND NULLIF(btrim(tidy_blob), '') IS NOT NULL THEN tidy_blob ELSE image_blob END
+            FROM public.closet_items
             WHERE user_id = ? AND id = ? AND status = 'CONFIRMED' AND disp_yn = 'Y'
             """;
     private static final byte[] WEBP = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA");
@@ -250,7 +251,7 @@ class ClosetPreviewIntegrationTest {
     private static MockHttpSession member(long id) {
         var now = Instant.now();
         var token = new OidcIdToken("synthetic", now, now.plusSeconds(60), Map.of("sub", "preview-test-" + id));
-        return session(new ClosetOidcUser(new DefaultOidcUser(AuthorityUtils.NO_AUTHORITIES, token), id));
+        return session(new ClosetOidcUser(new DefaultOidcUser(AuthorityUtils.NO_AUTHORITIES, token), id, false));
     }
 
     private static MockHttpSession session(Object principal) {

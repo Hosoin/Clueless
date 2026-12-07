@@ -1,57 +1,57 @@
-// 코디 올리기 / 글 수정 창의 내용 (입은 기록과 커뮤니티에서 같이 씀). 여는 함수는 src/sheets.tsx의 writeSheet
-import { useState } from 'react'
-import type { Hist, Item, Post } from '../data/types'
-import { Thumbs } from './Ph'
-import { S, byId, dayLabel, emit, hexOf } from '../store'
-import { go } from '../nav'
-import { closeAll, toast } from '../ui'
+// 내 OOTD 글 수정 창의 내용 (글 보기의 [수정]). 여는 함수는 src/sheets.tsx의 writeSheet
+// 12/2 친구 개편: 새 글은 커뮤니티의 '오늘 코디 올리기'(CommunityOotd.tsx)로만 올린다. 그래서 이 창은 글 수정만 한다.
+// 12/4 OOTD API 연결: PATCH /api/community/posts/{id} (multipart). 바꾼 것만 보낸다(설명만, 사진만, 둘 다). 사진을 빼는 기능은 없다(명세)
+// 공개 범위(전체 공개·팔로워만)와 챌린지 참여는 없앴다: 글은 늘 친구에게만 보이고 챌린지는 커뮤니티에서 빠졌다
+import { useEffect, useRef, useState } from 'react'
+import { CAPTION_MAX, charCount } from '../api/ootd'
+import { shrinkPostPhoto } from '../image'
+import type { OotdPostView } from '../queries/ootd'
+import { useUpdatePost } from '../queries/ootd'
+import { askPermission, closeAll, toast } from '../ui'
 
-/** 기록의 옷 중 옷장에 있는 옷만. 서버(API) 데이터가 어긋나 기록에만 남은 옷 id가 있어도 화면이 멈추지 않게 건너뛴다 */
-const wornItems = (x: Hist) => x.ids.map((id) => byId(id)).filter((it): it is Item => !!it)
-/** 입은 기록의 옷 이름을 ' + '로 이은 글자 (글 제목·본문을 비워 두면 이것을 씀) */
-const names = (x: Hist) => wornItems(x).map((it) => it.name).join(' + ')
-
-/** 코디 올리기·글 수정 창의 내용. 창을 여는 함수 writeSheet는 src/sheets.tsx에 있다 (코드 리뷰 29번) */
-export function Write({ h, edit }: { h?: Hist | null; edit?: Post }) {
-  const [pick, setPick] = useState<Hist | null>(edit ? null : h || S.history[0])
-  const [cap, setCap] = useState(edit ? edit.body : '')
-  const [ch, setCh] = useState(edit ? edit.ch : false)
-  const [scope, setScope] = useState(edit ? edit.scope || S.defScope : S.defScope)
-  const ok = () => {
-    const text = cap.trim()
-    if (edit) { edit.body = text || edit.body; edit.t = (text || edit.t).slice(0, 26); edit.scope = scope; edit.ch = ch; closeAll(); toast('글을 고쳤어요'); return emit() }
-    const ps = pick ? wornItems(pick) : []
-    if (!ps.length) return toast('올릴 옷을 찾지 못했어요. 다른 코디를 골라 주세요')
-    // 사진 없는 글은 올리지 않는다: 코디의 옷이 모두 사진이 있어야 한다.
-    // 글 사진은 첫 번째 옷의 사진이라, 비어 있으면 커뮤니티·MY·글 보기에서 그림이 깨진다 (코드 리뷰 16번).
-    // 지워져서 찾을 수 없는 옷도 사진이 없는 것으로 본다.
-    if (!pick!.ids.every((id) => byId(id)?.img)) return toast('사진이 없는 옷이 있는 코디는 올릴 수 없어요')
-    const first = ps[0]
-    // 새 글은 댓글 없이(cmList: []) 시작한다. 전에는 withComments가 내 글이라고 예시 댓글(MY_CMTS)을 채워서,
-    // '방금' 올린 글에 남이 '2일 전'에 쓴 댓글이 달려 있고 댓글 수(cmts)는 0으로 보였다 (코드 리뷰 11/27 7번)
-    S.posts.unshift({ id: ++S.pid, mine: true, user: S.me.handle, img: first.img || '', pos: '50% 50%', min: 0, ago: '방금', ch, scope, likes: 0, cmts: 0,
-      t: (text || names(pick!)).slice(0, 26), body: text || names(pick!),
-      wear: ps.map((it) => [it.name, hexOf(it), it.id, 'same']), cmList: [] })
-    closeAll(); S.myTab = 'posts'; go('/my'); toast('올렸어요. MY에서 고치거나 지울 수 있어요')
+/** 글 수정 창의 내용: 사진과 설명을 고친다 (12/3, 정책 #180: 사진·본문 모두 수정 가능).
+ *  - [사진 바꾸기]로 새 사진을 고르면 미리 보여 주고, 저장할 때 비율 그대로 긴 변 1280px JPEG로 줄여 글의 사진을 바꾼다(image.ts shrinkPostPhoto)
+ *  - 설명은 공백만으로는 저장할 수 없어(정책) 비우면 [저장]이 꺼진다. 500자(글자 수 기준)까지
+ *  - 아무것도 안 바꿨으면 서버에 보내지 않고 닫는다. 보내는 동안 [저장]을 막는다
+ *  - 저장하지 않고 닫으면 새로 고른 사진의 메모리(blob 주소)를 돌려준다
+ *  창을 여는 함수 writeSheet는 src/sheets.tsx에 있다 (코드 리뷰 29번) */
+export function Write({ edit }: { edit: OotdPostView }) {
+  const update = useUpdatePost()
+  const [cap, setCap] = useState(edit.caption)
+  // 새로 고른 사진: 보낼 파일과 미리보기 blob 주소. 안 바꿨으면 null
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
+  const file = useRef<HTMLInputElement>(null)
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
+  const pick = (f?: File) => {
+    if (!f) return
+    setPhoto({ file: f, url: URL.createObjectURL(f) })
+  }
+  const tooLong = charCount(cap) > CAPTION_MAX
+  const changed = cap !== edit.caption || !!photo
+  // 사진을 줄이는 중인지 (보내기 전 잠깐)
+  const [shrinking, setShrinking] = useState(false)
+  const busy = shrinking || update.isPending
+  const save = async () => {
+    if (!cap.trim() || tooLong || busy) return
+    if (!changed) { closeAll(); return }
+    let small: File | undefined
+    if (photo) { setShrinking(true); small = await shrinkPostPhoto(photo.file).finally(() => setShrinking(false)) }
+    update.mutate(
+      { postId: edit.postId, ...(cap !== edit.caption ? { caption: cap } : {}), ...(small ? { photo: small } : {}) },
+      { onSuccess: () => { closeAll(); toast('글을 수정했어요') } },
+    )
   }
   return (
     <>
-      <h3>{edit ? '글 수정' : '코디 올리기'}</h3><p>{edit ? '설명과 공개 범위를 바꿀 수 있어요' : '입은 기록에서 올릴 코디를 골라 주세요'}</p>
-      {!edit && (
-        <div className="pick">
-          {S.history.map((x, i) => (
-            <button key={i} className={x === pick ? 'on' : ''} onClick={() => setPick(x)}>
-              <Thumbs ids={x.ids} />
-              <span><p>{names(x)}</p><p className="d">{dayLabel(x.ago)}</p></span>
-            </button>
-          ))}
-        </div>
-      )}
-      <label className="field2"><span>설명</span><textarea maxLength={120} placeholder="이 코디 이야기를 적어 주세요" value={cap} onChange={(e) => setCap(e.target.value)} /></label>
-      <h4>공개 범위</h4>
-      <div className="opts">{['전체 공개', '팔로워만'].map((x) => <button key={x} className={`opt ${scope === x ? 'on' : ''}`} onClick={() => setScope(x)}>{x}</button>)}</div>
-      <button className="tg" aria-pressed={ch} style={{ marginBottom: 16 }} onClick={() => setCh(!ch)}>1년 안 입은 옷 꺼내 입기 챌린지에 참여</button>
-      <button className="btn solid full" onClick={ok}>{edit ? '저장' : '올리기'}</button>
+      <h3>글 수정</h3><p>친구들에게 보이는 사진과 설명을 고칠 수 있어요</p>
+      <div className="wr-photo">
+        <img src={photo?.url ?? edit.imageUrl} alt="글 사진" style={{ objectPosition: '50% 40%' }} />
+        <button className="btn" onClick={() => askPermission('photos', () => file.current?.click(), '사진을 바꾸려면 사진 보관함과 파일에 접근해야 해요. 고른 사진만 올라가요.')}>사진 바꾸기</button>
+      </div>
+      <input type="file" ref={file} accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />
+      <label className="field2"><span>설명</span><textarea maxLength={CAPTION_MAX * 2} placeholder="이 코디 이야기를 적어 주세요" value={cap} onChange={(e) => setCap(e.target.value)} /></label>
+      {tooLong && <p className="note">설명은 {CAPTION_MAX}자까지 쓸 수 있어요</p>}
+      <button className="btn solid full" disabled={!cap.trim() || tooLong || busy} onClick={() => { void save() }}>{busy ? '저장하는 중' : '저장'}</button>
     </>
   )
 }

@@ -134,5 +134,53 @@ assert mask_fill(solid) == 1.0
 assert mask_fill(scattered) < 0.05
 assert mask_fill(np.zeros((10, 10), bool)) == 0.0
 
+# 데이터셋 선별: 깨끗한 크롭 / 조각난 크롭 / 가장자리에 걸린 근접 사진 / 사람이 입은 사진
+from ml.select_clean import judge, metrics  # noqa: E402
+
+assert judge({**metrics(solid), "worn": -0.03}) == []
+assert "조각남" in judge({**metrics(scattered), "worn": -0.03})
+full = np.ones((100, 100), bool)
+assert {"가장자리에 걸림", "화면을 꽉 채움"} <= set(judge({**metrics(full), "worn": -0.03}))
+assert judge({**metrics(solid), "worn": 0.02}) == ["사람이 입음"]
+
+# 휴대폰 화면 캡처: 위아래 검은 띠(상태 표시줄·사진 넘김 점 포함)는 잘라 내고, 일반 사진의 검은 배경·옷은 그대로
+from PIL import Image as _Image  # noqa: E402
+
+from ml.background import trim_screen_bars  # noqa: E402
+
+shot = np.full((932, 432, 3), 12, np.uint8)  # JPEG라 검정이 0이 아님
+shot[0] = 200  # 맨 윗줄 밝은 선 (크기 줄이기·압축 흔적)
+shot[20:40, 20:70] = 255  # 상태 표시줄 시계
+shot[20:40, 370:420] = 255  # 신호·배터리 아이콘 (시계와 합쳐 줄의 23%, 실제 캡처는 13~20%)
+shot[200:700] = 180  # 가운데 사진
+shot[880:884, 200:212] = 255  # 사진 넘김 점
+assert trim_screen_bars(_Image.fromarray(shot)).size == (432, 500)
+dark_photo = np.full((620, 620, 3), 10, np.uint8)
+dark_photo[100:500, 200:400] = 30  # 검은 배경의 검은 바지 (정사각 사진은 캡처로 보지 않음)
+assert trim_screen_bars(_Image.fromarray(dark_photo)).size == (620, 620)
+assert trim_screen_bars(_Image.fromarray(np.full((932, 432, 3), 200, np.uint8))).size == (432, 932)  # 띠 없는 세로 이미지
+# 실제 업로드: FE가 1024 정사각형으로 맞추며 흰 여백을 붙인다 (frontend/src/image.ts) → 여백을 떼야 캡처로 알아본다
+from ml.background import strip_white_padding  # noqa: E402
+
+shot_img = _Image.fromarray(shot).resize((475, 1024))
+fe = _Image.new("RGB", (1024, 1024), "white")
+fe.paste(shot_img, ((1024 - 475) // 2, 0))
+assert trim_screen_bars(fe).size == (1024, 1024)  # 여백이 붙은 채로는 캡처로 못 알아봄 (12/2 실사용 9장이 그대로 올라간 원인)
+assert strip_white_padding(fe).size == (475, 1024)
+assert trim_screen_bars(strip_white_padding(fe)).height < 600  # 위아래 검은 띠가 잘림
+plain = np.full((300, 300, 3), 120, np.uint8)
+assert strip_white_padding(_Image.fromarray(plain)).size == (300, 300)  # 여백 없는 사진은 그대로
+
+# 다시 찍기 이유: 착용 사진이 먼저, 그다음 너무 작음, 배경 제거 실패
+from ml.garment import retake_reason  # noqa: E402
+
+assert retake_reason(0.04, 0.5, 0.9) == "worn"  # 실사용 착용 사진 점수 +0.042
+assert retake_reason(-0.05, 0.10, 0.9) == "small" and retake_reason(-0.05, 0.5, 0.2) == "bg_fail"
+assert retake_reason(-0.05, 0.003, 0.03) == "low_contrast" and retake_reason(-0.05, 0.02, 0.5) == "small"  # 거의 못 찾음 vs 작게 찍힘
+assert retake_reason(0.04, 0.003, 0.03) == "worn"  # 착용 사진이 먼저
+assert retake_reason(-0.014, 0.5, 0.9) is None  # 실사용 비착용 사진 중 가장 높은 점수
+assert retake_reason(-0.05, 0.5, 0.9, 0.055) == "cluttered"  # 12/3 실사용: 의자에 걸친 패딩 + 가방
+assert retake_reason(0.04, 0.5, 0.9, 0.055) == "worn" and retake_reason(-0.05, 0.5, 0.9, -0.007) is None  # 착용이 먼저, fruits 상위 1%는 통과
+
 print("ok")
 
