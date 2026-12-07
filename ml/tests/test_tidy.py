@@ -80,6 +80,13 @@ ok, _, shift, recolored = tidy.judge(_Clf(), black, gray, "그레이", "블랙")
 assert ok and recolored and shift > tidy.MAX_COLOR_SHIFT  # 원본과는 색이 달라도 사용자 색으로 바뀌었으면 통과
 assert not tidy.judge(_Clf(), black, black, "그레이", "블랙")[0]  # 사용자 색으로 안 바뀌었으면 실패
 assert not tidy.judge(_Clf(), black, gray, "블랙", "블랙")[0]  # 색을 안 바꿨는데 결과 색이 바뀌면 실패 (지금 기준)
+# 옆으로 눕혀 찍은 사진: 결과는 똑바로 선 옷이라, 원본을 돌려 본 것 중 가장 닮은 값을 쓴다
+_up = Image.new("RGB", (64, 64), "white")
+ImageDraw.Draw(_up).rectangle([24, 4, 40, 40], fill=(30, 34, 53))  # 위쪽에 치우친 세로 옷
+_lying = _up.rotate(90)
+_plain = lambda im: (lambda v: float(v[0] @ v[1] / np.linalg.norm(v[0]) / np.linalg.norm(v[1])))([_Clf().embed(im), _Clf().embed(_up)])  # noqa: E731
+assert tidy.similarity(_Clf(), _lying, _up) > _plain(_lying) and abs(tidy.similarity(_Clf(), _lying, _up) - 1.0) < 1e-6
+assert abs(tidy.similarity(_Clf(), _up, _up) - 1.0) < 1e-6
 # 가까운 색으로 바꾼 옷 (12/7 실사용: 짙은 회색 니트를 블랙으로): 결과가 견본(남색 도는 검정)보다 원본에 더 가까워도 색 이름이 블랙이면 통과
 from ml.vocab import FRONT_COLORS, _lab, nearest_front_color  # noqa: E402
 

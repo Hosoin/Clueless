@@ -313,9 +313,16 @@ def fail_reasons(ok: bool, sim: float, shift: float, recolored: bool) -> list[st
 
 
 def similarity(clf, crop: Image.Image, garment_on_white: Image.Image) -> float:
-    """원본 크롭과 결과(배경을 지우고 흰 배경에 둔 옷)의 FashionCLIP 코사인 유사도."""
-    a, b = clf.embed(crop.convert("RGB")), clf.embed(garment_on_white.convert("RGB"))
-    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
+    """원본 크롭과 결과(배경을 지우고 흰 배경에 둔 옷)의 FashionCLIP 코사인 유사도.
+    원본을 0·90·180·270도로 돌려 본 것 중 가장 높은 값: 정리 결과는 늘 똑바로 선 옷이라, 옆으로 눕혀 찍은 사진은 같은 옷이어도
+    그대로 비교하면 낮게 나온다 (12/7 누운 패딩 0.65 → 0.82). 서로 다른 옷은 돌려도 거의 안 오른다 (132쌍 평균 +0.008, 최고 그대로)."""
+    crop, b = crop.convert("RGB"), clf.embed(garment_on_white.convert("RGB"))
+    b = b / np.linalg.norm(b)
+    best = -1.0
+    for turn in range(4):
+        a = clf.embed(crop.rotate(turn * 90, expand=True, fillcolor="white") if turn else crop)
+        best = max(best, float(np.dot(a, b) / np.linalg.norm(a)))
+    return best
 
 
 def to_png(image: Image.Image) -> bytes:
