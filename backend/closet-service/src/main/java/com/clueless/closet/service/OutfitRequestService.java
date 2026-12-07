@@ -5,10 +5,13 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 
+import com.clueless.closet.notification.NotificationEvent;
+import com.clueless.closet.notification.NotificationPublisher;
 import com.clueless.closet.repository.OutfitRequestRepository;
 import com.clueless.closet.repository.OutfitRequestRepository.ItemRow;
 import com.clueless.closet.repository.OutfitRequestRepository.ProposalRow;
 import com.clueless.closet.repository.OutfitRequestRepository.RequestRow;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -21,10 +24,18 @@ public class OutfitRequestService {
 
     private final OutfitRequestRepository requests;
     private final ClosetPreviewBlobClient blobs;
+    private final NotificationPublisher notifications;
 
     public OutfitRequestService(OutfitRequestRepository requests, ClosetPreviewBlobClient blobs) {
+        this(requests, blobs, NotificationPublisher.disabled());
+    }
+
+    @Autowired
+    public OutfitRequestService(OutfitRequestRepository requests, ClosetPreviewBlobClient blobs,
+            NotificationPublisher notifications) {
         this.requests = requests;
         this.blobs = blobs;
+        this.notifications = notifications;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -40,7 +51,10 @@ public class OutfitRequestService {
         if (targetDate.isBefore(LocalDate.now(SEOUL))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        return requests.insert(actor, title, targetDate, occasion, note, recipients, items);
+        long requestId = requests.insert(actor, title, targetDate, occasion, note, recipients, items);
+        var event = NotificationEvent.outfitRequestReceived(requestId);
+        recipients.forEach(recipient -> notifications.afterCommit(recipient, event));
+        return requestId;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -113,6 +127,9 @@ public class OutfitRequestService {
         if (!requests.markSubmitted(id, proposalId, actor)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
+        if (!proposal.submitted()) {
+            notifications.afterCommit(request.owner(), NotificationEvent.proposalSubmitted(id, proposalId));
+        }
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -128,6 +145,9 @@ public class OutfitRequestService {
         requests.clearOtherSelection(id, proposalId);
         if (!requests.markSelected(id, proposalId, actor)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        if (!proposal.selected()) {
+            notifications.afterCommit(proposal.recipient(), NotificationEvent.proposalSelected(id, proposalId));
         }
     }
 

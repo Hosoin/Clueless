@@ -136,8 +136,8 @@ class FriendApiTests {
         mvc.perform(get(FRIENDS).session(member)).andExpect(status().isOk()).andExpect(content().json("""
                 {"friends":[{"friendId":"%d","nickName":"별이","sharedItemCount":2}]}
                 """.formatted(OTHER), JsonCompareMode.STRICT));
-        when(friends.resolve(MEMBER, RELATION_ID, true)).thenReturn(true, false);
-        when(friends.resolve(MEMBER, RELATION_ID, false)).thenReturn(true);
+        when(friends.accept(MEMBER, RELATION_ID)).thenReturn(Optional.of(OTHER), Optional.empty());
+        when(friends.reject(MEMBER, RELATION_ID)).thenReturn(true);
         when(friends.cancel(MEMBER, RELATION_ID)).thenReturn(true, false);
         when(friends.unfriend(MEMBER, OTHER)).thenReturn(true, false);
         write(json(patch(RELATION, RELATION_ID), "{\"action\":\"accept\"}")).andExpect(status().isNoContent());

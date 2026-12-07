@@ -82,6 +82,18 @@ public class OpenApiDocs {
                     클루리스 세션을 폐기한다 (Google 세션은 유지). GET은 로그아웃하지 않는다.""", true)
                     .responses(responses(plain("204", "로그아웃됨"), plain("403", "CSRF 없음·틀림 (로그아웃 안 됨)")));
 
+            doc(api, "/api/notifications/stream", PathItem.HttpMethod.GET, "실시간 알림 스트림 (SSE)", """
+                    유효한 로그인 세션 쿠키(`JSESSIONID`)가 필요하다. 요청 본문·파라미터·CSRF 토큰은 필요 없다.
+                    친구 신청·수락, 코디 부탁 수신, 제안 최초 제출·채택 시 관련 조회 API를 다시 호출하라는 신호를 보낸다.
+                    연결 직후와 이후 20초마다 `: ping` 주석을 보낸다. 연결이 끊긴 동안의 이벤트는 재전송하지 않는다.""", false)
+                    .responses(responses(new ApiResponse().description("실시간 알림 스트림 (UTF-8, 연결 유지)")
+                                    .addHeaderObject("Cache-Control", new Header().schema(new StringSchema()).example("no-store"))
+                                    .content(new Content().addMediaType("text/event-stream", new MediaType()
+                                            .schema(new StringSchema()).example(": ping\n\nevent: friend-request\ndata: {\"relationId\":\"501\"}\n\n"))),
+                            plain("401", "유효한 로그인 세션 쿠키 없음"), plain("503", "연결 한도 초과 또는 스트림 시작 불가")));
+            // The explicit HEAD handler only rejects the request; it is not a public SSE operation.
+            api.getPaths().get("/api/notifications/stream").setHead(null);
+
             doc(api, "/api/fashion/trends", PathItem.HttpMethod.GET, "홈 패션 클릭 추이", """
                     로그인 없이 캐시만 조회한다. 최근 7일과 직전 7일을 비교한 자체 순위다.
                     최상위 `asOf`는 마지막 성공 갱신의 목표일(KST 어제)이다. `READY`는 그 목표일이 현재 KST 어제인 미만료 스냅샷이고,

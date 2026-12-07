@@ -68,12 +68,20 @@ public class FriendRepository {
                         rs.getObject("created_at", OffsetDateTime.class))).list();
     }
 
-    public boolean resolve(long recipientId, long relationId, boolean accept) {
+    public Optional<Long> accept(long recipientId, long relationId) {
         return jdbc.sql("""
-                UPDATE public.friend_relations SET status = :status, updated_at = statement_timestamp()
+                UPDATE public.friend_relations SET status = 'MADE', updated_at = statement_timestamp()
+                WHERE relation_id = :relationId AND recipient_id = :recipientId AND status = 'SEND'
+                RETURNING requester_id
+                """)
+                .param("relationId", relationId).param("recipientId", recipientId).query(Long.class).optional();
+    }
+
+    public boolean reject(long recipientId, long relationId) {
+        return jdbc.sql("""
+                UPDATE public.friend_relations SET status = 'REJECT', updated_at = statement_timestamp()
                 WHERE relation_id = :relationId AND recipient_id = :recipientId AND status = 'SEND'
                 """)
-                .param("status", accept ? State.MADE.name() : State.REJECT.name())
                 .param("relationId", relationId).param("recipientId", recipientId).update() == 1;
     }
 
