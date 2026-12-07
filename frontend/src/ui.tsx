@@ -7,7 +7,7 @@ import { scrollerOf, viewHeight } from './scrollMode'
 import { resetUiStore, useUiStore } from './stores/ui'
 import type { Render, ToastAction } from './stores/ui'
 
-/** 아래쪽에 알림 글을 2.4초 동안 띄운다. 띄우는 중에 또 부르면 새 글로 바꾸고 시간을 처음부터 다시 잰다.
+/** 화면 위쪽에 알림 글을 2.4초 동안 띄운다. 띄우는 중에 또 부르면 새 글로 바꾸고 시간을 처음부터 다시 잰다.
  *  action을 주면 알림 안에 버튼을 하나 두고(예: 피팅 완성의 [보기]), 누를 시간을 주려고 5초 동안 띄운다 */
 export function toast(msg: string, action: ToastAction | null = null) {
   const { toastTimer } = useUiStore.getState()
