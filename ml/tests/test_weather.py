@@ -207,15 +207,23 @@ assert warm_fit(short_knit, 22) == 1 and warm_fit(long_knit, 22) < 1
 assert warm_fit(short_knit, 30) < warm_fit(short_knit, 25) == 1
 assert warm_fit(knit, 5) == 1 and warm_fit(knit, 30) == 0
 
-# 일교차가 크고(14°C) 겉옷이 필수는 아닌 날(체감 16°C): 벗기 쉬운 겉옷(카디건)이 든 코디가 더 높고 근거가 붙는다
+# 일교차가 크고(14°C) 겉옷이 필수는 아닌 날(체감 19°C, 12/7부터 필수 기준은 18°C 미만): 벗기 쉬운 겉옷(카디건)이 든 코디가 더 높고 근거가 붙는다
 tee = {"id": "t", "category": "상의", "subcategory": "티셔츠", "sleeve": "긴팔"}
 pants = {"id": "p", "category": "하의", "subcategory": "슬랙스"}
 cardi = {"id": "c", "category": "아우터", "subcategory": "가디건"}
-swing_day = {"feels": 16, "min": 8, "max": 22}
+swing_day = {"feels": 19, "min": 11, "max": 25}
 sc, why, ok = weather_scores([{"items": [tee, pants]}, {"items": [tee, pants, cardi]}], swing_day)
 assert sc[1] > sc[0] and ok.all(), sc
 assert any("벗기 쉬운 겉옷" in w for w in why[1]) and not why[0]
-sc2, why2, _ = weather_scores([{"items": [tee, pants, cardi]}], {"feels": 16, "min": 14, "max": 19})  # 일교차 작음
+sc2, why2, _ = weather_scores([{"items": [tee, pants, cardi]}], {"feels": 19, "min": 17, "max": 22})  # 일교차 작음
 assert not why2[0]
+
+
+# 12/7: 체감 12°C(12월 낮)에도 겉옷 없는 코디는 뺀다. 예전(10°C 미만만 필수)에는 하루 5벌이 모두 상의+하의였다
+_jacket = {"id": "j", "category": "아우터", "subcategory": "재킷"}
+_sc, _why, _ok = weather_scores([{"items": [tee, pants]}, {"items": [tee, pants, _jacket]}, {"items": [tee, pants, cardi]}], {"feels": 12, "min": 9, "max": 14})
+assert list(_ok) == [False, True, False], _ok  # 카디건(덧입기)은 겉옷으로 치지 않음
+assert any("겉옷을 넣었어요" in w and "따뜻한" not in w for w in _why[1]), _why
+assert weather_scores([{"items": [tee, pants]}], {"feels": 18, "min": 16, "max": 20})[2].all()  # 18°C부터는 필수 아님
 
 print("test_weather OK")
