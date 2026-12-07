@@ -59,6 +59,27 @@ class RecommendationMapperTest {
     }
 
     @Test
+    void prefersTheOutfitThatSharesFewestClothesWithTodaysRecommendations() {
+        var item = new java.util.function.LongFunction<ClosetItem>() {
+            public ClosetItem apply(long id) {
+                return new ClosetItem(id, dress.name(), id < 20 ? "상의" : "하의", null, "블랙", null, java.util.List.of(), java.util.List.of(), null, false);
+            }
+        };
+        var items = List.of(item.apply(1), item.apply(2), item.apply(21), item.apply(22), item.apply(23));
+        // 점수 순: 상의1+하의22 (상의가 오늘 나옴), 상의2+하의21 (하의가 오늘 나옴), 상의2+하의23 (둘 다 처음)
+        var ranked = json.readTree("""
+                {"outfits":[{"items":["1","22"],"roles":{},"template":"상의+하의","reasons":["a"]},
+                            {"items":["2","21"],"roles":{},"template":"상의+하의","reasons":["b"]},
+                            {"items":["2","23"],"roles":{},"template":"상의+하의","reasons":["c"]}],"model_version":"v1"}
+                """);
+        var today = java.util.Set.of(java.util.Set.of("1", "21"));
+        assertThat(mapper.match(ranked, items, today).ids()).containsExactly(2L, 23L); // 안 겹치는 코디가 있으면 점수가 낮아도 그것
+        // 다 겹치면 덜 겹치는 것 중 점수 순 (예전처럼 첫 코디)
+        assertThat(mapper.match(ranked, items, java.util.Set.of(java.util.Set.of("1", "21"), java.util.Set.of("2", "23"))).ids())
+                .containsExactly(1L, 22L);
+    }
+
+    @Test
     void mapsMockupsAndSkipsMockOnlyOutfits() {
         var shirt = new ClosetItem(7, "흰 셔츠", "상의", "셔츠", "화이트", null, List.of(), List.of(), null, true);
         var response = json.readTree("""
