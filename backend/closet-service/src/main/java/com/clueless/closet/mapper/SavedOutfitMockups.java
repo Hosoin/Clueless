@@ -98,6 +98,23 @@ public class SavedOutfitMockups {
         return new Mockup(id, key, color + " " + match.group(2).replace('_', ' '), category);
     }
 
+    /**
+     * 캘린더의 기본 옷 id 목록 → 저장 코디 스냅샷 (#186). 이름·종류는 목업 목록(manifest)에서, 목록을 못 읽으면 id로 만든 기본값.
+     */
+    public String fromIds(List<String> ids, com.clueless.closet.service.MockupCatalog catalog) {
+        try {
+            var out = new java.util.ArrayList<Mockup>();
+            for (String id : new LinkedHashSet<>(ids)) {
+                var found = catalog.describe(id);
+                out.add(found.name() != null && found.category() != null && found.key() != null
+                        ? new Mockup(id, found.key(), found.name(), found.category()) : legacyMock(id));
+            }
+            return json.writeValueAsString(out);
+        } catch (JacksonException ex) {
+            throw new DataIntegrityViolationException("Invalid calendar mockup ids", ex);
+        }
+    }
+
     public List<Mockup> read(String snapshot) {
         try {
             List<Mockup> mocks = json.readerForListOf(Mockup.class).readValue(snapshot);

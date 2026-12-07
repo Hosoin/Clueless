@@ -23,19 +23,22 @@ public class CalendarService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         var items = calendar.lockSavedItems(userId, savedOutfitId);
-        if (items.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
+        var mockups = calendar.savedMockups(savedOutfitId);
+        if (items.isEmpty() && mockups.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        calendar.replace(userId, date, items.stream().map(CalendarRepository.SavedItem::id).toArray(Long[]::new));
+        calendar.replace(userId, date, items.stream().map(CalendarRepository.SavedItem::id).toArray(Long[]::new),
+                mockups.toArray(String[]::new));
     }
 
     @Transactional
-    public void replaceFromItems(long userId, LocalDate date, Long[] ids) {
+    /** ids: 내 옷, mockups: 기본 옷(목업) id (확인된 것). 둘 중 하나는 있어야 함(컨트롤러가 확인). */
+    public void replaceFromItems(long userId, LocalDate date, Long[] ids, String[] mockups) {
         lockUser(userId);
         if (calendar.lockDirectItems(userId, date, ids).size() != ids.length) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        calendar.replace(userId, date, ids);
+        calendar.replace(userId, date, ids, mockups);
     }
 
     @Transactional

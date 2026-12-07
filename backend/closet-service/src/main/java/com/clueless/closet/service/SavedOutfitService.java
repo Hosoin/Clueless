@@ -16,15 +16,19 @@ public class SavedOutfitService {
     private final CalendarRepository calendar;
     private final SavedOutfitRepository outfits;
     private final SavedOutfitMockups mockups;
+    private final MockupCatalog catalog;
 
-    public SavedOutfitService(CalendarRepository calendar, SavedOutfitRepository outfits, SavedOutfitMockups mockups) {
+    public SavedOutfitService(CalendarRepository calendar, SavedOutfitRepository outfits, SavedOutfitMockups mockups,
+            MockupCatalog catalog) {
         this.calendar = calendar;
         this.outfits = outfits;
         this.mockups = mockups;
+        this.catalog = catalog;
     }
 
     @Transactional
     public long copyFromCalendar(long userId, LocalDate date) {
+        catalog.warm(); // 목록이 비어 있으면 여기서 Blob을 읽는다 — 잠금 전에 (리뷰 반영)
         lockUser(userId);
         long calendarId = outfits.lockActiveDate(userId, date)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -32,7 +36,9 @@ public class SavedOutfitService {
         if (items.isEmpty() || items.stream().anyMatch(item -> !item.usable())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        return insertUnique(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new), "[]");
+        // 캘린더의 기본 옷도 같이 (저장 코디 스냅샷 모양으로, #186)
+        return insertUnique(userId, items.stream().map(SavedOutfitRepository.CalendarItem::id).toArray(Long[]::new),
+                mockups.fromIds(outfits.calendarMockupIds(calendarId), catalog));
     }
 
     @Transactional
