@@ -101,7 +101,7 @@
 | --- | --- | --- |
 | `src/queries/` | `useItems`, `useCalendarMonth`, `useSavedOutfits`, `useWeather` 등 | 서버 데이터 읽기 (TanStack Query). 같은 쿼리 키면 요청은 한 번만 간다 (`docs/STATE_MANAGEMENT.md`) |
 | | `useFriends`, `useFriendRequests`, `useMyFriendTag` | 친구 목록·받은/보낸 요청·내 친구 코드 (`queries/friends.ts`). 친구 여부를 따지는 화면은 목록을 불러온 뒤에 판단한다 |
-| | `useNotificationStream` | 실시간 알림(SSE) 연결 하나. `Layout`이 한 번만 부른다. 이벤트가 오면 관련 친구·코디 부탁 쿼리를 무효화한다 (`queries/notifications.ts`). 새 이벤트는 `NOTIFICATION_TYPES`와 `ON_EVENT`에 같이 더한다 |
+| | `useNotificationStream` | 실시간 알림(SSE) 연결 하나. `Layout`이 한 번만 부른다. 이벤트가 오면 관련 친구·코디 부탁 쿼리를 무효화하고, 다시 받은 값으로 위쪽 알림과 [보기]를 띄운다 (`queries/notifications.ts`). 새 이벤트는 `NOTIFICATION_TYPES`와 `ON_EVENT`·`ANNOUNCE`에 같이 더한다 |
 | | `refreshCommunity`, `COMMUNITY_KEYS` | 커뮤니티 데이터를 한꺼번에 다시 받기 (`queries/community.ts`). 새 커뮤니티 API의 쿼리 키는 `COMMUNITY_KEYS`에 더한다 |
 | | `useMyId`, `useMyIdQuery` | 내 회원 id(`/api/auth/me`의 `id`). 내 글·내 부탁 판단. 내 id가 있어야 그릴 수 있는 화면은 `useMyIdQuery`로 실패도 보여 준다 (`queries/ootd.ts`) |
 | | `useLiveItem`, `TIDY_POLL_MS` | 옷 크게 보기의 상세. 사진 정리 중이면 6초마다 다시 받고, 같은 옷이 3분 넘게 정리 중이거나 다시 받기가 실패하면 멈춤(`tidyPoll`) (`queries/items.ts`, `useItems`도 같은 규칙) |
