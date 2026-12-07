@@ -80,7 +80,9 @@ public class RecommendationMapper {
     }
 
     /**
-     * ML 코디(점수 순, 최대 CHOICES벌) 중 오늘 이미 추천한 조합(seen: 사용자 옷 id + 목업 id)이 아닌 첫 코디. 모두 추천했으면 첫 코디.
+     * ML 코디(점수 순, 최대 CHOICES벌) 중 오늘 이미 추천한 조합(seen: 사용자 옷 id + 목업 id)이 아닌 코디에서,
+     * 오늘 추천에 나온 옷과 가장 덜 겹치는 것 (같으면 점수 순). 모두 추천했으면 첫 코디.
+     * 예전에는 조합만 달라도 첫 코디를 골라, 점수 높은 옷 한 벌이 하루 5번 중 여러 번 나왔다.
      * 사용자 옷이 한 벌도 없는 코디(목업만)는 건너뛴다 (추천 기록·캘린더는 사용자 옷으로 남기므로).
      */
     public Match match(JsonNode response, List<ClosetItem> candidates, Set<Set<String>> seen) {
@@ -88,18 +90,24 @@ public class RecommendationMapper {
             throw invalidMl();
         }
         String modelVersion = requiredText(response.path("model_version"));
+        var worn = new HashSet<String>();
+        seen.forEach(worn::addAll);
         Match first = null;
+        Match best = null;
+        long bestOverlap = Long.MAX_VALUE;
         for (var outfit : response.path("outfits")) {
             var match = outfit(outfit, candidates, modelVersion);
             if (match.ids().isEmpty()) {
                 continue;
             }
-            if (!seen.contains(Set.copyOf(match.order()))) {
-                return match;
-            }
             first = first == null ? match : first;
+            long overlap = match.order().stream().filter(worn::contains).count();
+            if (!seen.contains(Set.copyOf(match.order())) && overlap < bestOverlap) {
+                best = match;
+                bestOverlap = overlap;
+            }
         }
-        return first;
+        return best == null ? first : best;
     }
 
     private Match outfit(JsonNode outfit, List<ClosetItem> candidates, String modelVersion) {
