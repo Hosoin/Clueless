@@ -10,6 +10,7 @@ import { regionLabel } from '../api/region'
 import { locateNow } from '../locate'
 import { resetTab, rollDay } from '../actions'
 import { prefetchCloset } from '../queries/items'
+import { useNotificationStream } from '../queries/notifications'
 import { useRefetchOnReturn } from '../queries/refetchOnReturn'
 import { useWeather } from '../queries/weather'
 import { useClockStore } from '../stores/clock'
@@ -85,6 +86,8 @@ export function Layout() {
   }, [])
   // 앱으로 돌아오면 서버 데이터를 다시 받는다: 커뮤니티는 받은 지 30초가 지났으면, 나머지는 5분 넘게 떠나 있었을 때만 (queries/refetchOnReturn.ts, 12/4)
   useRefetchOnReturn()
+  // 로그인하면 실시간 알림(SSE) 연결 하나를 열어, 친구 신청·코디 부탁 소식이 오면 관련 목록·상세를 다시 받는다 (queries/notifications.ts, BE #251)
+  useNotificationStream()
   const loginOn = pathname === '/login' || pathname === '/onboard'
   const tab = tabOf(pathname, postFrom)
   /** 하단 탭 누르기: 지금 어디에 있든 그 탭의 기본 화면으로 간다 (12/1).

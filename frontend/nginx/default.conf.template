@@ -48,6 +48,29 @@ server {
         proxy_set_header X-Forwarded-Host $host;
     }
 
+    # 실시간 알림(SSE, src/api/notifications.ts, BE #251). 아래 /api 블록과 같은 closet-service로 보내되, 연결을 오래 열어 두고
+    # 서버가 쓰는 즉시 브라우저로 흘려보내야 한다. nginx 기본값은 응답을 모았다 보내서(proxy_buffering on) 알림이 늦거나
+    # 연결이 닫힐 때 한꺼번에 도착한다. 정확히 이 주소만 받도록 =를 쓴다 (가장 먼저 고른다).
+    location = /api/notifications/stream {
+        resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+        set $closet ${API_UPSTREAM};
+        proxy_pass $closet;
+
+        # 오래 여는 연결이라 HTTP/1.1로 백엔드와 연결을 유지하고, 브라우저의 Connection 헤더는 넘기지 않는다
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        # 서버가 20초마다 ping을 보낸다(허용 15~30초). 기본 60초면 충분하지만 ping 몇 번이 늦어도 끊기지 않게 넉넉히 둔다.
+        # 이 시간 동안 아무것도 오지 않으면 nginx가 끊고, 브라우저가 다시 연결한다
+        proxy_read_timeout 120s;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+    }
+
     # 개발 서버(vite.config.ts의 proxy)와 같은 일: 그 밖의 /api 요청을 closet-service로 대신 전달한다.
     # 브라우저에게는 같은 출처로 보여서 백엔드에 CORS 설정이 없어도 로그인 세션 쿠키가 같이 간다.
     # 개발 서버의 '/api'와 똑같이 /api 자체와 /api로 시작하는 모든 주소를 받도록 끝에 /를 붙이지 않는다.

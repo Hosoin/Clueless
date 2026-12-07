@@ -4,7 +4,8 @@
 //  - 당겨서 새로고침 (components/PullRefresh.tsx): 커뮤니티 첫 화면·친구 화면
 //  - 앱으로 돌아올 때 (queries/refetchOnReturn.ts): 다른 앱에 갔다 오거나 화면을 다시 켜면
 // 새 커뮤니티 API(OOTD 글, 코디 부탁 등)를 붙이면 그 쿼리 키를 COMMUNITY_KEYS에 더한다. 그러면 두 곳 모두 그 데이터도 다시 받는다.
-// 실시간 알림(SSE)이 생겨도 연결이 끊긴 동안 놓친 것을 채우려고 앱으로 돌아올 때 다시 받는 것은 그대로 둔다.
+// 실시간 알림(SSE, queries/notifications.ts, 12/6)이 친구·코디 부탁 일부를 바로 다시 받게 하지만, 끊긴 동안 놓친 것과
+// 알림이 없는 데이터(OOTD·댓글)를 채우려고 앱으로 돌아올 때 다시 받는 것은 그대로 둔다.
 import { STALE_MS, queryClient } from './client'
 import { friendKeys } from './friends'
 import { ootdKeys } from './ootd'
