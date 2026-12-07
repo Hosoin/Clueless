@@ -17,8 +17,8 @@ import { closeAll } from '../ui'
 export const isUnauthorized = (e: unknown) => e instanceof ApiError && e.status === 401
 /** 다시 보내면 될 수도 있는 실패인지: 서버에 닿지 못함·서버 오류(5xx). 시간 초과와 400번대는 아니다 */
 const isRetryable = (e: unknown) => e instanceof ApiError && (e.code === 'NETWORK_ERROR' || e.status >= 500)
-/** 지금 화면 주소 (HashRouter라 # 뒤). 로그인한 뒤 돌아올 곳이다 */
-const currentPath = () => window.location.hash.replace(/^#/, '') || '/'
+/** 지금 화면 주소 (HashRouter라 # 뒤). 로그인한 뒤 돌아올 곳이고, 실시간 알림의 '이미 그 화면인지'도 이것으로 본다 (queries/notifications.ts) */
+export const currentPath = () => window.location.hash.replace(/^#/, '') || '/'
 /** 로그인이 풀렸을 때: 열린 창을 닫고 로그인 화면으로. 실시간 알림 연결이 401로 닫혔을 때도 쓴다 (queries/notifications.ts) */
 export const goLogin = () => { closeAll(); toLogin(currentPath()) }
 
